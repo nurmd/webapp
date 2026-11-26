@@ -912,6 +912,17 @@ IntakeDraft       -> buildPurchaseBill       -> db.savePurchase (stock + ledger 
 
 ---
 
+## 7B. Notebook Sales Intake (`src/core/salesIntake/`, `src/services/salesIntakeService.ts`, `NotebookSalesIntakeModal.tsx`)
+
+Isolated handwritten-notebook-to-draft-invoice flow mounted from `SalesHubView.tsx` (`Notebook Intake` FAB):
+- **Pure core (`src/core/salesIntake/`)**:
+  - `parser.ts`: Parses handwritten dates (`DD/MM/YY` etc.), fractions/units (`1pc`, `1/2`, `5kg`), rates, and preserves `rawText`; flags possible corrections and ambiguous text without auto-applying.
+  - `matcher.ts`: Fuzzy/token+variant catalog matching (`catalog` wins for GST/HSN/unit; notebook rate wins for pricing).
+  - `grouping.ts`: Groups rows into one draft per named customer plus one `Walk-in Customer` (`CUSTOM_PARTY`) draft for unassigned rows, and builds `InvoiceDraft`-compatible payloads.
+- **Vision & Draft-Only Isolation**: `salesIntakeService.ts` defaults to the direct **Google Gemini** vision engine (`gemini-3.8-flash`, `temperature: 0`, `mediaResolution: 'MEDIA_RESOLUTION_HIGH'`, authenticated via `x-goog-api-key` header, using `CapacitorHttp` on native to avoid WebView CORS and `fetch` on web with retry on 429/5xx). BYOK (user-supplied key) is intentional; the developer key is never bundled, and the key is stored device-locally under `gst_sales_intake_settings_v1` (never synced to PouchDB/CouchDB). Google recommends a backend proxy for production secrets; the custom proxy (`PROXY` engine) remains available for that. Catalog matching stays local and deterministic (`matcher.ts`) so GST/HSN/unit are never hallucinated. Drafts are stored in `gst_sales_intake_drafts_v1` with **zero** `db.saveInvoice` / PouchDB / stock writes until the user explicitly opens a draft in `TableGridInvoiceModal` and saves it.
+
+---
+
 ## 8. Release & Deployment Pipeline
 
 Refer to [`.agents/skills/vyapar-release/SKILL.md`](./.agents/skills/vyapar-release/SKILL.md) for detailed execution:

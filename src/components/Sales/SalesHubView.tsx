@@ -30,10 +30,15 @@ import {
   preloadInvoicePreviewModal,
   preloadTableGridInvoiceModal,
 } from '../../core/utils/modalPreload.ts';
-import { useInvoices } from '../../core/store/useDataStore.ts';
+import { useInvoices, useItems, useParties } from '../../core/store/useDataStore.ts';
 
 const BulkPrintModal = React.lazy(() =>
   import('../Printing/BulkPrintModal.tsx').then((m) => ({ default: m.BulkPrintModal }))
+);
+const NotebookSalesIntakeModal = React.lazy(() =>
+  import('../Invoicing/NotebookSalesIntakeModal.tsx').then((m) => ({
+    default: m.NotebookSalesIntakeModal,
+  }))
 );
 
 interface SalesHubViewProps {
@@ -60,7 +65,10 @@ const SalesHubViewComponent: React.FC<SalesHubViewProps> = ({
   onRefresh,
 }) => {
   const storeInvoices = useInvoices();
+  const storeItems = useItems();
+  const storeParties = useParties();
   const invoices = propInvoices !== undefined ? propInvoices : storeInvoices;
+  const [isNotebookIntakeOpen, setIsNotebookIntakeOpen] = useState(false);
   useModalPreloadOnMount([
     preloadSimplifiedInvoiceModal,
     preloadInvoicePreviewModal,
@@ -934,8 +942,17 @@ const SalesHubViewComponent: React.FC<SalesHubViewProps> = ({
       )}
       </div>
 
-      {/* Floating Action Button for New Bill */}
-      <div className="fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-40">
+      {/* Floating Action Buttons: Notebook Intake + New Bill */}
+      <div className="fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end gap-2">
+        <button
+          onClick={() => setIsNotebookIntakeOpen(true)}
+          className="h-10 px-3.5 rounded-full bg-primary text-on-primary font-bold text-[11px] shadow-lg flex items-center gap-1.5 active:scale-95 transition-transform cursor-pointer border border-white/10"
+          type="button"
+          title="Scan handwritten notebook page into draft invoices"
+        >
+          <span className="material-symbols-outlined text-[17px]">photo_camera</span>
+          <span>Notebook Intake</span>
+        </button>
         <button
           onClick={onOpenTableGridInvoice}
           className="h-11 px-4 rounded-full bg-secondary text-on-secondary font-bold text-xs shadow-lg flex items-center gap-1.5 active:scale-95 transition-transform cursor-pointer border border-white/10"
@@ -1282,6 +1299,23 @@ const SalesHubViewComponent: React.FC<SalesHubViewProps> = ({
           onConfirm={handleConfirmBulkDelete}
           onClose={() => setIsBulkDeleteModalOpen(false)}
         />
+      )}
+
+      {/* Notebook Sales Intake Modal (Drafts Only) */}
+      {isNotebookIntakeOpen && (
+        <React.Suspense fallback={null}>
+          <NotebookSalesIntakeModal
+            isOpen={isNotebookIntakeOpen}
+            company={company}
+            parties={storeParties}
+            itemsCatalog={storeItems}
+            onClose={() => setIsNotebookIntakeOpen(false)}
+            onOpenDraftInEditor={() => {
+              setIsNotebookIntakeOpen(false);
+              onOpenTableGridInvoice();
+            }}
+          />
+        </React.Suspense>
       )}
     </div>
   );
