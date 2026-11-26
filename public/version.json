@@ -1,15 +1,15 @@
 {
-  "version": "1.2.94",
+  "version": "1.2.95",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-11-25T15:09:16.368Z",
+  "buildTime": "2026-11-26T11:42:35.240Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
+    "notebook photo to draft invoices with Gemini vision",
     "show Billed->bill as middle line on GRN/PO cards",
     "WhatsApp share sizing, inline sales payment, save confirmation",
     "phase 2 unit-history hardening + GST UQC mapping",
     "sub-unit stock math, primary-unit display and purchase price normalisation",
-    "dedicated Units & Multi-Tier Pricing page + cross-device units sync",
-    "units (custom + sub-units) + multi-tier pricing + sale price field in purchase invoice item modal"
+    "dedicated Units & Multi-Tier Pricing page + cross-device units sync"
   ]
 }
