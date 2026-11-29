@@ -1,15 +1,15 @@
 {
-  "version": "1.2.101",
+  "version": "1.2.102",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-11-29T08:12:49.357Z",
+  "buildTime": "2026-11-29T09:35:59.265Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
-    "notebook photo to draft invoices with Gemini vision",
-    "show Billed->bill as middle line on GRN/PO cards",
-    "WhatsApp share sizing, inline sales payment, save confirmation",
-    "phase 2 unit-history hardening + GST UQC mapping",
-    "sub-unit stock math, primary-unit display and purchase price normalisation",
-    "dedicated Units & Multi-Tier Pricing page + cross-device units sync"
+    "use live passbook balances for party totals",
+    "update payment slip and codebase guide",
+    "remove useless regex escapes",
+    "compact top-centered save confirmation toast",
+    "show live passbook balance in party list",
+    "add thermal slip printing and customization across payment previews"
   ]
 }
