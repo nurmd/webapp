@@ -29,6 +29,7 @@ import { createPaymentReceiptVoucher, createPaymentOutVoucher } from '../../core
 import { getDocumentSeriesConfig, formatDocumentNumberPreview } from '../../core/utils/invoiceNumber.ts';
 import { getOutstandingDocuments, allocateOldestFirst } from '../../core/accounting/paymentAllocation.ts';
 import { useProgressiveWindow } from '../../core/utils/useProgressiveWindow.ts';
+import { computePartyLiveBalance } from './partyPassbook.ts';
 
 interface PartiesViewProps {
   parties: Party[];
@@ -245,14 +246,36 @@ const PartiesViewComponent: React.FC<PartiesViewProps> = ({
     return false;
   }, isModalOpen, 20);
 
+  const effectiveInvoices = useMemo(
+    () => (invoices && invoices.length > 0 ? invoices : storeInvoices),
+    [invoices, storeInvoices]
+  );
+  const effectivePurchases = useMemo(
+    () => (purchases && purchases.length > 0 ? purchases : storePurchases),
+    [purchases, storePurchases]
+  );
+
+  const liveParties = useMemo(() => {
+    return parties.map((p) => ({
+      ...p,
+      currentBalance: computePartyLiveBalance(
+        p,
+        company,
+        effectiveInvoices,
+        effectivePurchases,
+        allVouchers
+      ),
+    }));
+  }, [parties, company, effectiveInvoices, effectivePurchases, allVouchers]);
+
   // Partitioned lists
-  const customers = parties.filter((p) => p.type === 'CUSTOMER');
-  const suppliers = parties.filter((p) => p.type === 'SUPPLIER');
+  const customers = liveParties.filter((p) => p.type === 'CUSTOMER');
+  const suppliers = liveParties.filter((p) => p.type === 'SUPPLIER');
 
   // Metrics
   const { totalReceivables, totalPayables, creditCustomers, advanceSuppliers } = useMemo(
-    () => computePartyDues(parties),
-    [parties]
+    () => computePartyDues(liveParties),
+    [liveParties]
   );
 
   const overdueCustomersCount = customers.filter((p) => p.currentBalance > 0).length;
