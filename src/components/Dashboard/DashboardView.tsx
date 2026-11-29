@@ -29,6 +29,7 @@ import { DatePreset, getDateFilterBounds, isDateInRange } from '../../core/utils
 import { getOverdueDays } from '../../core/accounting/aging.ts';
 import { computeCashBankSummary } from '../../core/accounting/cashBankCalculator.ts';
 import { computePartyDues } from '../../core/accounting/partyDues.ts';
+import { computePartyLiveBalance } from '../Parties/partyPassbook.ts';
 import {
   useSettings,
   useInvoices,
@@ -175,10 +176,17 @@ const DashboardViewComponent: React.FC<DashboardViewProps> = ({
 
   // Resolve data sources with graceful fallback to store if props are omitted or undefined
   const activeInvoices = invoices !== undefined && invoices !== null ? invoices : storeInvoices;
-  const activeParties = parties || [];
-  const activeItems = items || [];
   const activePurchases = (propPurchases !== undefined && propPurchases !== null ? propPurchases : storePurchases) || [];
   const activeVouchers = (propVouchers !== undefined && propVouchers !== null ? propVouchers : storeVouchers) || [];
+  const activeParties = useMemo(
+    () =>
+      (parties || []).map((p) => ({
+        ...p,
+        currentBalance: computePartyLiveBalance(p, company, activeInvoices, activePurchases, activeVouchers),
+      })),
+    [parties, company, activeInvoices, activePurchases, activeVouchers]
+  );
+  const activeItems = items || [];
   const activeExpenses = (propExpenses !== undefined && propExpenses !== null ? propExpenses : storeExpenses) || [];
 
   // Configurable dashboard quick actions (max 6)
