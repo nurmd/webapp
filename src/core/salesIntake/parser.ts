@@ -79,7 +79,7 @@ export function parseNotebookDate(raw?: string): {
   issue?: NotebookRowFlag;
 } {
   const cleaned = String(raw || '')
-    .replace(/^(?:date|dt)\s*[:\-]?\s*/i, '')
+    .replace(/^(?:date|dt)\s*[:-]?\s*/i, '')
     .trim();
 
   if (!cleaned) {
@@ -326,7 +326,7 @@ export function parseNotebookPageText(
 
   for (const line of lines) {
     // Check for explicit customer header e.g. "Customer: Sharma Hardware"
-    const custMatch = line.match(/^(?:customer|party|name)\s*[:\-]\s*(.+)$/i);
+    const custMatch = line.match(/^(?:customer|party|name)\s*[:-]\s*(.+)$/i);
     if (custMatch && !rawDateText && rowLines.length === 0) {
       customerName = custMatch[1].trim();
       continue;
@@ -334,7 +334,7 @@ export function parseNotebookPageText(
 
     // Check if the first non-row line is a date header
     if (!rawDateText && rowLines.length === 0) {
-      const dateCandidate = line.replace(/^(?:date|dt)\s*[:\-]?\s*/i, '').trim();
+      const dateCandidate = line.replace(/^(?:date|dt)\s*[:-]?\s*/i, '').trim();
       if (/^\d{1,4}[./-]\d{1,2}[./-]\d{2,4}$/.test(dateCandidate)) {
         rawDateText = dateCandidate;
         continue;
