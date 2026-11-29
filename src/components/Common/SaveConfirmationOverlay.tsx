@@ -42,21 +42,27 @@ export const SaveConfirmationOverlay: React.FC = () => {
       role="status"
       aria-live="polite"
       data-testid="save-confirmation-overlay"
-      className="fixed inset-0 z-[60] pointer-events-none flex items-center justify-center px-4"
+      className="fixed top-16 pt-safe inset-x-0 z-[60] pointer-events-none flex justify-center px-4"
     >
-      <div className="animate-save-confirm bg-surface-container-lowest/95 backdrop-blur-md border border-secondary/30 shadow-2xl rounded-2xl px-6 py-5 flex flex-col items-center gap-2.5 text-center max-w-xs w-full">
-        <div className="w-14 h-14 rounded-full bg-secondary/15 ring-4 ring-secondary/10 flex items-center justify-center text-secondary">
-          <span className="material-symbols-outlined text-[32px]">check_circle</span>
-        </div>
-        <p className="text-sm font-extrabold text-on-surface tracking-tight">
+      <div className="animate-save-confirm bg-neutral-900/95 backdrop-blur-md text-white border border-white/10 shadow-2xl rounded-full px-4 py-2.5 min-h-[44px] flex items-center gap-2 max-w-[92vw]">
+        <span
+          className="material-symbols-outlined text-[20px] text-emerald-400 shrink-0"
+          aria-hidden="true"
+        >
+          check_circle
+        </span>
+        <span className="text-xs font-bold tracking-tight truncate">
           {savedDoc.kind} saved
-        </p>
+        </span>
         {hasSecondary && (
-          <div className="flex items-center justify-center gap-2 text-xs font-semibold text-on-surface-variant font-tabular-data">
+          <span className="flex items-center gap-1.5 text-xs font-medium text-white/75 font-tabular-data shrink-0">
+            <span className="text-white/35" aria-hidden="true">·</span>
             {savedDoc.number && <span>#{savedDoc.number}</span>}
-            {savedDoc.number && typeof savedDoc.amount === 'number' && <span>·</span>}
+            {savedDoc.number && typeof savedDoc.amount === 'number' && (
+              <span className="text-white/35" aria-hidden="true">·</span>
+            )}
             {typeof savedDoc.amount === 'number' && <span>{formatINR(savedDoc.amount)}</span>}
-          </div>
+          </span>
         )}
       </div>
     </div>
