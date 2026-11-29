@@ -11,11 +11,7 @@ if [ -z "$PKG_VERSION" ]; then
   exit 1
 fi
 
-EXPECTED_CODE=$(node -e "
-  const parts = '$PKG_VERSION'.split('.').map(n => parseInt(n, 10) || 0);
-  const code = (parts[0] || 1) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0);
-  console.log(code);
-")
+EXPECTED_CODE=$(echo "$PKG_VERSION" | awk -F. '{printf "%d%02d%02d", $1, $2, $3}')
 
 if [ ! -f "$REPO_ROOT/public/version.json" ]; then
   echo "ERROR: $REPO_ROOT/public/version.json not found!" >&2
