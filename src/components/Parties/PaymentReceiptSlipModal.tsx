@@ -13,6 +13,7 @@ import { ThermalReceiptPreview } from '../Printing/ThermalReceiptPreview.tsx';
 import { printDocument } from '../../core/utils/printBridge.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { printSettingsService, getThermalPaperWidth } from '../../services/printSettingsService.ts';
+import { EscPosBuilder, printViaWebBluetooth } from '../../core/printer/escposBinary.ts';
 
 export interface PaymentReceiptSlipModalProps {
   entry: PassbookEntry;
@@ -20,6 +21,7 @@ export interface PaymentReceiptSlipModalProps {
   company: CompanyProfile;
   onClose: () => void;
   defaultWidth?: 32 | 48;
+  backPriority?: number;
 }
 
 export const PaymentReceiptSlipModal: React.FC<PaymentReceiptSlipModalProps> = ({
@@ -28,16 +30,21 @@ export const PaymentReceiptSlipModal: React.FC<PaymentReceiptSlipModalProps> = (
   company,
   onClose,
   defaultWidth,
+  backPriority,
 }) => {
   useBackNavigation(() => {
     onClose();
     return true;
-  });
+  }, true, backPriority ?? 10);
 
   const [width, setWidth] = useState<32 | 48>(() => {
     if (defaultWidth === 32 || defaultWidth === 48) return defaultWidth;
     return getThermalPaperWidth();
   });
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isError, setIsError] = useState(false);
+  const [printersList, setPrintersList] = useState<{ name: string; address: string }[]>([]);
 
   const source: PaymentSlipSource = useMemo(() => {
     const isPaymentIn = entry.type === 'PAYMENT_IN';
@@ -61,21 +68,28 @@ export const PaymentReceiptSlipModal: React.FC<PaymentReceiptSlipModalProps> = (
   }, [entry]);
 
   const data = useMemo(() => {
-    const showPartyBalance = printSettingsService.getSettings().thermal?.showPartyBalance !== false;
+    const thermalSettings = printSettingsService.getSettings().thermal;
+    const showPartyBalance = thermalSettings?.showPartyBalance !== false;
     const isPaymentIn = source.type === 'PAYMENT_IN';
     const balanceLabel = isPaymentIn ? 'Remaining Balance:' : 'Balance After:';
 
-    return buildPaymentSlipData(source, party, company, {
-      balanceAfter: showPartyBalance ? party.currentBalance : undefined,
-      balanceLabel,
-    });
+    return buildPaymentSlipData(
+      source,
+      party,
+      company,
+      {
+        balanceAfter: showPartyBalance ? party.currentBalance : undefined,
+        balanceLabel,
+      },
+      thermalSettings
+    );
   }, [source, party, company]);
 
   const previewText = useMemo(() => {
     return formatPaymentSlipText(data, width);
   }, [data, width]);
 
-  const handlePrint = useCallback(() => {
+  const handleSystemPrint = useCallback(() => {
     const html = buildPaymentSlipHtml(data, width);
     printDocument({
       documentType: 'standalone-html',
@@ -85,6 +99,120 @@ export const PaymentReceiptSlipModal: React.FC<PaymentReceiptSlipModalProps> = (
       skipPdfGeneration: true,
     });
   }, [data, width, entry.docNumber]);
+
+  const buildSlipBinary = useCallback(() => {
+    const thermalSettings = printSettingsService.getSettings().thermal;
+    const builder = new EscPosBuilder();
+    if (thermalSettings?.kickDrawer) {
+      builder.pulseDrawer();
+    }
+    for (const line of previewText.split('\n')) {
+      builder.line(line);
+    }
+    const extraFeeds = thermalSettings?.extraFeedLines ?? 2;
+    builder.feed(Math.max(1, extraFeeds));
+    if (thermalSettings?.autoCut !== false && width === 48) {
+      builder.cut(0);
+    }
+    return builder.toUint8Array();
+  }, [previewText, width]);
+
+  const handleThermalPrint = useCallback(async (macAddress?: string) => {
+    const androidBridge = (window as any).AndroidBridge;
+
+    // a. Native Android Bluetooth ESC/POS printing
+    if (androidBridge && typeof androidBridge.checkBluetoothStatus === 'function') {
+      const btStatus = androidBridge.checkBluetoothStatus();
+      if (btStatus === 'DISABLED') {
+        androidBridge.enableBluetooth();
+        setStatusMessage('Please enable Bluetooth and try again.');
+        setIsError(true);
+        return;
+      }
+
+      if (!macAddress) {
+        try {
+          const printersJson = androidBridge.getPairedPrinters();
+          const printers = JSON.parse(printersJson);
+          if (printers.length === 0) {
+            setStatusMessage('No paired Bluetooth printers found. Pair one in OS settings.');
+            setIsError(true);
+            return;
+          }
+          if (printers.length === 1) {
+            macAddress = printers[0].address;
+          } else {
+            setPrintersList(printers);
+            return;
+          }
+        } catch {
+          setStatusMessage('Failed to read paired printers.');
+          setIsError(true);
+          return;
+        }
+      }
+
+      setIsPrinting(true);
+      setStatusMessage('Sending print job to printer...');
+      setIsError(false);
+
+      try {
+        const binary = buildSlipBinary();
+        const base64Data = btoa(String.fromCharCode.apply(null, binary as unknown as number[]));
+
+        const res = androidBridge.printToBluetoothDevice(macAddress, base64Data);
+        if (res === 'SUCCESS') {
+          setStatusMessage('Slip printed successfully!');
+          setTimeout(() => onClose(), 1500);
+        } else {
+          setIsError(true);
+          setStatusMessage(res || 'Failed to print.');
+        }
+      } catch (err: any) {
+        setIsError(true);
+        setStatusMessage(err?.message || 'Bluetooth printing error.');
+      } finally {
+        setIsPrinting(false);
+        setPrintersList([]);
+      }
+      return;
+    }
+
+    // b. Web Bluetooth API fallback (Chrome/Edge)
+    if (typeof navigator !== 'undefined' && 'bluetooth' in navigator) {
+      setIsPrinting(true);
+      setStatusMessage('Scanning for nearby Bluetooth thermal printers...');
+      setIsError(false);
+
+      try {
+        const binary = buildSlipBinary();
+        const res = await printViaWebBluetooth(binary);
+        if (res.success) {
+          setStatusMessage('Slip printed successfully!');
+          setTimeout(() => onClose(), 1500);
+        } else {
+          setIsError(true);
+          setStatusMessage(res.error || 'Failed to print.');
+        }
+      } catch (err: any) {
+        setIsError(true);
+        setStatusMessage(err?.message || 'Bluetooth printing error.');
+      } finally {
+        setIsPrinting(false);
+      }
+      return;
+    }
+
+    // c. System / Browser HTML Print Fallback
+    handleSystemPrint();
+  }, [buildSlipBinary, onClose, handleSystemPrint]);
+
+  const handleBluetoothPrint = useCallback(
+    (macAddress?: string) => {
+      void handleThermalPrint(macAddress);
+    },
+    [handleThermalPrint]
+  );
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in">
@@ -139,13 +267,59 @@ export const PaymentReceiptSlipModal: React.FC<PaymentReceiptSlipModalProps> = (
           </div>
         </div>
 
-        {/* Scrollable Body showing ThermalReceiptPreview */}
-        <div className="flex-1 overflow-y-auto p-4 bg-surface-container-low/40 overscroll-contain flex justify-center">
-          <ThermalReceiptPreview previewText={previewText} width={width} />
+        {/* Scrollable Body showing Status, Printer Picker, or ThermalReceiptPreview */}
+        <div className="flex-1 overflow-y-auto p-4 bg-surface-container-low/40 overscroll-contain space-y-3">
+          {statusMessage && (
+            <div
+              className={`p-2.5 rounded-xl text-xs font-medium flex items-center gap-2 ${
+                isError
+                  ? 'bg-error-container text-on-error-container border border-error/30'
+                  : 'bg-secondary-container text-on-secondary-container border border-secondary/30'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                {isError ? 'warning' : 'info'}
+              </span>
+              <span className="flex-1">{statusMessage}</span>
+            </div>
+          )}
+
+          {printersList.length > 0 ? (
+            <div className="bg-surface-container-low p-2 rounded-xl border border-outline-variant/30 flex flex-col gap-2 max-h-[300px] overflow-y-auto">
+              <div className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider px-1">
+                Select Bluetooth Printer
+              </div>
+              {printersList.map((p, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => handleBluetoothPrint(p.address)}
+                  className="text-left px-4 py-3 rounded-lg bg-surface hover:bg-surface-container-high transition-colors flex items-center justify-between border border-outline-variant/20 shadow-sm cursor-pointer"
+                >
+                  <div>
+                    <div className="font-bold text-sm text-on-surface">{p.name}</div>
+                    <div className="text-[10px] text-on-surface-variant font-mono">{p.address}</div>
+                  </div>
+                  <span className="material-symbols-outlined text-secondary">print</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setPrintersList([])}
+                className="mt-1 text-xs font-bold text-on-surface-variant text-center py-2 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <div className="flex justify-center">
+              <ThermalReceiptPreview previewText={previewText} width={width} />
+            </div>
+          )}
         </div>
 
         {/* Footer */}
-        <div className="p-3 sm:p-4 border-t border-outline-variant/20 bg-surface-container-lowest flex items-center justify-between gap-2 flex-shrink-0">
+        <div className="p-3 sm:p-4 border-t border-outline-variant/20 bg-surface-container-lowest flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
           <button
             type="button"
             onClick={onClose}
@@ -153,15 +327,28 @@ export const PaymentReceiptSlipModal: React.FC<PaymentReceiptSlipModalProps> = (
           >
             Close
           </button>
-          <button
-            type="button"
-            data-testid="payment-slip-print"
-            onClick={handlePrint}
-            className="px-5 py-2 rounded-xl bg-secondary hover:bg-secondary/90 text-on-secondary font-bold text-xs shadow-sm flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[16px]">print</span>
-            <span>Print slip</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="payment-slip-system-print"
+              onClick={handleSystemPrint}
+              className="px-3.5 py-2 rounded-xl border border-outline-variant/30 bg-surface-container-low hover:bg-surface-container-high text-on-surface font-bold text-xs flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+              title="System Print / Save PDF"
+            >
+              <span className="material-symbols-outlined text-[16px]">description</span>
+              <span>System Print</span>
+            </button>
+            <button
+              type="button"
+              data-testid="payment-slip-print"
+              disabled={isPrinting}
+              onClick={() => handleThermalPrint()}
+              className="px-5 py-2 rounded-xl bg-secondary hover:bg-secondary/90 disabled:opacity-50 text-on-secondary font-bold text-xs shadow-sm flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]">print</span>
+              <span>{isPrinting ? 'Printing...' : 'Print slip'}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -3,6 +3,10 @@ import { CompanyProfile } from '../../models/company.ts';
 import { amountInWords } from '../utils/currencyWords.ts';
 import { escapeHtml } from '../utils/printBridge.ts';
 import { formatINR } from '../utils/formatters.ts';
+import {
+  ThermalPrintSettings,
+  DEFAULT_THERMAL_SETTINGS,
+} from '../../services/printSettingsService.ts';
 
 export interface PaymentSlipAllocation {
   documentNumber: string;
@@ -36,20 +40,26 @@ export interface PaymentSlipData {
   companyAddress?: string;
   companyPhone?: string;
   gstin?: string;
+  centerHeader?: boolean;
+  showPartyPhone?: boolean;
+  showNotes?: boolean;
+  showAllocations?: boolean;
+  showSignature?: boolean;
 }
 
 export function buildPaymentSlipData(
   source: PaymentSlipSource,
   party: Party,
   company: CompanyProfile,
-  options?: { balanceAfter?: number; balanceLabel?: 'Remaining Balance:' | 'Balance After:' }
+  options?: { balanceAfter?: number; balanceLabel?: 'Remaining Balance:' | 'Balance After:' },
+  settings: ThermalPrintSettings = DEFAULT_THERMAL_SETTINGS
 ): PaymentSlipData {
   const slipTitle = source.type === 'PAYMENT_IN' ? 'PAYMENT RECEIPT' : 'PAYMENT VOUCHER';
-  const companyName = company.tradeName || company.businessName || '';
-  const gstin = company.gstin?.trim() ? company.gstin.trim() : undefined;
-  const companyAddress = company.address?.trim() || undefined;
-  const companyPhone = company.phone?.trim() || undefined;
-  const partyPhone = party.phone?.trim() || undefined;
+  const companyName = settings.customStoreName?.trim() || company.tradeName || company.businessName || '';
+  const gstin = settings.showGstin && company.gstin?.trim() ? company.gstin.trim() : undefined;
+  const companyAddress = settings.showAddress && company.address?.trim() ? company.address.trim() : undefined;
+  const companyPhone = settings.showPhone && company.phone?.trim() ? company.phone.trim() : undefined;
+  const partyPhone = settings.showPartyPhone && party.phone?.trim() ? party.phone.trim() : undefined;
   const words = amountInWords(source.amount);
 
   return {
@@ -61,14 +71,19 @@ export function buildPaymentSlipData(
     amount: source.amount,
     amountInWords: words,
     paymentMode: source.paymentMode,
-    notes: source.notes,
-    allocations: source.allocations ? [...source.allocations] : [],
+    notes: settings.showPaymentNotes ? source.notes : undefined,
+    allocations: settings.showPaymentAllocations && source.allocations ? [...source.allocations] : [],
     balanceAfter: options?.balanceAfter,
     balanceLabel: options?.balanceLabel ?? 'Balance After:',
     companyName,
     companyAddress,
     companyPhone,
     gstin,
+    centerHeader: settings.centerHeader,
+    showPartyPhone: settings.showPartyPhone,
+    showNotes: settings.showPaymentNotes,
+    showAllocations: settings.showPaymentAllocations,
+    showSignature: settings.showPaymentSignature,
   };
 }
 
@@ -121,11 +136,13 @@ export function formatPaymentSlipText(data: PaymentSlipData, width: 32 | 48): st
   const lines: string[] = [];
   const dashedLine = '-'.repeat(width);
 
-  // Store name centered
+  const shouldCenter = data.centerHeader !== false;
+
+  // Store name
   if (data.companyName) {
     const storeLines = wrapText(data.companyName.toUpperCase(), width);
     for (const sl of storeLines) {
-      lines.push(padCenter(sl, width));
+      lines.push(shouldCenter ? padCenter(sl, width) : sl);
     }
   }
 
@@ -133,14 +150,16 @@ export function formatPaymentSlipText(data: PaymentSlipData, width: 32 | 48): st
   if (data.companyAddress) {
     const addrLines = wrapText(data.companyAddress, width);
     for (const al of addrLines) {
-      lines.push(padCenter(al, width));
+      lines.push(shouldCenter ? padCenter(al, width) : al);
     }
   }
   if (data.companyPhone) {
-    lines.push(padCenter(`Ph: ${data.companyPhone}`, width));
+    const phoneLine = `Ph: ${data.companyPhone}`;
+    lines.push(shouldCenter ? padCenter(phoneLine, width) : phoneLine);
   }
   if (data.gstin) {
-    lines.push(padCenter(`GSTIN: ${data.gstin}`, width));
+    const gstinLine = `GSTIN: ${data.gstin}`;
+    lines.push(shouldCenter ? padCenter(gstinLine, width) : gstinLine);
   }
 
   // Separator & Title
@@ -165,7 +184,7 @@ export function formatPaymentSlipText(data: PaymentSlipData, width: 32 | 48): st
   for (const pl of partyLines) {
     lines.push(pl);
   }
-  if (data.partyPhone) {
+  if (data.showPartyPhone !== false && data.partyPhone) {
     lines.push(...wrapText(`Phone: ${data.partyPhone}`, width));
   }
 
@@ -190,7 +209,7 @@ export function formatPaymentSlipText(data: PaymentSlipData, width: 32 | 48): st
   }
 
   // Notes
-  if (data.notes && data.notes.trim()) {
+  if (data.showNotes !== false && data.notes && data.notes.trim()) {
     const noteLines = wrapText(`Notes: ${data.notes.trim()}`, width);
     for (const nl of noteLines) {
       lines.push(nl);
@@ -198,7 +217,7 @@ export function formatPaymentSlipText(data: PaymentSlipData, width: 32 | 48): st
   }
 
   // Allocations: one line per allocation ('Against #INV-1  1,000.00')
-  if (data.allocations && data.allocations.length > 0) {
+  if (data.showAllocations !== false && data.allocations && data.allocations.length > 0) {
     lines.push(dashedLine);
     for (const alloc of data.allocations) {
       const docNum = alloc.documentNumber || '';
@@ -220,13 +239,15 @@ export function formatPaymentSlipText(data: PaymentSlipData, width: 32 | 48): st
   }
 
   // Signature footer
-  lines.push(dashedLine);
-  lines.push('');
-  lines.push('');
-  if (width === 32) {
-    lines.push(padRow(isVoucher ? 'Receiver Sign' : 'Customer Sign', 'Auth Signatory', width));
-  } else {
-    lines.push(padRow(isVoucher ? 'Receiver Signature' : 'Customer Signature', 'Authorized Signatory', width));
+  if (data.showSignature !== false) {
+    lines.push(dashedLine);
+    lines.push('');
+    lines.push('');
+    if (width === 32) {
+      lines.push(padRow(isVoucher ? 'Receiver Sign' : 'Customer Sign', 'Auth Signatory', width));
+    } else {
+      lines.push(padRow(isVoucher ? 'Receiver Signature' : 'Customer Signature', 'Authorized Signatory', width));
+    }
   }
 
   return lines

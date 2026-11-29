@@ -33,6 +33,7 @@ export interface CashBankTransactionDetailModalProps {
   onViewPurchase?: (bill: PurchaseBill) => void;
   onUnlinkAllocation?: (voucherId: string, documentType: PaymentAllocationDocumentType, documentId: string) => void;
   onEditVoucher?: (voucher: Voucher, options?: { initialEditing?: boolean }) => void;
+  onPrintSlip?: (voucher: Voucher) => void;
 }
 
 export const CashBankTransactionDetailModal: React.FC<CashBankTransactionDetailModalProps> = ({
@@ -53,6 +54,7 @@ export const CashBankTransactionDetailModal: React.FC<CashBankTransactionDetailM
   onViewPurchase,
   onUnlinkAllocation,
   onEditVoucher,
+  onPrintSlip,
 }) => {
   const storeCompany = useCompany();
   const [isEditing, setIsEditing] = useState(false);
@@ -1098,7 +1100,7 @@ export const CashBankTransactionDetailModal: React.FC<CashBankTransactionDetailM
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={onClose}
@@ -1106,6 +1108,24 @@ export const CashBankTransactionDetailModal: React.FC<CashBankTransactionDetailM
               >
                 Close
               </button>
+
+              {!showDeleteConfirm &&
+                linkedVoucher &&
+                (linkedVoucher.voucherType === 'RECEIPT' || linkedVoucher.voucherType === 'PAYMENT') &&
+                linkedParty &&
+                onPrintSlip && (
+                  <button
+                    type="button"
+                    onClick={() => onPrintSlip(linkedVoucher)}
+                    data-testid="cash-bank-print-slip"
+                    aria-label="Print thermal payment slip"
+                    className="px-3.5 py-2 bg-secondary/10 hover:bg-secondary/20 text-secondary border border-secondary/25 rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">print</span>
+                    <span className="hidden sm:inline">Print slip</span>
+                    <span className="sm:hidden">Print</span>
+                  </button>
+                )}
 
               {!showDeleteConfirm && (
                 <button

@@ -46,6 +46,10 @@ export interface ThermalPrintSettings {
   showJurisdiction: boolean;
   jurisdictionText: string;
   showPoweredBy: boolean;
+  showPartyPhone: boolean;
+  showPaymentNotes: boolean;
+  showPaymentAllocations: boolean;
+  showPaymentSignature: boolean;
 }
 
 export interface AppPrintSettings {
@@ -104,6 +108,10 @@ export const DEFAULT_THERMAL_SETTINGS: ThermalPrintSettings = {
   showJurisdiction: true,
   jurisdictionText: 'Subject to local jurisdiction',
   showPoweredBy: false,
+  showPartyPhone: true,
+  showPaymentNotes: true,
+  showPaymentAllocations: true,
+  showPaymentSignature: true,
 };
 
 const STORAGE_KEY = 'app_custom_print_settings';

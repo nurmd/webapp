@@ -13,6 +13,7 @@ import {
 } from '../../core/utils/paymentReceiptText.ts';
 import { printAccountingVoucher } from '../../core/utils/voucherDocumentPrinter.ts';
 import { Voucher } from '../../core/accounting/voucherTypes.ts';
+import { PaymentReceiptSlipModal } from './PaymentReceiptSlipModal.tsx';
 
 export interface PartyPaymentPreviewModalProps {
   entry: PassbookEntry | null;
@@ -41,6 +42,7 @@ const PartyPaymentPreviewModalContent: React.FC<PartyPaymentPreviewModalContentP
 }) => {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isWhatsAppOpen, setIsWhatsAppOpen] = useState(false);
+  const [isThermalSlipOpen, setIsThermalSlipOpen] = useState(false);
 
   const isReceipt = entry.type === 'PAYMENT_IN';
   const isPayment = entry.type === 'PAYMENT_OUT';
@@ -200,13 +202,25 @@ const PartyPaymentPreviewModalContent: React.FC<PartyPaymentPreviewModalContentP
   };
 
   const footerNode = (
-    <div className="flex items-center justify-end gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {/* Thermal Slip Button */}
+      <button
+        type="button"
+        data-testid="thermal-payment-btn"
+        onClick={() => setIsThermalSlipOpen(true)}
+        className="flex-1 min-w-[96px] py-2 px-3 rounded-xl bg-secondary/10 hover:bg-secondary/20 text-secondary border border-secondary/25 font-bold text-xs shadow-xs active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 transition-all whitespace-nowrap"
+        title="Thermal Receipt Slip"
+      >
+        <span className="material-symbols-outlined text-[16px]">receipt_long</span>
+        <span>Thermal</span>
+      </button>
+
       {/* Print Button */}
       <button
         type="button"
         data-testid="print-payment-btn"
         onClick={handlePrint}
-        className="flex-1 min-w-[100px] py-2 px-3.5 rounded-xl bg-secondary text-on-secondary font-bold text-xs shadow-xs active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 hover:bg-secondary/90 transition-all"
+        className="flex-1 min-w-[96px] py-2 px-3.5 rounded-xl bg-secondary text-on-secondary font-bold text-xs shadow-xs active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 hover:bg-secondary/90 transition-all whitespace-nowrap"
         title="Print Voucher"
       >
         <span className="material-symbols-outlined text-[16px]">print</span>
@@ -218,7 +232,7 @@ const PartyPaymentPreviewModalContent: React.FC<PartyPaymentPreviewModalContentP
         type="button"
         data-testid="whatsapp-payment-btn"
         onClick={() => setIsWhatsAppOpen(true)}
-        className="flex-1 min-w-[100px] py-2 px-3 rounded-xl bg-[#25D366]/15 hover:bg-[#25D366]/25 text-[#25D366] font-bold text-xs cursor-pointer flex items-center justify-center gap-1 active:scale-95 transition-all"
+        className="flex-1 min-w-[96px] py-2 px-3 rounded-xl bg-[#25D366]/15 hover:bg-[#25D366]/25 text-[#25D366] font-bold text-xs cursor-pointer flex items-center justify-center gap-1 active:scale-95 transition-all whitespace-nowrap"
         title="Share via WhatsApp"
       >
         <span className="material-symbols-outlined text-[16px]">send</span>
@@ -382,6 +396,17 @@ const PartyPaymentPreviewModalContent: React.FC<PartyPaymentPreviewModalContentP
           paymentShareText={paymentShareText}
           paymentReceiptParams={paymentParams}
           onPrint={handlePrint}
+        />
+      )}
+
+      {/* Thermal Payment Slip Modal */}
+      {isThermalSlipOpen && (
+        <PaymentReceiptSlipModal
+          entry={entry}
+          party={party}
+          company={company}
+          backPriority={30}
+          onClose={() => setIsThermalSlipOpen(false)}
         />
       )}
     </>

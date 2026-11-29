@@ -16,13 +16,16 @@ import {
 } from '../core/printer/paymentSlip.ts';
 import { PaymentReceiptSlipModal } from '../components/Parties/PaymentReceiptSlipModal.tsx';
 import { VoucherEditorModal } from '../components/Parties/VoucherEditorModal.tsx';
+import { PaymentTransactionsView } from '../components/Payments/PaymentTransactionsView.tsx';
+import { CashBankTransactionDetailModal } from '../components/CashBank/CashBankTransactionDetailModal.tsx';
 import { PassbookEntry } from '../components/Parties/usePartyPassbook.ts';
 import { Party } from '../models/party.ts';
 import { CompanyProfile } from '../models/company.ts';
+import { BankAccount, UnifiedLedgerEntry } from '../models/bankAccount.ts';
 import { Voucher } from '../core/accounting/voucherTypes.ts';
 import { formatINR } from '../core/utils/formatters.ts';
 import { escapeHtml, printDocument } from '../core/utils/printBridge.ts';
-import { printSettingsService } from '../services/printSettingsService.ts';
+import { printSettingsService, DEFAULT_THERMAL_SETTINGS } from '../services/printSettingsService.ts';
 
 // Mock Storage for happy-dom
 class TestStorage implements Storage {
@@ -706,5 +709,262 @@ describe('Payment Slip Suite', () => {
     } finally {
       openSpy.mockRestore();
     }
+  });
+
+  it('8. PaymentTransactionsView flow="IN" row print button opens thermal preview and prints with Payment-<voucherNumber>', async () => {
+    const cashAccount: BankAccount = {
+      id: 'ACC_CASH',
+      accountName: 'Cash in Hand',
+      accountType: 'CASH',
+      openingBalance: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    const receiptVoucher: Voucher = {
+      id: 'VCH-REC-101',
+      voucherNumber: 'REC-101',
+      voucherType: 'RECEIPT',
+      date: '2026-11-15',
+      partyId: mockParty.id,
+      partyName: mockParty.name,
+      totalAmount: 1500,
+      narration: 'Cash received',
+      createdAt: '2026-11-15T10:00:00.000Z',
+      entries: [
+        { accountId: 'ACC_CASH', accountName: 'Cash in Hand', debit: 1500, credit: 0 },
+        { accountId: mockParty.id, accountName: mockParty.name, debit: 0, credit: 1500 },
+      ],
+    };
+
+    act(() => {
+      root!.render(
+        <PaymentTransactionsView
+          flow="IN"
+          company={mockCompany}
+          accounts={[cashAccount]}
+          transactions={[]}
+          invoices={[]}
+          purchases={[]}
+          expenses={[]}
+          vouchers={[receiptVoucher]}
+          parties={[mockParty]}
+          onSaveTransaction={() => {}}
+          onDeleteTransaction={() => {}}
+          onNavigateTab={() => {}}
+        />
+      );
+    });
+
+    const rowPrintBtn = container!.querySelector(
+      `[data-testid="payment-row-print-${receiptVoucher.id}"]`
+    ) as HTMLButtonElement | null;
+    expect(rowPrintBtn).not.toBeNull();
+
+    await act(async () => {
+      rowPrintBtn!.click();
+    });
+
+    await vi.waitFor(() => {
+      const printBtn = container!.querySelector('[data-testid="payment-slip-print"]');
+      expect(printBtn).not.toBeNull();
+    });
+
+    const previewEl = container!.querySelector('[data-testid="thermal-receipt-preview"]');
+    expect(previewEl).not.toBeNull();
+    expect(previewEl!.textContent).toContain('PAYMENT RECEIPT');
+    expect(previewEl!.textContent).toContain('REC-101');
+    expect(previewEl!.textContent).toContain('1,500.00');
+
+    const slipPrintBtn = container!.querySelector('[data-testid="payment-slip-print"]') as HTMLButtonElement;
+    act(() => {
+      slipPrintBtn.click();
+    });
+
+    expect(printDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        jobName: 'Payment-REC-101',
+      })
+    );
+  });
+
+  it('9. CashBankTransactionDetailModal renders cash-bank-print-slip for a linked RECEIPT voucher and calls onPrintSlip', () => {
+    const cashAccount: BankAccount = {
+      id: 'ACC_CASH',
+      accountName: 'Cash in Hand',
+      accountType: 'CASH',
+      openingBalance: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    const receiptVoucher: Voucher = {
+      id: 'VCH-REC-202',
+      voucherNumber: 'REC-202',
+      voucherType: 'RECEIPT',
+      date: '2026-11-16',
+      partyId: mockParty.id,
+      partyName: mockParty.name,
+      totalAmount: 2200,
+      narration: 'Payment receipt',
+      createdAt: '2026-11-16T10:00:00.000Z',
+      entries: [
+        { accountId: 'ACC_CASH', accountName: 'Cash in Hand', debit: 2200, credit: 0 },
+        { accountId: mockParty.id, accountName: mockParty.name, debit: 0, credit: 2200 },
+      ],
+    };
+
+    const ledgerEntry: UnifiedLedgerEntry = {
+      id: 'LEDGER-VCH-REC-202',
+      rawVoucherId: receiptVoucher.id,
+      date: '2026-11-16',
+      flow: 'IN',
+      type: 'PARTY_RECEIPT',
+      accountId: 'ACC_CASH',
+      accountName: 'Cash in Hand',
+      category: 'CASH',
+      amount: 2200,
+      mode: 'CASH',
+      counterpartyOrTitle: mockParty.name,
+      description: 'Payment receipt',
+      referenceNo: 'REC-202',
+    };
+
+    const onPrintSlip = vi.fn();
+
+    act(() => {
+      root!.render(
+        <CashBankTransactionDetailModal
+          isOpen={true}
+          onClose={() => {}}
+          entry={ledgerEntry}
+          accounts={[cashAccount]}
+          company={mockCompany}
+          parties={[mockParty]}
+          vouchers={[receiptVoucher]}
+          onPrintSlip={onPrintSlip}
+        />
+      );
+    });
+
+    const printSlipBtn = container!.querySelector(
+      '[data-testid="cash-bank-print-slip"]'
+    ) as HTMLButtonElement | null;
+    expect(printSlipBtn).not.toBeNull();
+
+    act(() => {
+      printSlipBtn!.click();
+    });
+
+    expect(onPrintSlip).toHaveBeenCalledTimes(1);
+    expect(onPrintSlip).toHaveBeenCalledWith(receiptVoucher);
+  });
+
+  it('10. AndroidBridge Bluetooth ESC/POS printing: payment-slip-print prints directly via printToBluetoothDevice while payment-slip-system-print uses printDocument', async () => {
+    vi.mocked(printDocument).mockClear();
+    const printToBluetoothDevice = vi.fn().mockReturnValue('SUCCESS');
+    const originalBridge = (window as any).AndroidBridge;
+
+    (window as any).AndroidBridge = {
+      checkBluetoothStatus: vi.fn().mockReturnValue('ENABLED'),
+      getPairedPrinters: vi.fn().mockReturnValue(
+        JSON.stringify([{ name: 'POS-58', address: '00:11:22:33:44:55' }])
+      ),
+      printToBluetoothDevice,
+    };
+
+    try {
+      const entry: PassbookEntry = {
+        id: 'entry-bt-1',
+        date: '2026-11-20',
+        docNumber: 'REC-BT-1',
+        type: 'PAYMENT_IN',
+        description: 'Bluetooth slip',
+        debit: 0,
+        credit: 900,
+        runningBalance: 100,
+        paymentMode: 'CASH',
+      };
+
+      act(() => {
+        root!.render(
+          <PaymentReceiptSlipModal
+            entry={entry}
+            party={mockParty}
+            company={mockCompany}
+            onClose={() => {}}
+          />
+        );
+      });
+
+      const printBtn = container!.querySelector('[data-testid="payment-slip-print"]') as HTMLButtonElement;
+      expect(printBtn).not.toBeNull();
+
+      await act(async () => {
+        printBtn.click();
+      });
+
+      expect(printToBluetoothDevice).toHaveBeenCalledTimes(1);
+      expect(printToBluetoothDevice).toHaveBeenCalledWith('00:11:22:33:44:55', expect.any(String));
+      expect(printDocument).not.toHaveBeenCalled();
+
+      const sysPrintBtn = container!.querySelector('[data-testid="payment-slip-system-print"]') as HTMLButtonElement;
+      expect(sysPrintBtn).not.toBeNull();
+      act(() => {
+        sysPrintBtn.click();
+      });
+
+      expect(printDocument).toHaveBeenCalledWith(
+        expect.objectContaining({
+          jobName: 'Payment-REC-BT-1',
+          skipPdfGeneration: true,
+        })
+      );
+    } finally {
+      if (originalBridge === undefined) {
+        delete (window as any).AndroidBridge;
+      } else {
+        (window as any).AndroidBridge = originalBridge;
+      }
+    }
+  });
+
+  it('11. ThermalPrintSettings customization toggles omit party phone, notes, allocations, signature, and header fields when disabled', () => {
+    const source: PaymentSlipSource = {
+      type: 'PAYMENT_IN',
+      docNumber: 'REC-CUST-1',
+      date: '2026-11-21',
+      amount: 1800,
+      paymentMode: 'UPI',
+      notes: 'Advance settled via UPI',
+      allocations: [{ documentNumber: 'INV-88', amount: 1800 }],
+    };
+
+    const customSettings = {
+      ...DEFAULT_THERMAL_SETTINGS,
+      customStoreName: 'Custom Store Header',
+      centerHeader: false,
+      showAddress: false,
+      showPhone: false,
+      showGstin: false,
+      showPartyPhone: false,
+      showPaymentNotes: false,
+      showPaymentAllocations: false,
+      showPaymentSignature: false,
+    };
+
+    const data = buildPaymentSlipData(source, mockParty, mockCompany, undefined, customSettings);
+    const text = formatPaymentSlipText(data, 32);
+
+    expect(text).toContain('CUSTOM STORE HEADER');
+    expect(text).not.toContain(mockCompany.address!);
+    expect(text).not.toContain(`Ph: ${mockCompany.phone}`);
+    expect(text).not.toContain(`GSTIN: ${mockCompany.gstin}`);
+    expect(text).not.toContain(`Phone: ${mockParty.phone}`);
+    expect(text).not.toContain('Notes:');
+    expect(text).not.toContain('Advance settled via UPI');
+    expect(text).not.toContain('Against #INV-88');
+    expect(text).not.toContain('Customer Sign');
+    expect(text).not.toContain('Auth Signatory');
   });
 });

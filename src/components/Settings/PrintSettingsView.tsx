@@ -935,6 +935,56 @@ export const PrintSettingsView: React.FC<PrintSettingsViewProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Group 4: Payment Slip Options */}
+            <div className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/30 shadow-xs flex flex-col gap-3.5">
+              <div className="flex items-center gap-2 border-b border-outline-variant/20 pb-2">
+                <span className="material-symbols-outlined text-secondary text-[20px]">receipt_long</span>
+                <h3 className="font-bold text-sm text-on-surface">Payment Slip Options</h3>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="flex items-center gap-2 text-xs font-semibold text-on-surface cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={thermal.showPartyPhone}
+                    onChange={(e) => handleThermalChange('showPartyPhone', e.target.checked)}
+                    className="rounded text-secondary focus:ring-secondary w-4 h-4"
+                  />
+                  <span>Show Party Phone</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-xs font-semibold text-on-surface cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={thermal.showPaymentNotes}
+                    onChange={(e) => handleThermalChange('showPaymentNotes', e.target.checked)}
+                    className="rounded text-secondary focus:ring-secondary w-4 h-4"
+                  />
+                  <span>Show Notes / Narration</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-xs font-semibold text-on-surface cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={thermal.showPaymentAllocations}
+                    onChange={(e) => handleThermalChange('showPaymentAllocations', e.target.checked)}
+                    className="rounded text-secondary focus:ring-secondary w-4 h-4"
+                  />
+                  <span>Show Linked Documents / Allocations</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-xs font-semibold text-on-surface cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={thermal.showPaymentSignature}
+                    onChange={(e) => handleThermalChange('showPaymentSignature', e.target.checked)}
+                    className="rounded text-secondary focus:ring-secondary w-4 h-4"
+                  />
+                  <span>Show Signature Lines</span>
+                </label>
+              </div>
+            </div>
           </div>
 
           {/* Right Column: Live Thermal POS Receipt Preview (5 cols) */}

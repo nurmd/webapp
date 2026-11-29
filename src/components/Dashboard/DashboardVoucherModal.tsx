@@ -7,6 +7,8 @@ import { buildPaymentVoucherWhatsAppMessage } from '../../core/utils/whatsAppMes
 import { safeOpenExternalUrl } from '../../core/utils/upiAndShare.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { printAccountingVoucher } from '../../core/utils/voucherDocumentPrinter.ts';
+import { PaymentReceiptSlipModal } from '../Parties/PaymentReceiptSlipModal.tsx';
+import { buildVoucherPassbookEntry } from '../../core/accounting/voucherPassbookEntry.ts';
 
 export interface DashboardVoucherModalProps {
   voucher: Voucher | null;
@@ -25,6 +27,8 @@ export const DashboardVoucherModal: React.FC<DashboardVoucherModalProps> = ({
     onClose();
     return true;
   }, !!voucher, 25);
+
+  const [isThermalSlipOpen, setIsThermalSlipOpen] = React.useState(false);
 
   const linkedParty = React.useMemo(() => {
     if (!voucher?.partyId || !parties || parties.length === 0) return null;
@@ -191,8 +195,8 @@ export const DashboardVoucherModal: React.FC<DashboardVoucherModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="p-3 sm:p-4 border-t border-outline-variant/20 bg-surface-container-low/40 flex items-center justify-between gap-2 flex-shrink-0">
-          <div className="flex items-center gap-2">
+        <div className="p-3 sm:p-4 border-t border-outline-variant/20 bg-surface-container-low/40 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleShareWhatsApp}
@@ -209,6 +213,18 @@ export const DashboardVoucherModal: React.FC<DashboardVoucherModalProps> = ({
               <span className="material-symbols-outlined text-[16px]">print</span>
               <span>Print</span>
             </button>
+            {linkedParty && (
+              <button
+                type="button"
+                data-testid="thermal-payment-btn"
+                onClick={() => setIsThermalSlipOpen(true)}
+                className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-secondary/10 hover:bg-secondary/20 text-secondary border border-secondary/25 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                title="Thermal Receipt Slip"
+              >
+                <span className="material-symbols-outlined text-[16px]">receipt_long</span>
+                <span>Thermal</span>
+              </button>
+            )}
           </div>
 
           <button
@@ -220,6 +236,16 @@ export const DashboardVoucherModal: React.FC<DashboardVoucherModalProps> = ({
           </button>
         </div>
       </div>
+
+      {isThermalSlipOpen && linkedParty && (
+        <PaymentReceiptSlipModal
+          entry={buildVoucherPassbookEntry(voucher)}
+          party={linkedParty}
+          company={company}
+          backPriority={30}
+          onClose={() => setIsThermalSlipOpen(false)}
+        />
+      )}
     </div>
   );
 };

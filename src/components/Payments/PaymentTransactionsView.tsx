@@ -15,7 +15,7 @@ import { DirectCashBankModal } from '../CashBank/DirectCashBankModal.tsx';
 import { RecordPaymentModal } from '../Parties/RecordPaymentModal.tsx';
 import { usePaymentModal } from './PaymentModalContext.tsx';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
-import { inferVoucherPaymentMode } from '../../core/accounting/paymentAllocation.ts';
+import { buildVoucherPassbookEntry } from '../../core/accounting/voucherPassbookEntry.ts';
 import type { PassbookEntry } from '../Parties/usePartyPassbook.ts';
 
 import {
@@ -33,6 +33,9 @@ const CashBankTransactionDetailModal = React.lazy(() =>
 );
 const VoucherEditorModal = React.lazy(() =>
   import('../Parties/VoucherEditorModal.tsx').then((m) => ({ default: m.VoucherEditorModal }))
+);
+const PaymentReceiptSlipModal = React.lazy(() =>
+  import('../Parties/PaymentReceiptSlipModal.tsx').then((m) => ({ default: m.PaymentReceiptSlipModal }))
 );
 
 export interface PaymentTransactionsViewProps {
@@ -167,6 +170,8 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
     return null;
   }, [parties]);
 
+  const [printingVoucher, setPrintingVoucher] = useState<Voucher | null>(null);
+
   const editingVoucherParty = useMemo(() => {
     if (!editingVoucher) return null;
     const byId = editingVoucher.partyId
@@ -174,6 +179,14 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
       : undefined;
     return byId ?? resolveVoucherParty(editingVoucher);
   }, [editingVoucher, parties, resolveVoucherParty]);
+
+  const printingVoucherParty = useMemo(() => {
+    if (!printingVoucher) return null;
+    const byId = printingVoucher.partyId
+      ? parties.find((p) => p.id === printingVoucher.partyId)
+      : undefined;
+    return byId ?? resolveVoucherParty(printingVoucher);
+  }, [printingVoucher, parties, resolveVoucherParty]);
 
   const [initialVoucherEditing, setInitialVoucherEditing] = useState<boolean>(false);
 
@@ -192,23 +205,29 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
     setSelectedLedgerEntry(null);
   }, [resolveVoucherParty]);
 
+  const handlePrintVoucher = useCallback((voucher: Voucher) => {
+    if (!voucher || (voucher.voucherType !== 'RECEIPT' && voucher.voucherType !== 'PAYMENT')) {
+      return;
+    }
+    const party = resolveVoucherParty(voucher);
+    if (!party) {
+      alert('The party for this payment could not be found. Open the party statement to print its slip.');
+      return;
+    }
+    setIsDetailModalOpen(false);
+    setSelectedLedgerEntry(null);
+    setPrintingVoucher(voucher);
+  }, [resolveVoucherParty]);
+
   const editingPassbookEntry = useMemo<PassbookEntry | null>(() => {
     if (!editingVoucher) return null;
-    return {
-      id: `vchr-${editingVoucher.id}`,
-      rawId: editingVoucher.id,
-      date: editingVoucher.date,
-      docNumber: editingVoucher.voucherNumber,
-      type: editingVoucher.voucherType === 'RECEIPT' ? 'PAYMENT_IN' : 'PAYMENT_OUT',
-      description: editingVoucher.narration || '',
-      debit: editingVoucher.voucherType === 'PAYMENT' ? editingVoucher.totalAmount : 0,
-      credit: editingVoucher.voucherType === 'RECEIPT' ? editingVoucher.totalAmount : 0,
-      runningBalance: 0,
-      status: 'PAID',
-      paymentMode: inferVoucherPaymentMode(editingVoucher),
-      rawVoucher: editingVoucher,
-    };
+    return buildVoucherPassbookEntry(editingVoucher);
   }, [editingVoucher]);
+
+  const printingPassbookEntry = useMemo<PassbookEntry | null>(() => {
+    if (!printingVoucher) return null;
+    return buildVoucherPassbookEntry(printingVoucher);
+  }, [printingVoucher]);
 
   // Date range bounds
   const dateRange = useMemo(() => {
@@ -652,6 +671,8 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
               entry.type === 'DIRECT_OUT' ||
               Boolean(entry.txnId) ||
               entry.id.startsWith('LEDGER-TXN-');
+            const linkedVoucher = entry.rawVoucherId ? voucherMap.get(entry.rawVoucherId) ?? null : null;
+            const linkedParty = linkedVoucher ? resolveVoucherParty(linkedVoucher) : null;
 
             return (
               <div
@@ -717,7 +738,6 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
 
                     {/* Linked Document Badges for Payment Vouchers */}
                     {(() => {
-                      const linkedVoucher = entry.rawVoucherId ? voucherMap.get(entry.rawVoucherId) : null;
                       if (!linkedVoucher) return null;
 
                       if (linkedVoucher.paymentAllocations && linkedVoucher.paymentAllocations.length > 0) {
@@ -825,20 +845,37 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
                   </div>
                 </div>
 
-                {/* Right Side: Amount */}
-                <div className="flex flex-col items-end flex-shrink-0">
-                  <span
-                    className={`font-tabular-data text-xs sm:text-sm font-black ${
-                      isFlowIn
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-rose-700 dark:text-rose-400'
-                    }`}
-                  >
-                    {isFlowIn ? `+${formatINR(entry.amount)}` : `-${formatINR(entry.amount)}`}
-                  </span>
-                  <span className="text-[10px] text-slate-500 mt-0.5">
-                    {isNative ? 'Tap to edit' : 'Tap for details'}
-                  </span>
+                {/* Right Side: Amount & Print Slip Action */}
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  {linkedVoucher && linkedParty && (
+                    <button
+                      type="button"
+                      data-testid={`payment-row-print-${entry.rawVoucherId}`}
+                      aria-label={`Print thermal slip for ${linkedVoucher.voucherNumber}`}
+                      title="Print thermal slip"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePrintVoucher(linkedVoucher);
+                      }}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-secondary hover:bg-secondary/10 transition-colors cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">print</span>
+                    </button>
+                  )}
+                  <div className="flex flex-col items-end">
+                    <span
+                      className={`font-tabular-data text-xs sm:text-sm font-black ${
+                        isFlowIn
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-rose-700 dark:text-rose-400'
+                      }`}
+                    >
+                      {isFlowIn ? `+${formatINR(entry.amount)}` : `-${formatINR(entry.amount)}`}
+                    </span>
+                    <span className="text-[10px] text-slate-500 mt-0.5">
+                      {isNative ? 'Tap to edit' : 'Tap for details'}
+                    </span>
+                  </div>
                 </div>
               </div>
             );
@@ -884,6 +921,7 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
             onNavigateTab={onNavigateTab}
             onUnlinkAllocation={onUnlinkAllocation}
             onEditVoucher={handleEditVoucher}
+            onPrintSlip={handlePrintVoucher}
           />
         </React.Suspense>
       )}
@@ -929,7 +967,19 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
         </React.Suspense>
       )}
 
-      {/* 9. Standalone Local Payment Modal Fallback (when global context is not active) */}
+      {/* 9. Thermal Payment Receipt / Voucher Slip Modal */}
+      {printingPassbookEntry && printingVoucherParty && (
+        <React.Suspense fallback={null}>
+          <PaymentReceiptSlipModal
+            entry={printingPassbookEntry}
+            party={printingVoucherParty}
+            company={company}
+            onClose={() => setPrintingVoucher(null)}
+          />
+        </React.Suspense>
+      )}
+
+      {/* 10. Standalone Local Payment Modal Fallback (when global context is not active) */}
       {isLocalPaymentModalOpen && (
         <RecordPaymentModal
           asDialog={true}

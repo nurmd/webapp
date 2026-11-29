@@ -1,6 +1,22 @@
 // @vitest-environment happy-dom
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
+if (typeof globalThis.localStorage === 'undefined' || typeof globalThis.localStorage.getItem !== 'function') {
+  const store = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() { return store.size; },
+    clear: () => store.clear(),
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    removeItem: (k: string) => { store.delete(k); },
+    setItem: (k: string, v: string) => { store.set(k, String(v)); },
+  };
+  Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, writable: true, configurable: true });
+  if (typeof window !== 'undefined') {
+    Object.defineProperty(window, 'localStorage', { value: mockStorage, writable: true, configurable: true });
+  }
+}
+
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -10,6 +26,15 @@ import { PassbookEntry } from '../components/Parties/usePartyPassbook.ts';
 import { Party } from '../models/party.ts';
 import { CompanyProfile } from '../models/company.ts';
 import { db } from '../services/db.ts';
+import { printDocument } from '../core/utils/printBridge.ts';
+
+vi.mock('../core/utils/printBridge.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../core/utils/printBridge.ts')>();
+  return {
+    ...actual,
+    printDocument: vi.fn((options: any) => actual.printDocument(options)),
+  };
+});
 
 const mockCompany: CompanyProfile = {
   id: 'comp-1',
@@ -339,5 +364,50 @@ describe('PartyPaymentPreviewModal — Sleek Unified Inset Preview', () => {
     expect(container.querySelector('[data-testid="edit-payment-btn"]')).not.toBeNull();
     expect(container.textContent).toContain('Payment In #RCPT-2026-001');
     expect(container.textContent).toContain('Linked Documents (1)');
+  });
+
+  it('clicking thermal-payment-btn opens PaymentReceiptSlipModal and prints with Payment-RCPT-2026-001', async () => {
+    vi.mocked(printDocument).mockClear();
+
+    act(() => {
+      root.render(
+        <PartyPaymentPreviewModal
+          entry={mockPaymentInEntry}
+          party={mockCustomerParty}
+          company={mockCompany}
+          isOpen={true}
+          onClose={vi.fn()}
+        />
+      );
+    });
+
+    const thermalBtn = container.querySelector('[data-testid="thermal-payment-btn"]') as HTMLButtonElement | null;
+    expect(thermalBtn).not.toBeNull();
+
+    act(() => {
+      thermalBtn!.click();
+    });
+
+    await vi.waitFor(() => {
+      const preview = container.querySelector('[data-testid="thermal-receipt-preview"]');
+      expect(preview).not.toBeNull();
+    });
+
+    const preview = container.querySelector('[data-testid="thermal-receipt-preview"]')!;
+    expect(preview.textContent).toContain('PAYMENT RECEIPT');
+    expect(preview.textContent).toContain('RCPT-2026-001');
+
+    const slipPrintBtn = container.querySelector('[data-testid="payment-slip-print"]') as HTMLButtonElement | null;
+    expect(slipPrintBtn).not.toBeNull();
+
+    act(() => {
+      slipPrintBtn!.click();
+    });
+
+    expect(printDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        jobName: 'Payment-RCPT-2026-001',
+      })
+    );
   });
 });
