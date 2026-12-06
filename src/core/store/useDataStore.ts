@@ -31,6 +31,7 @@ import {
   EmployeeLedgerEntry,
   SalaryPayment,
 } from '../../models/employee.ts';
+import { LoanAccount, LoanTransaction } from '../../models/loan.ts';
 import { computeWalkInVirtualBalance } from '../utils/systemParties.ts';
 
 // ---------------------------------------------------------------------------
@@ -94,6 +95,8 @@ export const getEmployeesSnapshot = createStableSnapshotGetter((): Employee[] =>
 export const getAttendanceSnapshot = createStableSnapshotGetter((): AttendanceRecord[] => db.getAttendance());
 export const getEmployeeLedgerSnapshot = createStableSnapshotGetter((): EmployeeLedgerEntry[] => db.getEmployeeLedger());
 export const getSalaryPaymentsSnapshot = createStableSnapshotGetter((): SalaryPayment[] => db.getSalaryPayments());
+export const getLoansSnapshot = createStableSnapshotGetter((): LoanAccount[] => db.getLoans());
+export const getLoanTransactionsSnapshot = createStableSnapshotGetter((): LoanTransaction[] => db.getLoanTransactions());
 
 // ---------------------------------------------------------------------------
 // 3. Domain-Specific Reactive Hooks
@@ -233,6 +236,14 @@ export function useEmployeeLedger(): EmployeeLedgerEntry[] {
 
 export function useSalaryPayments(): SalaryPayment[] {
   return useSyncExternalStore(subscribeToDataStore, getSalaryPaymentsSnapshot, getSalaryPaymentsSnapshot);
+}
+
+export function useLoans(): LoanAccount[] {
+  return useSyncExternalStore(subscribeToDataStore, getLoansSnapshot, getLoansSnapshot);
+}
+
+export function useLoanTransactions(): LoanTransaction[] {
+  return useSyncExternalStore(subscribeToDataStore, getLoanTransactionsSnapshot, getLoanTransactionsSnapshot);
 }
 
 /**

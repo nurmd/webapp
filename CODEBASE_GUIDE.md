@@ -938,6 +938,16 @@ Isolated handwritten-notebook-to-draft-invoice flow mounted from `SalesHubView.t
 
 ---
 
+## 7D. Loans & Advances Domain (MVP)
+
+`src/models/loan.ts`, `src/services/db/financialStorage.ts`, `src/core/store/useDataStore.ts`, and `src/components/Loans/` provide loans/advances tracking.
+- **Models & Storage**: `LoanAccount` (`gst_loans`) and `LoanTransaction` (`gst_loan_txns`) support borrowings and advances (`ADVANCE_GIVEN` / `ADVANCE_TAKEN`), with optional party linkage.
+- **Rules**: loan save/delete emits audit events; deleting a loan is blocked when transactions exist. Transaction save/delete records tombstones, recalculates `currentPrincipalOutstanding` deterministically (sanction + disbursements − principal repaid, clamped >= 0), and audits txn events.
+- **Sync/Hooks**: `syncStorage.ts` handles `loan`/`loan_txn`; `useDataStore.ts` exposes `useLoans()` and `useLoanTransactions()`.
+- **UI & RBAC (`AppTab: 'loans'`)**: `LoansView` + sheets provide list/filter, add/edit loan, detail ledger, record txn (disbursement/EMI/prepayment/charges), and delete guards. Nav entry `Loans & Advances` wired in Sidebar/Drawer/More hub; RBAC allows OWNER/ACCOUNTANT.
+
+---
+
 ## 8. Release & Deployment Pipeline
 
 Refer to [`.agents/skills/vyapar-release/SKILL.md`](./.agents/skills/vyapar-release/SKILL.md) for detailed execution:

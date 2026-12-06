@@ -5,7 +5,9 @@ export type LoanType =
   | 'EQUIPMENT_LOAN'
   | 'PERSONAL_LOAN'
   | 'DIRECTOR_LOAN'
-  | 'OTHER_BORROWING';
+  | 'OTHER_BORROWING'
+  | 'ADVANCE_GIVEN'
+  | 'ADVANCE_TAKEN';
 
 export type LoanStatus = 'ACTIVE' | 'CLOSED' | 'OVERDUE';
 
@@ -29,6 +31,9 @@ export interface LoanAccount {
   currentPrincipalOutstandingPaise?: number;
 
   collateralDetails?: string;
+  partyId?: string;
+  partyName?: string;
+  notes?: string;
   status: LoanStatus;
   createdAt: string;
   updatedAt: string;

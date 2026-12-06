@@ -101,6 +101,12 @@ const ACTION_COLORS: Record<AuditActionType, { bg: string; text: string; border:
   ATTENDANCE_MARK: { bg: 'bg-indigo-500/15', text: 'text-indigo-500', border: 'border-indigo-500/30', label: 'Attendance Marked' },
   EMPLOYEE_ADVANCE_RECORD: { bg: 'bg-amber-500/15', text: 'text-amber-500', border: 'border-amber-500/30', label: 'Employee Advance' },
   SALARY_PAYMENT_RECORD: { bg: 'bg-purple-500/15', text: 'text-purple-500', border: 'border-purple-500/30', label: 'Salary Paid' },
+  LOAN_CREATE: { bg: 'bg-emerald-500/15', text: 'text-emerald-500', border: 'border-emerald-500/30', label: 'Loan Created' },
+  LOAN_UPDATE: { bg: 'bg-blue-500/15', text: 'text-blue-500', border: 'border-blue-500/30', label: 'Loan Updated' },
+  LOAN_DELETE: { bg: 'bg-rose-500/15', text: 'text-rose-500', border: 'border-rose-500/30', label: 'Loan Deleted' },
+  LOAN_TXN_CREATE: { bg: 'bg-amber-500/15', text: 'text-amber-500', border: 'border-amber-500/30', label: 'Loan Txn Recorded' },
+  LOAN_TXN_UPDATE: { bg: 'bg-orange-500/15', text: 'text-orange-500', border: 'border-orange-500/30', label: 'Loan Txn Updated' },
+  LOAN_TXN_DELETE: { bg: 'bg-red-500/15', text: 'text-red-500', border: 'border-red-500/30', label: 'Loan Txn Deleted' },
 };
 
 export const AuditLogView: React.FC<AuditLogViewProps> = ({

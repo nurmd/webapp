@@ -9,6 +9,7 @@ import { Voucher } from '../../core/accounting/voucherTypes.ts';
 import { AppTab } from '../Shell/Drawer.tsx';
 import { pouch, PouchSyncState } from '../../services/pouchdb.ts';
 import { CURRENT_APP_VERSION } from '../../services/updateService.ts';
+import { formatINR } from '../../core/utils/formatters.ts';
 import { usePaymentModal } from '../Payments/PaymentModalContext.tsx';
 import {
   useInvoices,
@@ -17,6 +18,7 @@ import {
   useVouchers,
   useEmployees,
   useSalaryPayments,
+  useLoans,
 } from '../../core/store/useDataStore.ts';
 
 interface NavigationMenuHubViewProps {
@@ -86,6 +88,7 @@ export const NavigationMenuHubView: React.FC<NavigationMenuHubViewProps> = ({
   const storeVouchers = useVouchers();
   const employees = useEmployees();
   const salaryPayments = useSalaryPayments();
+  const loans = useLoans();
 
   const invoices = propInvoices !== undefined ? propInvoices : storeInvoices;
   const purchases = propPurchases !== undefined ? propPurchases : storePurchases;
@@ -532,11 +535,11 @@ export const NavigationMenuHubView: React.FC<NavigationMenuHubViewProps> = ({
     {
       id: 'loans_and_emi',
       title: 'Loans & EMIs',
-      subtitle: 'Track principal repayment, interest ledger & collateral',
+      subtitle: `${loans.filter((l) => l.status !== 'CLOSED').length} active • ${formatINR(loans.filter((l) => l.status !== 'CLOSED').reduce((s, l) => s + (l.currentPrincipalOutstanding || 0), 0))} outstanding`,
       icon: 'credit_score',
       category: 'accounting',
-      action: () => onNavigate('accounting'),
-      keywords: ['loan', 'emi', 'borrowing', 'interest'],
+      action: () => onNavigate('loans'),
+      keywords: ['loan', 'emi', 'borrowing', 'interest', 'advance'],
     },
     {
       id: 'employees_payroll',
@@ -673,6 +676,7 @@ export const NavigationMenuHubView: React.FC<NavigationMenuHubViewProps> = ({
     vouchers,
     employees,
     salaryPayments,
+    loans,
     paymentInVouchersCount,
     paymentOutVouchersCount,
     syncState,

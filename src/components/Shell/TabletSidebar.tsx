@@ -86,6 +86,7 @@ export const TabletSidebar: React.FC<TabletSidebarProps> = React.memo(({
         { id: 'reports', label: company.isGstEnabled !== false ? 'Reports & GSTR' : 'Reports & Analytics', icon: 'analytics' },
         { id: 'accounting', label: 'Daybook Journal', icon: 'menu_book' },
         { id: 'employees', label: 'Employees & Payroll', icon: 'badge' },
+        { id: 'loans', label: 'Loans & Advances', icon: 'account_balance_wallet' },
         { id: 'menu', label: 'Menu & Settings', icon: 'grid_view' },
       ],
     },

@@ -632,6 +632,7 @@ export class RbacService {
         'purchase_returns',
         'expenses',
         'employees',
+        'loans',
         'parties',
         'inventory',
         'units_pricing',
@@ -694,6 +695,10 @@ export class RbacService {
 
   public canDeleteEmployee(role: UserRole = this.activeUser.role): boolean {
     return role === 'OWNER';
+  }
+
+  public canManageLoans(role: UserRole = this.activeUser.role): boolean {
+    return role === 'OWNER' || role === 'ACCOUNTANT';
   }
 }
 

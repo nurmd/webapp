@@ -42,7 +42,13 @@ export type AuditActionType =
   | 'EMPLOYEE_DELETE'
   | 'ATTENDANCE_MARK'
   | 'EMPLOYEE_ADVANCE_RECORD'
-  | 'SALARY_PAYMENT_RECORD';
+  | 'SALARY_PAYMENT_RECORD'
+  | 'LOAN_CREATE'
+  | 'LOAN_UPDATE'
+  | 'LOAN_DELETE'
+  | 'LOAN_TXN_CREATE'
+  | 'LOAN_TXN_UPDATE'
+  | 'LOAN_TXN_DELETE';
 
 export type AuditDocumentType =
   | 'INVOICE'
@@ -54,7 +60,9 @@ export type AuditDocumentType =
   | 'PARTY'
   | 'EMPLOYEE'
   | 'ATTENDANCE'
-  | 'SALARY_PAYMENT';
+  | 'SALARY_PAYMENT'
+  | 'LOAN'
+  | 'LOAN_TXN';
 
 export interface AuditRecord {
   id: string; // "audit_" + timestamp + "_" + randomHex

@@ -265,6 +265,8 @@ export class SyncStorage extends BackupRestoreStorage {
         case 'adjustment': this.set(STORAGE_KEYS.ADJUSTMENTS, this.getStockAdjustments().filter((a) => a.id !== id)); break;
         case 'bank_account': this.set(STORAGE_KEYS.BANK_ACCOUNTS, this.getBankAccounts().filter((b) => b.id !== id)); break;
         case 'cash_bank_txn': this.set(STORAGE_KEYS.CASH_BANK_TXNS, this.getCashBankTransactions().filter((t) => t.id !== id)); break;
+        case 'loan': this.set(STORAGE_KEYS.LOANS, this.getLoans().filter((l) => l.id !== id)); break;
+        case 'loan_txn': this.set(STORAGE_KEYS.LOAN_TXNS, this.getLoanTransactions().filter((t) => t.id !== id)); break;
         case 'party_group': {
           this.set(STORAGE_KEYS.PARTY_GROUPS, this.getPartyGroups().filter((g) => g.id !== id));
           void this.prunePartyReferencesForDeletedEntity('group', id, false).catch((err) => {
@@ -421,6 +423,20 @@ export class SyncStorage extends BackupRestoreStorage {
           const idx = list.findIndex((b) => b.id === id);
           if (idx >= 0) list[idx] = data; else list.push(data);
           this.set(STORAGE_KEYS.BANK_ACCOUNTS, list);
+          break;
+        }
+        case 'loan': {
+          const list = [...this.getLoans()];
+          const idx = list.findIndex((l) => l.id === id);
+          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          this.set(STORAGE_KEYS.LOANS, list);
+          break;
+        }
+        case 'loan_txn': {
+          const list = [...this.getLoanTransactions()];
+          const idx = list.findIndex((t) => t.id === id);
+          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          this.set(STORAGE_KEYS.LOAN_TXNS, list);
           break;
         }
         case 'cash_bank_txn': {

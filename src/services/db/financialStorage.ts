@@ -230,27 +230,77 @@ export class FinancialStorage extends ItemStorage {
   }
 
   saveLoan(loan: LoanAccount): void {
-    loan = attachPaiseFields(loan, 'loan');
+    const now = new Date().toISOString();
     const list = [...this.getLoans()];
     const idx = list.findIndex((l) => l.id === loan.id);
+    const prev = idx >= 0 ? list[idx] : undefined;
+
+    let normalized: LoanAccount = {
+      ...loan,
+      lenderName: loan.lenderName.trim(),
+      accountNumber: loan.accountNumber?.trim() || undefined,
+      createdAt: prev?.createdAt || loan.createdAt || now,
+      updatedAt: now,
+    };
+    normalized = attachPaiseFields(normalized, 'loan');
+
     if (idx >= 0) {
-      list[idx] = loan;
+      list[idx] = normalized;
     } else {
-      list.push(loan);
+      list.unshift(normalized);
     }
-    this.removeTombstone('loan', loan.id);
+
+    this.removeTombstone('loan', normalized.id);
     this.set(STORAGE_KEYS.LOANS, list);
-    this.backgroundPouchPut('loan', loan);
-    this.broadcastChange('loan', 'save', loan.id, loan);
+    this.backgroundPouchPut('loan', normalized);
+    this.broadcastChange('loan', 'save', normalized.id, normalized);
+
+    const auditUser = this.getAuditUser();
+    auditTrail
+      .logEvent({
+        userId: auditUser.userId,
+        userName: auditUser.userName,
+        userRole: auditUser.userRole,
+        actionType: prev ? 'LOAN_UPDATE' : 'LOAN_CREATE',
+        documentId: normalized.id,
+        documentType: 'LOAN',
+        previousSnapshot: prev ? JSON.parse(JSON.stringify(prev)) : undefined,
+        newSnapshot: JSON.parse(JSON.stringify(normalized)),
+        summary: `${prev ? 'Updated' : 'Created'} loan/advance ${normalized.lenderName}`,
+      })
+      .catch((err) => console.error('Audit log failed for saveLoan:', err));
+
     this.notifyListeners();
   }
 
   deleteLoan(id: string): void {
+    const existingTxns = this.getLoanTransactions(id);
+    if (existingTxns.length > 0) {
+      throw new Error('Cannot delete loan with recorded transactions. Delete transactions first or mark closed.');
+    }
+
+    const prevLoan = this.getLoans().find((l) => l.id === id);
     const list = this.getLoans().filter((l) => l.id !== id);
     this.recordTombstone('loan', id);
     this.set(STORAGE_KEYS.LOANS, list);
     this.backgroundPouchDelete('loan', id);
     this.broadcastChange('loan', 'delete', id);
+
+    const auditUser = this.getAuditUser();
+    auditTrail
+      .logEvent({
+        userId: auditUser.userId,
+        userName: auditUser.userName,
+        userRole: auditUser.userRole,
+        actionType: 'LOAN_DELETE',
+        documentId: id,
+        documentType: 'LOAN',
+        previousSnapshot: prevLoan ? JSON.parse(JSON.stringify(prevLoan)) : { id },
+        newSnapshot: undefined,
+        summary: `Deleted loan/advance ${prevLoan?.lenderName || id}`,
+      })
+      .catch((err) => console.error('Audit log failed for deleteLoan:', err));
+
     this.notifyListeners();
   }
 
@@ -262,18 +312,115 @@ export class FinancialStorage extends ItemStorage {
     return list;
   }
 
+  private recalculateLoanOutstanding(loanId: string): void {
+    const loans = [...this.getLoans()];
+    const loanIdx = loans.findIndex((l) => l.id === loanId);
+    if (loanIdx < 0) return;
+
+    const loan = loans[loanIdx];
+    const txns = this.getLoanTransactions(loanId);
+
+    let outstanding = Number(loan.sanctionAmount || 0);
+    for (const txn of txns) {
+      if (txn.type === 'DISBURSEMENT') {
+        outstanding += Number(txn.principalPaid || 0);
+      } else if (txn.type === 'EMI_PAYMENT' || txn.type === 'PREPAYMENT') {
+        outstanding -= Number(txn.principalPaid || 0);
+      }
+    }
+
+    const clamped = Math.max(0, Math.round(outstanding * 100) / 100);
+    const updatedLoan = attachPaiseFields(
+      {
+        ...loan,
+        currentPrincipalOutstanding: clamped,
+        updatedAt: new Date().toISOString(),
+      },
+      'loan'
+    );
+
+    loans[loanIdx] = updatedLoan;
+    this.set(STORAGE_KEYS.LOANS, loans);
+    this.backgroundPouchPut('loan', updatedLoan);
+    this.broadcastChange('loan', 'save', updatedLoan.id, updatedLoan);
+  }
+
   saveLoanTransaction(txn: LoanTransaction): void {
-    txn = attachPaiseFields(txn, 'loanTxn');
+    const now = new Date().toISOString();
     const list = [...this.getLoanTransactions()];
     const idx = list.findIndex((t) => t.id === txn.id);
+    const prev = idx >= 0 ? list[idx] : undefined;
+
+    let normalized: LoanTransaction = {
+      ...txn,
+      createdAt: prev?.createdAt || txn.createdAt || now,
+    };
+    normalized = attachPaiseFields(normalized, 'loanTxn');
+
     if (idx >= 0) {
-      list[idx] = txn;
+      list[idx] = normalized;
     } else {
-      list.unshift(txn);
+      list.unshift(normalized);
     }
+
+    list.sort((a, b) => {
+      const dateCmp = b.date.localeCompare(a.date);
+      if (dateCmp !== 0) return dateCmp;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+
+    this.removeTombstone('loan_txn', normalized.id);
     this.set(STORAGE_KEYS.LOAN_TXNS, list);
-    this.backgroundPouchPut('loan_txn', txn);
-    this.broadcastChange('loan_txn', 'save', txn.id, txn);
+    this.backgroundPouchPut('loan_txn', normalized);
+    this.broadcastChange('loan_txn', 'save', normalized.id, normalized);
+
+    this.recalculateLoanOutstanding(normalized.loanId);
+
+    const auditUser = this.getAuditUser();
+    auditTrail
+      .logEvent({
+        userId: auditUser.userId,
+        userName: auditUser.userName,
+        userRole: auditUser.userRole,
+        actionType: prev ? 'LOAN_TXN_UPDATE' : 'LOAN_TXN_CREATE',
+        documentId: normalized.id,
+        documentType: 'LOAN_TXN',
+        previousSnapshot: prev ? JSON.parse(JSON.stringify(prev)) : undefined,
+        newSnapshot: JSON.parse(JSON.stringify(normalized)),
+        summary: `${prev ? 'Updated' : 'Recorded'} ${normalized.type} ₹${normalized.totalAmount} for loan ${normalized.loanId}`,
+      })
+      .catch((err) => console.error('Audit log failed for saveLoanTransaction:', err));
+
+    this.notifyListeners();
+  }
+
+  deleteLoanTransaction(id: string): void {
+    const prevTxn = this.getLoanTransactions().find((t) => t.id === id);
+    const list = this.getLoanTransactions().filter((t) => t.id !== id);
+    this.recordTombstone('loan_txn', id);
+    this.set(STORAGE_KEYS.LOAN_TXNS, list);
+    this.backgroundPouchDelete('loan_txn', id);
+    this.broadcastChange('loan_txn', 'delete', id);
+
+    if (prevTxn) {
+      this.recalculateLoanOutstanding(prevTxn.loanId);
+    }
+
+    const auditUser = this.getAuditUser();
+    auditTrail
+      .logEvent({
+        userId: auditUser.userId,
+        userName: auditUser.userName,
+        userRole: auditUser.userRole,
+        actionType: 'LOAN_TXN_DELETE',
+        documentId: id,
+        documentType: 'LOAN_TXN',
+        previousSnapshot: prevTxn ? JSON.parse(JSON.stringify(prevTxn)) : { id },
+        newSnapshot: undefined,
+        summary: `Deleted loan transaction ${id}`,
+      })
+      .catch((err) => console.error('Audit log failed for deleteLoanTransaction:', err));
+
     this.notifyListeners();
   }
 }
