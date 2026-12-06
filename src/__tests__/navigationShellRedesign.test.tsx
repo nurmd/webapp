@@ -380,6 +380,7 @@ describe('Navigation Shell & More Menu Redesign Suite', () => {
       const text = sidebar?.textContent || '';
       expect(text).toContain('Dashboard');
       expect(text).toContain('Sales & Invoices');
+      expect(text).toContain('Employees & Payroll');
       expect(text).toContain('Menu & Settings');
       expect(text).not.toContain('Navigation Hub');
       expect(text).not.toContain('Company Settings');

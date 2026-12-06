@@ -264,6 +264,8 @@ describe('Phase 2.5: View Memoization & App Prop Stability', () => {
     let root: Root;
 
     beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-11-15T10:00:00Z'));
       testStorage.clear();
       container = document.createElement('div');
       document.body.appendChild(container);
@@ -275,6 +277,7 @@ describe('Phase 2.5: View Memoization & App Prop Stability', () => {
         root.unmount();
       });
       container.remove();
+      vi.useRealTimers();
       vi.restoreAllMocks();
     });
 
@@ -373,8 +376,8 @@ describe('Phase 2.5: View Memoization & App Prop Stability', () => {
 
       // Total Sales = 11800 + 5900 = 17700
       const expectedTotalSalesFormatted = formatINR(17700);
-      // To Collect = 5000 + 3900 = 8900
-      const expectedToCollectFormatted = formatINR(8900);
+      // To Collect = 3900 (live-computed from INV-001 PAID + INV-002 PARTIAL due 3900)
+      const expectedToCollectFormatted = formatINR(3900);
       // To Pay = 4500
       const expectedToPayFormatted = formatINR(4500);
 

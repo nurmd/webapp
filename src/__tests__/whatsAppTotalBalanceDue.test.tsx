@@ -539,7 +539,7 @@ describe('WhatsApp Total Balance Due Suite', () => {
       const decoded = decodeURIComponent(url);
       expect(decoded).toContain('Purchase Bill Summary - Apex Supplies');
       expect(decoded).toContain('*Balance Due:* ₹ 8,800.00');
-      expect(decoded).toContain(`*Total Balance Due:* ${formatINR(8000)}`);
+      expect(decoded).toContain(`*Total Balance Due:* ${formatINR(8800)}`);
     });
   });
 

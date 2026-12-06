@@ -1,15 +1,15 @@
 {
   "version": "1.2.103",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-06T05:52:57.867Z",
+  "buildTime": "2026-12-06T08:03:02.169Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
+    "merge company settings into Menu & Settings hub",
+    "refresh build metadata for v1.2.103",
+    "feed performance graph from store-backed data",
     "use live passbook balances for party totals",
     "update payment slip and codebase guide",
-    "remove useless regex escapes",
-    "compact top-centered save confirmation toast",
-    "show live passbook balance in party list",
-    "add thermal slip printing and customization across payment previews"
+    "remove useless regex escapes"
   ]
 }

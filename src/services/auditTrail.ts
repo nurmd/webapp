@@ -36,7 +36,13 @@ export type AuditActionType =
   | 'ITEM_UPDATE'
   | 'ITEM_DELETE'
   | 'RETURN_LINK'
-  | 'RETURN_UNLINK';
+  | 'RETURN_UNLINK'
+  | 'EMPLOYEE_CREATE'
+  | 'EMPLOYEE_UPDATE'
+  | 'EMPLOYEE_DELETE'
+  | 'ATTENDANCE_MARK'
+  | 'EMPLOYEE_ADVANCE_RECORD'
+  | 'SALARY_PAYMENT_RECORD';
 
 export type AuditDocumentType =
   | 'INVOICE'
@@ -45,7 +51,10 @@ export type AuditDocumentType =
   | 'ITEM'
   | 'VOUCHER'
   | 'SETTINGS'
-  | 'PARTY';
+  | 'PARTY'
+  | 'EMPLOYEE'
+  | 'ATTENDANCE'
+  | 'SALARY_PAYMENT';
 
 export interface AuditRecord {
   id: string; // "audit_" + timestamp + "_" + randomHex

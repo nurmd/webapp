@@ -30,7 +30,7 @@ import {
   revertReturnFromInvoice,
 } from '../../core/returns/returnEngine.ts';
 import { STORAGE_KEYS, DEFAULT_INVOICES } from './storageEngine.ts';
-import { FinancialStorage } from './financialStorage.ts';
+import { EmployeeStorage } from './employeeStorage.ts';
 
 /**
  * Invoicing, Purchases, and Stock Adjustment domain storage.
@@ -38,7 +38,7 @@ import { FinancialStorage } from './financialStorage.ts';
  * statutory financial year enforcement, automated RCM double-entry journal vouchers,
  * and stock engine integration.
  */
-export class InvoicePurchaseStorage extends FinancialStorage {
+export class InvoicePurchaseStorage extends EmployeeStorage {
   // Invoices
   getInvoices(): Invoice[] {
     return this.get<Invoice[]>(STORAGE_KEYS.INVOICES, DEFAULT_INVOICES);

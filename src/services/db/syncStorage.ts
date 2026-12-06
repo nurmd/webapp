@@ -13,6 +13,12 @@ import { Invoice } from '../../models/invoice.ts';
 import { PurchaseBill } from '../../models/purchase.ts';
 import { Voucher } from '../../core/accounting/voucherTypes.ts';
 import { Expense } from '../../models/expense.ts';
+import {
+  Employee,
+  AttendanceRecord,
+  EmployeeLedgerEntry,
+  SalaryPayment,
+} from '../../models/employee.ts';
 import { BankAccount, CashBankTransaction } from '../../models/bankAccount.ts';
 import { LoanAccount, LoanTransaction } from '../../models/loan.ts';
 import {
@@ -251,6 +257,10 @@ export class SyncStorage extends BackupRestoreStorage {
         case 'party': this.set(STORAGE_KEYS.PARTIES, this.getParties().filter((p) => p.id !== id)); break;
         case 'item': this.set(STORAGE_KEYS.ITEMS, this.getItems().filter((i) => i.id !== id)); break;
         case 'expense': this.set(STORAGE_KEYS.EXPENSES, this.getExpenses().filter((e) => e.id !== id)); break;
+        case 'employee': this.set(STORAGE_KEYS.EMPLOYEES, this.getEmployees().filter((e) => e.id !== id)); break;
+        case 'employee_attendance': this.set(STORAGE_KEYS.EMPLOYEE_ATTENDANCE, this.getAttendance().filter((a) => a.id !== id)); break;
+        case 'employee_ledger': this.set(STORAGE_KEYS.EMPLOYEE_LEDGER, this.getEmployeeLedger().filter((l) => l.id !== id)); break;
+        case 'salary_payment': this.set(STORAGE_KEYS.SALARY_PAYMENTS, this.getSalaryPayments().filter((s) => s.id !== id)); break;
         case 'voucher': this.set(STORAGE_KEYS.VOUCHERS, this.getVouchers().filter((v) => v.id !== id)); break;
         case 'adjustment': this.set(STORAGE_KEYS.ADJUSTMENTS, this.getStockAdjustments().filter((a) => a.id !== id)); break;
         case 'bank_account': this.set(STORAGE_KEYS.BANK_ACCOUNTS, this.getBankAccounts().filter((b) => b.id !== id)); break;
@@ -353,6 +363,34 @@ export class SyncStorage extends BackupRestoreStorage {
           const idx = list.findIndex((e) => e.id === id);
           if (idx >= 0) list[idx] = data; else list.unshift(data);
           this.set(STORAGE_KEYS.EXPENSES, list);
+          break;
+        }
+        case 'employee': {
+          const list = [...this.getEmployees()];
+          const idx = list.findIndex((e) => e.id === id);
+          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          this.set(STORAGE_KEYS.EMPLOYEES, list);
+          break;
+        }
+        case 'employee_attendance': {
+          const list = [...this.getAttendance()];
+          const idx = list.findIndex((a) => a.id === id);
+          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          this.set(STORAGE_KEYS.EMPLOYEE_ATTENDANCE, list);
+          break;
+        }
+        case 'employee_ledger': {
+          const list = [...this.getEmployeeLedger()];
+          const idx = list.findIndex((l) => l.id === id);
+          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          this.set(STORAGE_KEYS.EMPLOYEE_LEDGER, list);
+          break;
+        }
+        case 'salary_payment': {
+          const list = [...this.getSalaryPayments()];
+          const idx = list.findIndex((s) => s.id === id);
+          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          this.set(STORAGE_KEYS.SALARY_PAYMENTS, list);
           break;
         }
         case 'voucher': {
@@ -509,6 +547,26 @@ export class SyncStorage extends BackupRestoreStorage {
         case 'expense': {
           const list = this.getExpenses().filter((e) => e.id !== docId);
           this.set(STORAGE_KEYS.EXPENSES, list);
+          break;
+        }
+        case 'employee': {
+          const list = this.getEmployees().filter((e) => e.id !== docId);
+          this.set(STORAGE_KEYS.EMPLOYEES, list);
+          break;
+        }
+        case 'employee_attendance': {
+          const list = this.getAttendance().filter((a) => a.id !== docId);
+          this.set(STORAGE_KEYS.EMPLOYEE_ATTENDANCE, list);
+          break;
+        }
+        case 'employee_ledger': {
+          const list = this.getEmployeeLedger().filter((l) => l.id !== docId);
+          this.set(STORAGE_KEYS.EMPLOYEE_LEDGER, list);
+          break;
+        }
+        case 'salary_payment': {
+          const list = this.getSalaryPayments().filter((s) => s.id !== docId);
+          this.set(STORAGE_KEYS.SALARY_PAYMENTS, list);
           break;
         }
         case 'voucher': {
@@ -674,6 +732,34 @@ export class SyncStorage extends BackupRestoreStorage {
         this.set(STORAGE_KEYS.EXPENSES, list);
         break;
       }
+      case 'employee': {
+        const list = [...this.getEmployees()];
+        const idx = list.findIndex((e) => e.id === docId);
+        if (idx >= 0) list[idx] = data as Employee; else list.unshift(data as Employee);
+        this.set(STORAGE_KEYS.EMPLOYEES, list);
+        break;
+      }
+      case 'employee_attendance': {
+        const list = [...this.getAttendance()];
+        const idx = list.findIndex((a) => a.id === docId);
+        if (idx >= 0) list[idx] = data as AttendanceRecord; else list.unshift(data as AttendanceRecord);
+        this.set(STORAGE_KEYS.EMPLOYEE_ATTENDANCE, list);
+        break;
+      }
+      case 'employee_ledger': {
+        const list = [...this.getEmployeeLedger()];
+        const idx = list.findIndex((l) => l.id === docId);
+        if (idx >= 0) list[idx] = data as EmployeeLedgerEntry; else list.unshift(data as EmployeeLedgerEntry);
+        this.set(STORAGE_KEYS.EMPLOYEE_LEDGER, list);
+        break;
+      }
+      case 'salary_payment': {
+        const list = [...this.getSalaryPayments()];
+        const idx = list.findIndex((s) => s.id === docId);
+        if (idx >= 0) list[idx] = data as SalaryPayment; else list.unshift(data as SalaryPayment);
+        this.set(STORAGE_KEYS.SALARY_PAYMENTS, list);
+        break;
+      }
       case 'voucher': {
         const list = [...this.getVouchers()];
         const idx = list.findIndex((v) => v.id === docId);
@@ -772,6 +858,8 @@ export class SyncStorage extends BackupRestoreStorage {
       'cash_bank_txn',
       'loan',
       'loan_txn',
+      'employee_ledger',
+      'salary_payment',
     ].includes(entityType);
 
     const unsyncedToPush: T[] = [];
@@ -901,6 +989,10 @@ export class SyncStorage extends BackupRestoreStorage {
         remotePartyGroups,
         remotePartyCategories,
         remoteUnits,
+        remoteEmployees,
+        remoteEmployeeAttendance,
+        remoteEmployeeLedger,
+        remoteSalaryPayments,
         remoteTombstones,
       ] = await Promise.all([
         pouch.getAllDocs<SyncedSettings>('settings'),
@@ -919,6 +1011,10 @@ export class SyncStorage extends BackupRestoreStorage {
         pouch.getAllDocs<PartyGroup>('party_group'),
         pouch.getAllDocs<PartyCategory>('party_category'),
         pouch.getAllDocs<UnitSetting>('unit'),
+        pouch.getAllDocs<Employee>('employee'),
+        pouch.getAllDocs<AttendanceRecord>('employee_attendance'),
+        pouch.getAllDocs<EmployeeLedgerEntry>('employee_ledger'),
+        pouch.getAllDocs<SalaryPayment>('salary_payment'),
         typeof (pouch as any)?.getAllTombstones === 'function'
           ? (pouch as any).getAllTombstones()
           : Promise.resolve([]),
@@ -1044,6 +1140,30 @@ export class SyncStorage extends BackupRestoreStorage {
         STORAGE_KEYS.UNITS,
         this.getUnits(),
         remoteUnits
+      );
+      this.reconcileCollection(
+        'employee',
+        STORAGE_KEYS.EMPLOYEES,
+        this.getEmployees(),
+        remoteEmployees
+      );
+      this.reconcileCollection(
+        'employee_attendance',
+        STORAGE_KEYS.EMPLOYEE_ATTENDANCE,
+        this.getAttendance(),
+        remoteEmployeeAttendance
+      );
+      this.reconcileCollection(
+        'employee_ledger',
+        STORAGE_KEYS.EMPLOYEE_LEDGER,
+        this.getEmployeeLedger(),
+        remoteEmployeeLedger
+      );
+      this.reconcileCollection(
+        'salary_payment',
+        STORAGE_KEYS.SALARY_PAYMENTS,
+        this.getSalaryPayments(),
+        remoteSalaryPayments
       );
       reloadUnitsFromStorage();
 

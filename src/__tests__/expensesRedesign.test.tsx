@@ -61,6 +61,8 @@ describe('Expenses Modular Redesign & View Suite', () => {
   let root: ReturnType<typeof createRoot>;
 
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-15T10:00:00Z'));
     vi.spyOn(db, 'getCompany').mockReturnValue(mockCompany);
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -72,6 +74,7 @@ describe('Expenses Modular Redesign & View Suite', () => {
       root.unmount();
     });
     container.remove();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 

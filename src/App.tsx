@@ -111,6 +111,9 @@ const DaybookView = React.lazy(() =>
 const ExpensesView = React.lazy(() =>
   import('./components/Expenses/ExpensesView.tsx').then((m) => ({ default: m.ExpensesView }))
 );
+const EmployeesView = React.lazy(() =>
+  import('./components/Employees/EmployeesView.tsx').then((m) => ({ default: m.EmployeesView }))
+);
 const CashBankManagementView = React.lazy(() =>
   import('./components/CashBank/CashBankManagementView.tsx').then((m) => ({ default: m.CashBankManagementView }))
 );
@@ -1764,6 +1767,8 @@ export const App: React.FC = () => {
             onDeleteExpense={handleDeleteExpense}
           />
         )}
+
+        {activeTab === 'employees' && <EmployeesView />}
 
         {activeTab === 'inventory' && (
           <InventoryView

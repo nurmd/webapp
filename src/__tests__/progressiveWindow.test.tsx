@@ -96,6 +96,8 @@ describe('Progressive Windowing Suite (Phase 2.2)', () => {
   let root: Root;
 
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-15T10:00:00Z'));
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -108,6 +110,7 @@ describe('Progressive Windowing Suite (Phase 2.2)', () => {
       root.unmount();
     });
     container.remove();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 

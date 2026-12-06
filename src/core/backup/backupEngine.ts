@@ -6,6 +6,7 @@ import { PurchaseBill } from '../../models/purchase.ts';
 import { Expense } from '../../models/expense.ts';
 import { Voucher } from '../accounting/voucherTypes.ts';
 import { BankAccount, CashBankTransaction } from '../../models/bankAccount.ts';
+import { Employee, AttendanceRecord, EmployeeLedgerEntry, SalaryPayment } from '../../models/employee.ts';
 import { SyncedSettings } from '../../services/db.ts';
 
 export interface DatabaseBackupCounts {
@@ -22,6 +23,10 @@ export interface DatabaseBackupCounts {
   categories?: number;
   partyGroups?: number;
   partyCategories?: number;
+  employees?: number;
+  employeeAttendance?: number;
+  employeeLedger?: number;
+  salaryPayments?: number;
 }
 
 export interface DatabaseBackupData {
@@ -39,6 +44,10 @@ export interface DatabaseBackupData {
   categories?: unknown[];
   partyGroups?: PartyGroup[];
   partyCategories?: PartyCategory[];
+  employees?: Employee[];
+  employeeAttendance?: AttendanceRecord[];
+  employeeLedger?: EmployeeLedgerEntry[];
+  salaryPayments?: SalaryPayment[];
   auditLogs?: unknown[];
   allowNegativeStock?: boolean;
   hideBuyPrices?: boolean;

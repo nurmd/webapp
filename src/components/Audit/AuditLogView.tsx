@@ -95,6 +95,12 @@ const ACTION_COLORS: Record<AuditActionType, { bg: string; text: string; border:
   ITEM_DELETE: { bg: 'bg-rose-500/15', text: 'text-rose-500', border: 'border-rose-500/30', label: 'Item Deleted' },
   RETURN_LINK: { bg: 'bg-blue-500/15', text: 'text-blue-500', border: 'border-blue-500/30', label: 'Return Linked' },
   RETURN_UNLINK: { bg: 'bg-amber-500/15', text: 'text-amber-500', border: 'border-amber-500/30', label: 'Return Unlinked' },
+  EMPLOYEE_CREATE: { bg: 'bg-emerald-500/15', text: 'text-emerald-500', border: 'border-emerald-500/30', label: 'Employee Created' },
+  EMPLOYEE_UPDATE: { bg: 'bg-blue-500/15', text: 'text-blue-500', border: 'border-blue-500/30', label: 'Employee Updated' },
+  EMPLOYEE_DELETE: { bg: 'bg-rose-500/15', text: 'text-rose-500', border: 'border-rose-500/30', label: 'Employee Deleted' },
+  ATTENDANCE_MARK: { bg: 'bg-indigo-500/15', text: 'text-indigo-500', border: 'border-indigo-500/30', label: 'Attendance Marked' },
+  EMPLOYEE_ADVANCE_RECORD: { bg: 'bg-amber-500/15', text: 'text-amber-500', border: 'border-amber-500/30', label: 'Employee Advance' },
+  SALARY_PAYMENT_RECORD: { bg: 'bg-purple-500/15', text: 'text-purple-500', border: 'border-purple-500/30', label: 'Salary Paid' },
 };
 
 export const AuditLogView: React.FC<AuditLogViewProps> = ({

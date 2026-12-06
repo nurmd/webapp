@@ -15,6 +15,8 @@ import {
   usePurchases,
   useExpenses,
   useVouchers,
+  useEmployees,
+  useSalaryPayments,
 } from '../../core/store/useDataStore.ts';
 
 interface NavigationMenuHubViewProps {
@@ -82,6 +84,8 @@ export const NavigationMenuHubView: React.FC<NavigationMenuHubViewProps> = ({
   const storePurchases = usePurchases();
   const storeExpenses = useExpenses();
   const storeVouchers = useVouchers();
+  const employees = useEmployees();
+  const salaryPayments = useSalaryPayments();
 
   const invoices = propInvoices !== undefined ? propInvoices : storeInvoices;
   const purchases = propPurchases !== undefined ? propPurchases : storePurchases;
@@ -534,6 +538,15 @@ export const NavigationMenuHubView: React.FC<NavigationMenuHubViewProps> = ({
       action: () => onNavigate('accounting'),
       keywords: ['loan', 'emi', 'borrowing', 'interest'],
     },
+    {
+      id: 'employees_payroll',
+      title: 'Employees & Payroll',
+      subtitle: `${employees.filter((e) => e.status === 'ACTIVE').length} active staff • ${salaryPayments.length} salary payouts`,
+      icon: 'badge',
+      category: 'accounting',
+      action: () => onNavigate('employees'),
+      keywords: ['employee', 'staff', 'salary', 'payroll', 'attendance', 'advance', 'wage'],
+    },
 
     // Reports & GST Filing
     ...(company.isGstEnabled !== false ? ([{
@@ -658,6 +671,8 @@ export const NavigationMenuHubView: React.FC<NavigationMenuHubViewProps> = ({
     unpaidPurchasesTotal,
     expenses,
     vouchers,
+    employees,
+    salaryPayments,
     paymentInVouchersCount,
     paymentOutVouchersCount,
     syncState,

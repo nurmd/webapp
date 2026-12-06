@@ -923,6 +923,21 @@ Isolated handwritten-notebook-to-draft-invoice flow mounted from `SalesHubView.t
 
 ---
 
+## 7C. Employees & Payroll Domain (Phase 1 Data + Phase 2 UI MVP)
+
+`src/models/employee.ts`, `src/core/employees/salary.ts`, `src/services/db/employeeStorage.ts`, `src/core/store/useDataStore.ts`, and `src/components/Employees/` implement employee management, attendance, advances, and salary payouts.
+- **Models & Storage Keys**: `Employee` (`gst_employees`), `AttendanceRecord` (`gst_employee_attendance`, id `${employeeId}_${date}`), `EmployeeLedgerEntry` (`gst_employee_ledger`), and `SalaryPayment` (`gst_employee_salary_payments`).
+- **Storage Chain**: `EmployeeStorage extends FinancialStorage` and `InvoicePurchaseStorage extends EmployeeStorage`, reusing `saveExpense` for `Salaries & Wages` advances and net salary payouts. Employees with recorded salary payments cannot be deleted (must be marked `INACTIVE`).
+- **Salary & Advance Rules**:
+  - `MONTHLY`: `gross = max(0, monthlySalary - (monthlySalary / 30) * (absentDays + halfDays * 0.5))`
+  - `DAILY`: `gross = dailyWage * (presentDays + halfDays * 0.5 + leaveDays + holidayDays)`
+  - `overtimeAmount = overtimeHours * overtimeRatePerHour`; `advanceDeducted` is clamped to `[0, gross + overtimeAmount]`; `netPayable = max(0, gross + overtimeAmount - advanceDeducted - otherDeductions)`.
+  - `calculateEmployeeAdvanceBalance`: sums `employee.openingAdvance` + `ADVANCE`/`ADJUSTMENT` entries + negative `SALARY_PAYMENT` deductions (ignoring `OPENING_ADVANCE` entries to prevent double counting).
+- **Sync, Backup & Hooks**: `syncStorage.ts` and `backupRestoreStorage.ts` handle `employee`, `employee_attendance`, `employee_ledger`, and `salary_payment`; `useDataStore.ts` exposes `useEmployees()`, `useAttendance()`, `useEmployeeLedger()`, and `useSalaryPayments()`.
+- **Phase 2 UI & RBAC (`AppTab: 'employees'`)**: `EmployeesView` + sheets provide staff list/search/filter, monthly attendance marking with overtime, live salary preview, advance recording, duplicate-month-guarded salary payment, and owner-only delete with confirm/error handling. Nav entry `Employees & Payroll` is wired in `TabletSidebar`, `Drawer`, `NavigationMenuHubView`, and lazy-loaded in `App.tsx`; `rbac.canAccessTab('employees')` allows OWNER/ACCOUNTANT (not CASHIER), `canDeleteEmployee` is OWNER-only.
+
+---
+
 ## 8. Release & Deployment Pipeline
 
 Refer to [`.agents/skills/vyapar-release/SKILL.md`](./.agents/skills/vyapar-release/SKILL.md) for detailed execution:

@@ -25,6 +25,12 @@ import { PurchaseBill } from '../../models/purchase.ts';
 import { Expense } from '../../models/expense.ts';
 import { Voucher } from '../accounting/voucherTypes.ts';
 import { BankAccount, CashBankTransaction } from '../../models/bankAccount.ts';
+import {
+  Employee,
+  AttendanceRecord,
+  EmployeeLedgerEntry,
+  SalaryPayment,
+} from '../../models/employee.ts';
 import { computeWalkInVirtualBalance } from '../utils/systemParties.ts';
 
 // ---------------------------------------------------------------------------
@@ -84,6 +90,10 @@ export const getWalkInVirtualBalanceSnapshot = createStableSnapshotGetter(
   (): number => computeWalkInVirtualBalance(db.getInvoices())
 );
 export const getUnitsSnapshot = createStableSnapshotGetter((): UnitSetting[] => db.listUnits());
+export const getEmployeesSnapshot = createStableSnapshotGetter((): Employee[] => db.getEmployees());
+export const getAttendanceSnapshot = createStableSnapshotGetter((): AttendanceRecord[] => db.getAttendance());
+export const getEmployeeLedgerSnapshot = createStableSnapshotGetter((): EmployeeLedgerEntry[] => db.getEmployeeLedger());
+export const getSalaryPaymentsSnapshot = createStableSnapshotGetter((): SalaryPayment[] => db.getSalaryPayments());
 
 // ---------------------------------------------------------------------------
 // 3. Domain-Specific Reactive Hooks
@@ -209,6 +219,22 @@ export function useStockAdjustments(): StockAdjustment[] {
   return useSyncExternalStore(subscribeToDataStore, getStockAdjustmentsSnapshot, getStockAdjustmentsSnapshot);
 }
 
+export function useEmployees(): Employee[] {
+  return useSyncExternalStore(subscribeToDataStore, getEmployeesSnapshot, getEmployeesSnapshot);
+}
+
+export function useAttendance(): AttendanceRecord[] {
+  return useSyncExternalStore(subscribeToDataStore, getAttendanceSnapshot, getAttendanceSnapshot);
+}
+
+export function useEmployeeLedger(): EmployeeLedgerEntry[] {
+  return useSyncExternalStore(subscribeToDataStore, getEmployeeLedgerSnapshot, getEmployeeLedgerSnapshot);
+}
+
+export function useSalaryPayments(): SalaryPayment[] {
+  return useSyncExternalStore(subscribeToDataStore, getSalaryPaymentsSnapshot, getSalaryPaymentsSnapshot);
+}
+
 /**
  * Subscribes to invoice changes but yields only the walk-in virtual balance (primitive).
  * Because the snapshot is a primitive number, Object.is bails out of re-rendering
@@ -236,10 +262,14 @@ export interface DataStoreState {
   vouchers: Voucher[];
   bankAccounts: BankAccount[];
   cashBankTxns: CashBankTransaction[];
+  employees: Employee[];
+  attendance: AttendanceRecord[];
+  employeeLedger: EmployeeLedgerEntry[];
+  salaryPayments: SalaryPayment[];
 }
 
 /**
- * Consolidated hook providing access to all 9 core domain models.
+ * Consolidated hook providing access to core domain models.
  * Note: Prefer granular domain hooks (e.g. useInvoices()) in leaf components
  * to maximize render isolation.
  */
@@ -253,6 +283,10 @@ export function useDataStore(): DataStoreState {
   const vouchers = useVouchers();
   const bankAccounts = useBankAccounts();
   const cashBankTxns = useCashBankTxns();
+  const employees = useEmployees();
+  const attendance = useAttendance();
+  const employeeLedger = useEmployeeLedger();
+  const salaryPayments = useSalaryPayments();
 
   return useMemo(
     () => ({
@@ -265,6 +299,10 @@ export function useDataStore(): DataStoreState {
       vouchers,
       bankAccounts,
       cashBankTxns,
+      employees,
+      attendance,
+      employeeLedger,
+      salaryPayments,
     }),
     [
       company,
@@ -276,6 +314,10 @@ export function useDataStore(): DataStoreState {
       vouchers,
       bankAccounts,
       cashBankTxns,
+      employees,
+      attendance,
+      employeeLedger,
+      salaryPayments,
     ]
   );
 }

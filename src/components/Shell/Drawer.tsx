@@ -26,7 +26,8 @@ export type AppTab =
   | 'delivery_challans'
   | 'purchase_orders'
   | 'purchase_challans'
-  | 'purchase_returns';
+  | 'purchase_returns'
+  | 'employees';
 
 interface DrawerProps {
   isOpen: boolean;
@@ -92,6 +93,7 @@ export const Drawer: React.FC<DrawerProps> = React.memo(({
         { id: 'expenses', label: 'Expenses & Overheads', icon: 'receipt_long' },
         { id: 'reports', label: company.isGstEnabled !== false ? 'Reports & GSTR' : 'Reports & Analytics', icon: 'analytics' },
         { id: 'accounting', label: 'Daybook Journal', icon: 'menu_book' },
+        { id: 'employees', label: 'Employees & Payroll', icon: 'badge' },
         { id: 'menu', label: 'Menu & Settings', icon: 'grid_view' },
       ],
     },

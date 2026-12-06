@@ -32,6 +32,10 @@ export const STORAGE_KEYS = {
   TOMBSTONES: 'gst_sync_tombstones',
   CONFLICTS: 'gst_sync_conflicts',
   UNITS: 'gst_unit_settings',
+  EMPLOYEES: 'gst_employees',
+  EMPLOYEE_ATTENDANCE: 'gst_employee_attendance',
+  EMPLOYEE_LEDGER: 'gst_employee_ledger',
+  SALARY_PAYMENTS: 'gst_employee_salary_payments',
 };
 
 export interface Tombstone {

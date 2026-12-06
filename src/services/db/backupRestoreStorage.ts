@@ -40,6 +40,10 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
     const categories = this.getCategories();
     const partyGroups = this.getPartyGroups();
     const partyCategories = this.getPartyCategories();
+    const employees = this.getEmployees();
+    const employeeAttendance = this.getAttendance();
+    const employeeLedger = this.getEmployeeLedger();
+    const salaryPayments = this.getSalaryPayments();
     const allowNegativeStock = this.getAllowNegativeStock();
     const hideBuyPrices = !this.getBuyPriceVisibility();
     const syncRemoteUrl = typeof (pouch as any)?.getStoredRemoteUrl === 'function'
@@ -60,6 +64,10 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       categories: categories.length,
       partyGroups: partyGroups.length,
       partyCategories: partyCategories.length,
+      employees: employees.length,
+      employeeAttendance: employeeAttendance.length,
+      employeeLedger: employeeLedger.length,
+      salaryPayments: salaryPayments.length,
     };
 
     const data: DatabaseBackupData = {
@@ -77,6 +85,10 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       categories,
       partyGroups,
       partyCategories,
+      employees,
+      employeeAttendance,
+      employeeLedger,
+      salaryPayments,
       auditLogs,
       allowNegativeStock,
       hideBuyPrices,
@@ -182,6 +194,10 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       categories: this.getCategories(),
       partyGroups: this.getPartyGroups(),
       partyCategories: this.getPartyCategories(),
+      employees: this.getEmployees(),
+      employeeAttendance: this.getAttendance(),
+      employeeLedger: this.getEmployeeLedger(),
+      salaryPayments: this.getSalaryPayments(),
     };
 
     // Helper for merging or replacing arrays by ID.
@@ -250,6 +266,10 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
     const finalPartyCategories = Array.isArray(data.partyCategories)
       ? (mode === 'REPLACE' ? data.partyCategories : mergeCollection(snapshot.partyCategories, data.partyCategories))
       : snapshot.partyCategories;
+    const finalEmployees = mergeCollection(snapshot.employees, data.employees || (mode === 'REPLACE' ? [] : undefined));
+    const finalEmployeeAttendance = mergeCollection(snapshot.employeeAttendance, data.employeeAttendance || (mode === 'REPLACE' ? [] : undefined));
+    const finalEmployeeLedger = mergeCollection(snapshot.employeeLedger, data.employeeLedger || (mode === 'REPLACE' ? [] : undefined));
+    const finalSalaryPayments = mergeCollection(snapshot.salaryPayments, data.salaryPayments || (mode === 'REPLACE' ? [] : undefined));
 
     const collections: { type: string; items: any[]; storageKey: string }[] = [
       { type: 'invoice', items: finalInvoices, storageKey: STORAGE_KEYS.INVOICES },
@@ -263,6 +283,10 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       { type: 'cash_bank_txn', items: finalCashBankTxns, storageKey: STORAGE_KEYS.CASH_BANK_TXNS },
       { type: 'party_group', items: finalPartyGroups, storageKey: STORAGE_KEYS.PARTY_GROUPS },
       { type: 'party_category', items: finalPartyCategories, storageKey: STORAGE_KEYS.PARTY_CATEGORIES },
+      { type: 'employee', items: finalEmployees, storageKey: STORAGE_KEYS.EMPLOYEES },
+      { type: 'employee_attendance', items: finalEmployeeAttendance, storageKey: STORAGE_KEYS.EMPLOYEE_ATTENDANCE },
+      { type: 'employee_ledger', items: finalEmployeeLedger, storageKey: STORAGE_KEYS.EMPLOYEE_LEDGER },
+      { type: 'salary_payment', items: finalSalaryPayments, storageKey: STORAGE_KEYS.SALARY_PAYMENTS },
     ];
 
     try {
@@ -300,6 +324,10 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       this.set(STORAGE_KEYS.ADJUSTMENTS, finalAdjustments);
       this.set(STORAGE_KEYS.BANK_ACCOUNTS, finalBankAccounts);
       this.set(STORAGE_KEYS.CASH_BANK_TXNS, finalCashBankTxns);
+      this.set(STORAGE_KEYS.EMPLOYEES, finalEmployees);
+      this.set(STORAGE_KEYS.EMPLOYEE_ATTENDANCE, finalEmployeeAttendance);
+      this.set(STORAGE_KEYS.EMPLOYEE_LEDGER, finalEmployeeLedger);
+      this.set(STORAGE_KEYS.SALARY_PAYMENTS, finalSalaryPayments);
       if (Array.isArray(finalCategories)) {
         this.set(STORAGE_KEYS.CATEGORIES, finalCategories);
       }
@@ -339,6 +367,10 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       this.set(STORAGE_KEYS.CATEGORIES, snapshot.categories);
       this.set(STORAGE_KEYS.PARTY_GROUPS, snapshot.partyGroups);
       this.set(STORAGE_KEYS.PARTY_CATEGORIES, snapshot.partyCategories);
+      this.set(STORAGE_KEYS.EMPLOYEES, snapshot.employees);
+      this.set(STORAGE_KEYS.EMPLOYEE_ATTENDANCE, snapshot.employeeAttendance);
+      this.set(STORAGE_KEYS.EMPLOYEE_LEDGER, snapshot.employeeLedger);
+      this.set(STORAGE_KEYS.SALARY_PAYMENTS, snapshot.salaryPayments);
       if (snapshot.allowNegativeStock !== undefined) {
         try {
           localStorage.setItem('gst_allow_negative_stock', snapshot.allowNegativeStock.toString());
@@ -363,6 +395,10 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
         { type: 'cash_bank_txn', items: snapshot.cashBankTxns },
         { type: 'party_group', items: snapshot.partyGroups },
         { type: 'party_category', items: snapshot.partyCategories },
+        { type: 'employee', items: snapshot.employees },
+        { type: 'employee_attendance', items: snapshot.employeeAttendance },
+        { type: 'employee_ledger', items: snapshot.employeeLedger },
+        { type: 'salary_payment', items: snapshot.salaryPayments },
       ];
 
       try {
@@ -454,6 +490,10 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
         cashBankTransactions: finalCashBankTxns.length,
         partyGroups: finalPartyGroups.length,
         partyCategories: finalPartyCategories.length,
+        employees: finalEmployees.length,
+        employeeAttendance: finalEmployeeAttendance.length,
+        employeeLedger: finalEmployeeLedger.length,
+        salaryPayments: finalSalaryPayments.length,
       },
     };
   }
