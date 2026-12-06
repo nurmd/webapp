@@ -428,10 +428,10 @@ const BusinessReportsViewComponent: React.FC<BusinessReportsViewProps> = ({
           customStart={customStart}
           customEnd={customEnd}
           onSelectDateRange={handleDateRangeChange}
-          invoices={invoices}
-          purchases={purchases}
-          expenses={expenses}
-          items={items}
+          invoices={resolvedInvoices}
+          purchases={resolvedPurchases}
+          expenses={resolvedExpenses}
+          items={resolvedItems}
         />
 
         {/* Selectable Report Navigation List */}

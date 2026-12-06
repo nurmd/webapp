@@ -765,4 +765,33 @@ describe('Reports Hub & Dedicated Pages Redesign Integration Suite (reportsHubVi
     expect(container.querySelector('svg.cursor-crosshair')).toBeNull();
     expect(container.querySelector('button[aria-label="Expand performance details"]')).not.toBeNull();
   });
+
+  it('11. Business Performance graph falls back to live store data when invoice/purchase/expense props are omitted', async () => {
+    await act(async () => {
+      root.render(
+        <BusinessReportsView
+          company={mockCompany}
+          items={mockItems}
+          parties={mockParties}
+        />
+      );
+    });
+
+    const toggleBtn = container.querySelector('button[aria-label="Expand performance details"]') as HTMLButtonElement;
+    await act(async () => {
+      toggleBtn.click();
+    });
+
+    const svg = container.querySelector('svg.cursor-crosshair');
+    expect(svg).not.toBeNull();
+
+    // The placeholder "Start" / "Total" x-axis labels are only rendered when the
+    // time-series data is missing. With store-backed arrays, real interval labels render.
+    const xLabels = Array.from(svg!.querySelectorAll('text[y="140"]'))
+      .map((el) => el.textContent?.trim())
+      .filter(Boolean);
+    expect(xLabels.length).toBeGreaterThanOrEqual(2);
+    expect(xLabels).not.toContain('Start');
+    expect(xLabels).not.toContain('Total');
+  });
 });
