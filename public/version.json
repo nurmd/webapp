@@ -1,15 +1,15 @@
 {
-  "version": "1.2.103",
+  "version": "1.2.104",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-06T08:03:02.169Z",
+  "buildTime": "2026-12-06T09:00:28.635Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
+    "add loans and advances module MVP",
+    "v1.2.103 employees module, nav merge, and gate fixes",
     "merge company settings into Menu & Settings hub",
     "refresh build metadata for v1.2.103",
     "feed performance graph from store-backed data",
-    "use live passbook balances for party totals",
-    "update payment slip and codebase guide",
-    "remove useless regex escapes"
+    "use live passbook balances for party totals"
   ]
 }
