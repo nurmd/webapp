@@ -24,7 +24,7 @@ describe('BottomNav Restock Badge & Accessibility Suite', () => {
     container.remove();
   });
 
-  it('does not render restock badge when restockCount is 0 or omitted', () => {
+  it('does not render any restock badge on the Items tab', () => {
     act(() => {
       root.render(
         <BottomNav
@@ -45,74 +45,7 @@ describe('BottomNav Restock Badge & Accessibility Suite', () => {
     expect(itemsBtn?.getAttribute('aria-label')).toBe('Items');
   });
 
-  it('renders restock badge with exact count and accessible a11y label when restockCount is 1', () => {
-    act(() => {
-      root.render(
-        <BottomNav
-          activeTab="dashboard"
-          onSelectTab={vi.fn()}
-          onNewInvoice={vi.fn()}
-          restockCount={1}
-        />
-      );
-    });
-
-    const badge = container.querySelector('[data-testid="bottom-nav-restock-badge"]');
-    expect(badge).not.toBeNull();
-    expect(badge?.textContent).toBe('1');
-
-    const itemsBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Items')
-    );
-    expect(itemsBtn).toBeDefined();
-    expect(itemsBtn?.getAttribute('aria-label')).toBe('Items, 1 item needs restocking');
-  });
-
-  it('renders plural restock count for multiple low-stock items', () => {
-    act(() => {
-      root.render(
-        <BottomNav
-          activeTab="dashboard"
-          onSelectTab={vi.fn()}
-          onNewInvoice={vi.fn()}
-          restockCount={12}
-        />
-      );
-    });
-
-    const badge = container.querySelector('[data-testid="bottom-nav-restock-badge"]');
-    expect(badge).not.toBeNull();
-    expect(badge?.textContent).toBe('12');
-
-    const itemsBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Items')
-    );
-    expect(itemsBtn?.getAttribute('aria-label')).toBe('Items, 12 items need restocking');
-  });
-
-  it('caps display at 99+ when restockCount exceeds 99', () => {
-    act(() => {
-      root.render(
-        <BottomNav
-          activeTab="dashboard"
-          onSelectTab={vi.fn()}
-          onNewInvoice={vi.fn()}
-          restockCount={150}
-        />
-      );
-    });
-
-    const badge = container.querySelector('[data-testid="bottom-nav-restock-badge"]');
-    expect(badge).not.toBeNull();
-    expect(badge?.textContent).toBe('99+');
-
-    const itemsBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Items')
-    );
-    expect(itemsBtn?.getAttribute('aria-label')).toBe('Items, 150 items need restocking');
-  });
-
-  it('invokes onSelectTab when Items button with badge is clicked', () => {
+  it('invokes onSelectTab with inventory when Items button is clicked', () => {
     const onSelectTab = vi.fn();
 
     act(() => {
@@ -121,7 +54,6 @@ describe('BottomNav Restock Badge & Accessibility Suite', () => {
           activeTab="dashboard"
           onSelectTab={onSelectTab}
           onNewInvoice={vi.fn()}
-          restockCount={5}
         />
       );
     });
@@ -136,5 +68,25 @@ describe('BottomNav Restock Badge & Accessibility Suite', () => {
     });
 
     expect(onSelectTab).toHaveBeenCalledWith('inventory');
+  });
+
+  it('marks More tab active when activeTab is settings or print_settings', () => {
+    for (const activeTab of ['settings', 'print_settings'] as const) {
+      act(() => {
+        root.render(
+          <BottomNav
+            activeTab={activeTab}
+            onSelectTab={vi.fn()}
+            onNewInvoice={vi.fn()}
+          />
+        );
+      });
+
+      const moreBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('More')
+      );
+      expect(moreBtn).toBeDefined();
+      expect(moreBtn?.className).toContain('text-emerald-700');
+    }
   });
 });

@@ -122,53 +122,73 @@ describe('Navigation Shell & More Menu Redesign Suite', () => {
       expect(posButtons.length).toBe(0);
     });
 
-    it('renders Dashboard, Print Settings, and Business Profile & Settings and routes correctly', () => {
+    it('renders Dashboard and the 7 Settings & Configuration category cards, omits Low Stock Alerts, and dispatches switch_settings_tab', () => {
+      vi.useFakeTimers();
       const onNavigate = vi.fn();
+      const dispatchedDetails: string[] = [];
+      const listener = (e: Event) => {
+        dispatchedDetails.push((e as CustomEvent<string>).detail);
+      };
+      window.addEventListener('switch_settings_tab', listener);
 
-      act(() => {
-        root!.render(
-          <NavigationMenuHubView
-            company={sampleCompany}
-            invoices={[]}
-            purchases={[]}
-            parties={[]}
-            items={[]}
-            expenses={[]}
-            vouchers={[]}
-            onNavigate={onNavigate}
-          />
+      try {
+        act(() => {
+          root!.render(
+            <NavigationMenuHubView
+              company={sampleCompany}
+              invoices={[]}
+              purchases={[]}
+              parties={[]}
+              items={[]}
+              expenses={[]}
+              vouchers={[]}
+              onNavigate={onNavigate}
+            />
+          );
+        });
+
+        const hubText = container?.textContent || '';
+        expect(hubText).not.toContain('Low Stock Alerts');
+        expect(hubText).not.toContain('Items & Inventory Settings');
+
+        // 1. Dashboard card
+        const dashboardCard = Array.from(container?.querySelectorAll('button, div[role="button"]') || []).find(
+          (el) => el.textContent?.includes('Dashboard') && el.textContent?.includes('Business summary')
         );
-      });
+        expect(dashboardCard).toBeDefined();
+        act(() => {
+          (dashboardCard as HTMLElement).click();
+        });
+        expect(onNavigate).toHaveBeenCalledWith('dashboard');
 
-      // 1. Dashboard card
-      const dashboardCard = Array.from(container?.querySelectorAll('button, div[role="button"]') || []).find(
-        (el) => el.textContent?.includes('Dashboard') && el.textContent?.includes('Business summary')
-      );
-      expect(dashboardCard).toBeDefined();
-      act(() => {
-        (dashboardCard as HTMLElement).click();
-      });
-      expect(onNavigate).toHaveBeenCalledWith('dashboard');
+        // 2. All 7 Settings & Configuration category cards
+        const expectedSettingsCards: Array<{ title: string; id: string }> = [
+          { title: 'Business Profile', id: 'business_profile' },
+          { title: 'Billing & Invoices', id: 'billing_invoices' },
+          { title: 'Inventory & Items', id: 'inventory_items' },
+          { title: 'Hardware & Printing', id: 'hardware_printing' },
+          { title: 'App Preferences', id: 'app_preferences' },
+          { title: 'Data & Sync', id: 'data_sync' },
+          { title: 'Security & Audit', id: 'security_audit' },
+        ];
 
-      // 2. Print Settings card
-      const printSettingsCard = Array.from(container?.querySelectorAll('button, div[role="button"]') || []).find(
-        (el) => el.textContent?.includes('Print Settings') && el.textContent?.includes('Thermal printer roll width')
-      );
-      expect(printSettingsCard).toBeDefined();
-      act(() => {
-        (printSettingsCard as HTMLElement).click();
-      });
-      expect(onNavigate).toHaveBeenCalledWith('print_settings');
-
-      // 3. Business Profile & Settings card
-      const businessSettingsCard = Array.from(container?.querySelectorAll('button, div[role="button"]') || []).find(
-        (el) => el.textContent?.includes('Business Profile & Settings') && el.textContent?.includes('Company details')
-      );
-      expect(businessSettingsCard).toBeDefined();
-      act(() => {
-        (businessSettingsCard as HTMLElement).click();
-      });
-      expect(onNavigate).toHaveBeenCalledWith('settings');
+        for (const expected of expectedSettingsCards) {
+          onNavigate.mockClear();
+          const card = Array.from(container?.querySelectorAll('button, div[role="button"]') || []).find(
+            (el) => el.textContent?.includes(expected.title)
+          );
+          expect(card).toBeDefined();
+          act(() => {
+            (card as HTMLElement).click();
+            vi.advanceTimersByTime(50);
+          });
+          expect(onNavigate).toHaveBeenCalledWith('settings');
+          expect(dispatchedDetails[dispatchedDetails.length - 1]).toBe(expected.id);
+        }
+      } finally {
+        window.removeEventListener('switch_settings_tab', listener);
+        vi.useRealTimers();
+      }
     });
 
     it('renders the merchant card settings gear with aria-label="Open Settings" and calls onNavigate("settings")', () => {
@@ -360,8 +380,10 @@ describe('Navigation Shell & More Menu Redesign Suite', () => {
       const text = sidebar?.textContent || '';
       expect(text).toContain('Dashboard');
       expect(text).toContain('Sales & Invoices');
-      expect(text).toContain('Navigation Hub');
-      expect(text).toContain('Company Settings');
+      expect(text).toContain('Menu & Settings');
+      expect(text).not.toContain('Navigation Hub');
+      expect(text).not.toContain('Company Settings');
+      expect(text).not.toContain('Print Settings');
 
       // Must NOT contain removed POS or Create Sale Bill actions
       expect(text).not.toContain('Fast POS Counter');
@@ -376,6 +398,26 @@ describe('Navigation Shell & More Menu Redesign Suite', () => {
         salesButton!.click();
       });
       expect(onSelectTab).toHaveBeenCalledWith('sales');
+    });
+
+    it('marks Menu & Settings active when activeTab is settings or print_settings', () => {
+      for (const activeTab of ['settings', 'print_settings'] as const) {
+        act(() => {
+          root!.render(
+            <TabletSidebar
+              activeTab={activeTab}
+              company={sampleCompany}
+              onSelectTab={vi.fn()}
+            />
+          );
+        });
+
+        const menuBtn = Array.from(container?.querySelectorAll('button') || []).find((b) =>
+          b.textContent?.includes('Menu & Settings')
+        );
+        expect(menuBtn).toBeDefined();
+        expect(menuBtn?.className).toContain('from-emerald-600');
+      }
     });
   });
 

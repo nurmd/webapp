@@ -9,7 +9,6 @@ import { Voucher } from '../../core/accounting/voucherTypes.ts';
 import { AppTab } from '../Shell/Drawer.tsx';
 import { pouch, PouchSyncState } from '../../services/pouchdb.ts';
 import { CURRENT_APP_VERSION } from '../../services/updateService.ts';
-import { getItemsNeedingRestock } from '../../core/utils/itemStatus.ts';
 import { usePaymentModal } from '../Payments/PaymentModalContext.tsx';
 import {
   useInvoices,
@@ -220,10 +219,6 @@ export const NavigationMenuHubView: React.FC<NavigationMenuHubViewProps> = ({
       return bal < 0 ? sum + Math.abs(bal) : sum;
     }, 0);
   }, [suppliers]);
-
-  const lowStockItems = useMemo(() => {
-    return getItemsNeedingRestock(items);
-  }, [items]);
 
   const unpaidInvoicesCount = useMemo(() => {
     return invoices.filter((inv) => (inv.balanceAmount || 0) > 0).length;
@@ -500,33 +495,6 @@ export const NavigationMenuHubView: React.FC<NavigationMenuHubViewProps> = ({
       action: () => onNavigate('units_pricing'),
       keywords: ['unit', 'pricing', 'tier', 'wholesale', 'mrp', 'rate'],
     },
-    {
-      id: 'low_stock_alerts',
-      title: 'Low Stock Alerts',
-      subtitle: `${lowStockItems.length} items below minimum reorder threshold`,
-      icon: 'notification_important',
-      category: 'inventory',
-      badge: lowStockItems.length > 0
-        ? { text: `${lowStockItems.length} Critical`, type: 'error', pulse: true }
-        : { text: 'Optimal', type: 'success' },
-      action: () => onNavigate('inventory'),
-      keywords: ['low stock', 'reorder', 'alert', 'shortage'],
-    },
-    {
-      id: 'items_inventory_settings',
-      title: 'Items & Inventory Settings',
-      subtitle: 'Allow negative stock, purchase price visibility & stock accounting rules',
-      icon: 'settings_suggest',
-      category: 'inventory',
-      badge: { text: 'Config', type: 'neutral' },
-      action: () => {
-        onNavigate('settings');
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('switch_settings_tab', { detail: 'items' }));
-        }, 50);
-      },
-      keywords: ['item settings', 'negative stock', 'inventory settings', 'stock rules', 'buy price', 'items'],
-    },
 
     // Accounting & Finance
     {
@@ -617,99 +585,67 @@ export const NavigationMenuHubView: React.FC<NavigationMenuHubViewProps> = ({
     },
 
     // Settings & Configuration
-    {
-      id: 'business_profile_settings',
-      title: 'Business Profile & Settings',
-      subtitle: 'Company details, GST tax options, app lock & preferences',
-      icon: 'settings',
-      category: 'settings',
-      action: () => onNavigate('settings'),
-      keywords: ['settings', 'profile', 'company', 'preferences', 'config', 'business'],
-    },
-    {
-      id: 'print_settings_hub',
-      title: 'Print Settings',
-      subtitle: 'Thermal printer roll width, Bluetooth pairing & invoice formats',
-      icon: 'print',
-      category: 'settings',
-      action: () => onNavigate('print_settings'),
-      keywords: ['print', 'printer', 'thermal', 'bluetooth', 'receipt', 'format', 'a4', 'a5'],
-    },
-    {
-      id: 'gst_settings',
-      title: 'GST & Legal Tax Configuration',
-      subtitle: 'Regular, Composition, reverse charge & HSN/SAC master',
-      icon: 'tune',
-      category: 'settings',
-      action: () => {
-        onNavigate('settings');
-        setTimeout(() => {
-          document.getElementById('gst-tax-config')?.scrollIntoView({ behavior: 'smooth' });
-        }, 120);
+    ...[
+      {
+        id: 'business_profile',
+        title: 'Business Profile',
+        subtitle: 'Company details, GSTIN, address & legal tax configuration',
+        icon: 'storefront',
+        keywords: ['business', 'profile', 'company', 'gst', 'gstin', 'address', 'legal'],
       },
-      keywords: ['tax', 'gstin', 'composition', 'hsn', 'settings'],
-    },
-    {
-      id: 'items_settings_config',
-      title: 'Items & Stock Settings',
-      subtitle: 'Allow negative stock, overselling control & purchase price visibility',
-      icon: 'inventory_2',
-      category: 'settings',
-      badge: { text: 'Inventory', type: 'neutral' },
+      {
+        id: 'billing_invoices',
+        title: 'Billing & Invoices',
+        subtitle: 'Invoice numbering, prefixes, payment QR & customer alerts',
+        icon: 'receipt_long',
+        keywords: ['billing', 'invoice', 'numbering', 'prefix', 'qr', 'whatsapp', 'sms'],
+      },
+      {
+        id: 'inventory_items',
+        title: 'Inventory & Items',
+        subtitle: 'Negative stock rules, purchase price visibility & item defaults',
+        icon: 'inventory_2',
+        keywords: ['inventory', 'items', 'negative stock', 'buy price', 'stock rules'],
+      },
+      {
+        id: 'hardware_printing',
+        title: 'Hardware & Printing',
+        subtitle: 'Thermal roll width, Bluetooth pairing & A4/A5 invoice themes',
+        icon: 'print',
+        keywords: ['print', 'printer', 'thermal', 'bluetooth', 'hardware', 'a4', 'a5', 'theme'],
+      },
+      {
+        id: 'app_preferences',
+        title: 'App Preferences',
+        subtitle: 'App language, staff roles, 4-digit PIN lock, OTA updates & display',
+        icon: 'tune',
+        keywords: ['preferences', 'language', 'staff', 'role', 'pin', 'lock', 'updates', 'ota', 'theme'],
+      },
+      {
+        id: 'data_sync',
+        title: 'Data & Sync',
+        subtitle: hubSyncStatus.subtitle,
+        icon: 'cloud_sync',
+        badge: { text: hubSyncStatus.text, type: hubSyncStatus.type },
+        keywords: ['data', 'sync', 'cloud', 'couchdb', 'backup', 'restore', 'qr'],
+      },
+      {
+        id: 'security_audit',
+        title: 'Security & Audit',
+        subtitle: 'Tamper-evident SHA-256 audit trail & statutory compliance logs',
+        icon: 'security',
+        keywords: ['security', 'audit', 'compliance', 'logs', 'trail'],
+      },
+    ].map((cfg) => ({
+      ...cfg,
+      category: 'settings' as const,
       action: () => {
         onNavigate('settings');
         setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('switch_settings_tab', { detail: 'items' }));
+          window.dispatchEvent(new CustomEvent('switch_settings_tab', { detail: cfg.id }));
         }, 50);
       },
-      keywords: ['item settings', 'negative stock', 'stock control', 'inventory settings', 'allow negative stock'],
-    },
-    {
-      id: 'print_themes',
-      title: 'Print & Invoice Themes',
-      subtitle: 'A4, A5, Thermal roll 58mm/80mm receipt templates',
-      icon: 'palette',
-      category: 'settings',
-      action: () => onNavigate('settings'),
-      keywords: ['print', 'thermal', 'template', 'format', 'invoice theme'],
-    },
-    {
-      id: 'auto_backup_sync',
-      title: 'Continuous CouchDB / IndexedDB Sync',
-      subtitle: hubSyncStatus.subtitle,
-      icon: 'cloud_sync',
-      category: 'settings',
-      badge: { text: hubSyncStatus.text, type: hubSyncStatus.type },
-      action: () => onNavigate('settings'),
-      keywords: ['sync', 'cloud', 'couchdb', 'multi-device', 'conflicts'],
-    },
-    {
-      id: 'database_backup_restore',
-      title: 'Database Backup & Restore',
-      subtitle: 'Complete offline JSON snapshot & restore of bills, stock & ledger',
-      icon: 'database',
-      category: 'settings',
-      badge: { text: 'JSON Backup', type: 'primary' },
-      action: () => {
-        onNavigate('settings');
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('open_database_backup_modal'));
-        }, 120);
-      },
-      keywords: ['backup', 'restore', 'export', 'import', 'database', 'json', 'dump', 'save data', 'download backup'],
-    },
-    {
-      id: 'staff_security',
-      title: 'Staff Roles & PIN Lock Security',
-      subtitle: 'Role-based access (Owner, Cashier, CA) & 4-digit PIN lock',
-      icon: 'admin_panel_settings',
-      category: 'settings',
-      action: () => {
-        if (onOpenRoleSwitch) onOpenRoleSwitch();
-        else onNavigate('settings');
-      },
-      keywords: ['pin', 'staff', 'role', 'security', 'cashier', 'lock'],
-    },
+    })),
   ], [
     invoices,
     purchases,
@@ -718,7 +654,6 @@ export const NavigationMenuHubView: React.FC<NavigationMenuHubViewProps> = ({
     totalReceivable,
     totalPayable,
     items,
-    lowStockItems,
     unpaidInvoicesCount,
     unpaidPurchasesTotal,
     expenses,
@@ -726,8 +661,9 @@ export const NavigationMenuHubView: React.FC<NavigationMenuHubViewProps> = ({
     paymentInVouchersCount,
     paymentOutVouchersCount,
     syncState,
+    hubSyncStatus,
+    company.isGstEnabled,
     onNavigate,
-    onOpenRoleSwitch,
     onOpenPaymentModal,
     paymentModal,
   ]);

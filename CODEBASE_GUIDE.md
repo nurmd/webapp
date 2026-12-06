@@ -774,10 +774,10 @@ To prevent sticky headers and modal backdrops from scrolling behind the topbar:
   - **POS & Create Sale Bill Isolation**: To avoid duplication and preserve intentional workflow hierarchy, inline POS and Create Sale Bill shortcuts are omitted from both `TabletSidebar` and `NavigationMenuHubView`; creation flows remain anchored to Dashboard quick actions, Header controls, and mobile BottomNav.
   - `<Header />` provides always-visible `grid_view` (More hub) and `settings` (Settings gear) shortcuts, enabling instant 1-tap navigation across all form factors.
   - Quick action controls (`+ New Bill`, `qr_code_scanner`, Search `⌘K`, User Profile) remain in `<Header />`.
-  - **More Hub (`NavigationMenuHubView`) Redesign**:
-    - Acts as the primary navigational directory for all core business hubs (Overview/Dashboard, Sales, Purchases, Parties, Inventory, Accounting, Reports, Settings, Print Settings).
-    - Features a dedicated Overview category pill and direct Dashboard card.
-    - Features a Settings gear shortcut on the merchant card and categorized Settings links.
+  - **More Hub (`NavigationMenuHubView`) & Menu/Settings Merge**:
+    - Acts as the single entry for navigation and settings (`Menu & Settings` in `TabletSidebar` / `Drawer`, `More` in `BottomNav`), which stay active when `activeTab` is `'settings'` or `'print_settings'`.
+    - Separate `Company Settings` and `Print Settings` items are removed from navigation sidebars/drawers; the `Settings & Configuration` section presents 7 category cards (`business_profile`, `billing_invoices`, `inventory_items`, `hardware_printing`, `app_preferences`, `data_sync`, `security_audit`) that route to `'settings'` and dispatch `switch_settings_tab`.
+    - Low-stock restock badges are removed from `BottomNav` (and `Low Stock Alerts` / duplicate settings cards are omitted from `NavigationMenuHubView`); low-stock alerts remain inside Inventory and Reports.
 - **Payment In & Payment Out Views (`src/components/Payments/PaymentTransactionsView.tsx`)**:
   - Distinct top-level `payment_in` (Sales group) and `payment_out` (Purchases group) pages with RBAC permissioning (CASHIER has access to `payment_in`; ACCOUNTANT and OWNER have access to both).
   - Uses `computeCashBankSummary` without duplicate math, excluding CONTRA transfers. Defaults to `ALL_TIME` date preset, supports live account filtering, text search, count & sum summary cards, and direct cash/bank modal creation.

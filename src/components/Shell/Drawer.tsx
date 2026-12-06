@@ -92,9 +92,7 @@ export const Drawer: React.FC<DrawerProps> = React.memo(({
         { id: 'expenses', label: 'Expenses & Overheads', icon: 'receipt_long' },
         { id: 'reports', label: company.isGstEnabled !== false ? 'Reports & GSTR' : 'Reports & Analytics', icon: 'analytics' },
         { id: 'accounting', label: 'Daybook Journal', icon: 'menu_book' },
-        { id: 'print_settings', label: 'Print Settings', icon: 'print' },
-        { id: 'menu', label: 'Navigation Menu Hub', icon: 'grid_view' },
-        { id: 'settings', label: 'Company Settings', icon: 'settings' },
+        { id: 'menu', label: 'Menu & Settings', icon: 'grid_view' },
       ],
     },
   ];
@@ -184,7 +182,9 @@ export const Drawer: React.FC<DrawerProps> = React.memo(({
               </div>
               <div className="space-y-0.5">
                 {section.items.map((item) => {
-                  const isActive = activeTab === item.id;
+                  const isActive =
+                    activeTab === item.id ||
+                    (item.id === 'menu' && (activeTab === 'settings' || activeTab === 'print_settings'));
                   const hasAccess = rbac.canAccessTab(item.id, activeUser?.role);
 
                   return (

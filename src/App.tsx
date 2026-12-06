@@ -56,7 +56,7 @@ import {
 } from './core/utils/otaPromptStorage.ts';
 import { withWalkInCustomerBalance, isSystemParty } from './core/utils/systemParties.ts';
 import { initBackNavigation, useBackNavigation } from './core/utils/backNavigation.ts';
-import { isItemInBills, getActiveItems, getItemsNeedingRestock } from './core/utils/itemStatus.ts';
+import { isItemInBills, getActiveItems } from './core/utils/itemStatus.ts';
 import { findDuplicateItem, findDuplicateParty } from './core/utils/entityUniqueness.ts';
 import { SaveConfirmationOverlay } from './components/Common/SaveConfirmationOverlay.tsx';
 import { notifyDocumentSaved } from './services/saveConfirmation.ts';
@@ -1323,7 +1323,6 @@ export const App: React.FC = () => {
   }, [activeUser.role]);
 
   const activeItems = React.useMemo(() => getActiveItems(items), [items]);
-  const restockCount = React.useMemo(() => getItemsNeedingRestock(activeItems).length, [activeItems]);
 
   const handleSaveItem = useCallback((item: InventoryItem) => {
     const dup = findDuplicateItem(item.name, db.getItems(), item.id);
@@ -1878,7 +1877,6 @@ export const App: React.FC = () => {
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         onNewInvoice={handleOpenNewInvoice}
-        restockCount={restockCount}
       />
 
       {/* Modals */}
