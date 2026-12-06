@@ -532,7 +532,8 @@ describe('EMPIRICAL CHALLENGER: Milestone 2 Stress Test Suite', () => {
       // Bumped 470 -> 475 by the Dashboard OTA notification card (2026-11).
       // Bumped 475 -> 495 by the global keyboard shortcuts + help modal (2026-11).
       // Bumped 495 -> 510 for nav merge + employees module growth (2026-12).
-      expect(indexSizeKb).toBeLessThan(510);
+      // Bumped 510 -> 530 for loans & advances module growth (2026-12).
+      expect(indexSizeKb).toBeLessThan(530);
 
       // Verify that the 5,000 HSN codes are NOT bundled into index chunk
       const indexContent = fs.readFileSync(indexChunkPath, 'utf-8');
