@@ -1216,6 +1216,7 @@ export const TableGridPurchaseModal: React.FC<TableGridPurchaseModalProps> = ({
         isIntraState={calcSummary.isIntraState}
         isGstActive={isGstActive}
         mode="purchase"
+        purchaseType={effectivePurchaseType === 'PO' ? 'PO' : effectivePurchaseType === 'RETURN' ? 'RETURN' : effectivePurchaseType === 'CHALLAN' ? 'CHALLAN' : 'BILL'}
       />
     </div>
   );

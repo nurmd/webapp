@@ -43,6 +43,7 @@ interface InvoiceItemModalProps {
   isIntraState: boolean;
   isGstActive?: boolean;
   mode?: 'sale' | 'purchase';
+  purchaseType?: 'BILL' | 'PO' | 'RETURN' | 'CHALLAN';
   onItemCreated?: (newItem: InventoryItem) => void;
 }
 
@@ -70,6 +71,7 @@ export const InvoiceItemModal: React.FC<InvoiceItemModalProps> = ({
   isIntraState,
   isGstActive = db.getCompany()?.isGstEnabled !== false,
   mode = 'sale',
+  purchaseType = 'BILL',
   onItemCreated,
 }) => {
   useBackNavigation(() => {
@@ -81,6 +83,23 @@ export const InvoiceItemModal: React.FC<InvoiceItemModalProps> = ({
   const isEditing = Boolean(initialItem);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const quantityInputRef = useRef<HTMLInputElement>(null);
+
+  const purchaseDocLabel =
+    purchaseType === 'PO'
+      ? 'Purchase Order'
+      : purchaseType === 'RETURN'
+      ? 'Purchase Return'
+      : purchaseType === 'CHALLAN'
+      ? 'Purchase Challan (GRN)'
+      : 'Purchase Bill';
+  const purchaseDocSubtitle =
+    purchaseType === 'PO'
+      ? 'Search inventory or enter items for this purchase order'
+      : purchaseType === 'RETURN'
+      ? 'Search inventory or enter returned item details'
+      : purchaseType === 'CHALLAN'
+      ? 'Search inventory or enter received goods details'
+      : 'Search inventory or enter vendor product details';
 
   const accentColorClass = isPurchase ? 'text-orange-600 dark:text-orange-400' : 'text-secondary';
   const accentBgLightClass = isPurchase ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400' : 'bg-secondary/10 text-secondary';
@@ -954,8 +973,8 @@ export const InvoiceItemModal: React.FC<InvoiceItemModalProps> = ({
             <div>
               <h2 className="font-bold text-sm sm:text-base text-on-surface">
                 {isEditing
-                  ? (isPurchase ? 'Edit Purchased Item' : 'Edit Item')
-                  : (isPurchase ? 'Add Item to Purchase Bill' : 'Add Item to Bill')}
+                  ? (isPurchase ? `Edit Item — ${purchaseDocLabel}` : 'Edit Item')
+                  : (isPurchase ? `Add Item to ${purchaseDocLabel}` : 'Add Item to Bill')}
               </h2>
               <span className="text-[11px] text-on-surface-variant">
                 {justAddedCount > 0 ? (
@@ -964,7 +983,7 @@ export const InvoiceItemModal: React.FC<InvoiceItemModalProps> = ({
                   </span>
                 ) : (
                   isPurchase
-                    ? 'Search inventory or enter vendor product details'
+                    ? purchaseDocSubtitle
                     : 'Search inventory or enter product details'
                 )}
               </span>
