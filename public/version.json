@@ -1,15 +1,15 @@
 {
-  "version": "1.2.104",
+  "version": "1.2.105",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-06T09:00:28.635Z",
+  "buildTime": "2026-12-07T04:23:42.040Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
+    "dynamic item modal title for GRN/PO/return documents",
+    "raise bundle budget for loans module",
     "add loans and advances module MVP",
     "v1.2.103 employees module, nav merge, and gate fixes",
     "merge company settings into Menu & Settings hub",
-    "refresh build metadata for v1.2.103",
-    "feed performance graph from store-backed data",
-    "use live passbook balances for party totals"
+    "refresh build metadata for v1.2.103"
   ]
 }
