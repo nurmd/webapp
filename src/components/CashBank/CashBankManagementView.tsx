@@ -181,7 +181,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
   return (
     <div className="flex flex-col w-full px-3 sm:px-4 md:px-6 py-3 pb-28 sm:pb-6 gap-3.5 max-w-7xl mx-auto">
       {/* 1. Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
@@ -203,7 +203,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
         </div>
 
         {/* Quick CTA Actions: horizontally scrollable on mobile */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0 flex-shrink-0">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0 flex-shrink-0 -mx-3 px-3 lg:mx-0 lg:px-0">
           <button
             type="button"
             data-testid="cash-bank-reconcile-button"
@@ -263,7 +263,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
       {summary.totalLiquidBalance < 0 && (
         <div
           data-testid="cash-bank-negative-balance-note"
-          className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start justify-between gap-3 text-xs text-amber-900 dark:text-amber-200"
+          className="p-2.5 sm:p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start justify-between gap-2 sm:gap-3 text-xs text-amber-900 dark:text-amber-200"
         >
           <div className="flex items-start gap-2 min-w-0">
             <span className="material-symbols-outlined text-[18px] text-amber-600 flex-shrink-0 mt-0.5">
@@ -271,7 +271,10 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
             </span>
             <div className="min-w-0">
               <span className="font-bold block">Negative Cash & Bank Balance</span>
-              <p className="mt-0.5 leading-relaxed">
+              <p className="mt-0.5 leading-relaxed lg:hidden">
+                From recorded entries — not a calculation error.
+              </p>
+              <p className="mt-0.5 leading-relaxed hidden lg:block">
                 This is a negative ledger balance from recorded entries, not a calculation error. Open Reconcile for the per-account explanation.
               </p>
             </div>
@@ -287,14 +290,14 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
       )}
 
       {/* 2. Compact Financial Summary Strip (3 Metrics on Single Row) */}
-      <section className="grid grid-cols-3 gap-2 p-2.5 sm:p-3 rounded-2xl bg-surface-container-lowest border border-outline-variant/30 shadow-sm">
+      <section className="grid grid-cols-3 gap-1.5 sm:gap-2 p-2 sm:p-3 rounded-2xl bg-surface-container-lowest border border-outline-variant/30 shadow-sm">
         {/* Metric 1: Total Liquid Balance */}
-        <div className="flex flex-col min-w-0 px-1 border-r border-outline-variant/20">
+        <div className="flex flex-col min-w-0 px-0.5 sm:px-1 border-r border-outline-variant/20">
           <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1 truncate">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 flex-shrink-0"></span>
             <span className="truncate">Total Balance</span>
           </span>
-          <span className="font-tabular-data text-sm sm:text-base md:text-lg font-black text-slate-900 mt-0.5 truncate">
+          <span className="font-tabular-data text-[13px] leading-tight sm:text-base md:text-lg font-black text-slate-900 mt-0.5 truncate">
             {formatINR(summary.totalLiquidBalance)}
           </span>
           <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold truncate">
@@ -313,7 +316,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
               setSelectedAccountId('ACC_CASH');
             }
           }}
-          className={`flex flex-col min-w-0 px-1 border-r border-outline-variant/20 cursor-pointer rounded-lg p-0.5 transition-colors ${
+          className={`flex flex-col min-w-0 px-0.5 sm:px-1 border-r border-outline-variant/20 cursor-pointer rounded-lg p-0.5 transition-colors ${
             accountFilter === 'CASH' ? 'bg-emerald-500/10' : ''
           }`}
         >
@@ -321,7 +324,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
             <span className="material-symbols-outlined text-[13px] flex-shrink-0">payments</span>
             <span className="truncate">Cash in Hand</span>
           </span>
-          <span className="font-tabular-data text-sm sm:text-base md:text-lg font-black text-emerald-700 dark:text-emerald-400 mt-0.5 truncate">
+          <span className="font-tabular-data text-[13px] leading-tight sm:text-base md:text-lg font-black text-emerald-700 dark:text-emerald-400 mt-0.5 truncate">
             {formatINR(cashBal)}
           </span>
           <span className="text-[10px] text-slate-500 font-medium truncate">
@@ -340,7 +343,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
               setSelectedAccountId(null);
             }
           }}
-          className={`flex flex-col min-w-0 px-1 cursor-pointer rounded-lg p-0.5 transition-colors ${
+          className={`flex flex-col min-w-0 px-0.5 sm:px-1 cursor-pointer rounded-lg p-0.5 transition-colors ${
             accountFilter === 'BANK' ? 'bg-blue-500/10' : ''
           }`}
         >
@@ -348,7 +351,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
             <span className="material-symbols-outlined text-[13px] flex-shrink-0">account_balance</span>
             <span className="truncate">In Bank</span>
           </span>
-          <span className="font-tabular-data text-sm sm:text-base md:text-lg font-black text-blue-700 dark:text-blue-400 mt-0.5 truncate">
+          <span className="font-tabular-data text-[13px] leading-tight sm:text-base md:text-lg font-black text-blue-700 dark:text-blue-400 mt-0.5 truncate">
             {formatINR(summary.totalBankBalance)}
           </span>
           <span className="text-[10px] text-slate-500 font-medium truncate">
@@ -381,14 +384,14 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
           )}
         </div>
 
-        <div className="flex gap-2.5 overflow-x-auto pb-1.5 no-scrollbar sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:overflow-visible">
+        <div className="flex gap-2.5 overflow-x-auto pb-1.5 -mx-3 px-3 sm:mx-0 sm:px-0 no-scrollbar md:grid md:grid-cols-2 lg:grid-cols-3 md:overflow-visible">
           {/* Card: Cash in Hand */}
           <div
             onClick={() => {
               setSelectedAccountId(selectedAccountId === 'ACC_CASH' ? null : 'ACC_CASH');
               setAccountFilter(selectedAccountId === 'ACC_CASH' ? 'ALL' : 'CASH');
             }}
-            className={`w-[175px] min-w-[175px] shrink-0 sm:w-auto sm:min-w-0 p-3 rounded-2xl bg-surface-container-lowest border transition-all cursor-pointer flex flex-col justify-between gap-2 shadow-sm ${
+            className={`w-[175px] min-w-[175px] shrink-0 md:w-auto md:min-w-0 p-3 rounded-2xl bg-surface-container-lowest border transition-all cursor-pointer flex flex-col justify-between gap-2 shadow-sm ${
               selectedAccountId === 'ACC_CASH'
                 ? 'border-emerald-500 ring-2 ring-emerald-500/20'
                 : 'border-outline-variant/30 hover:border-emerald-500/50'
@@ -462,7 +465,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
                   setSelectedAccountId(isSelected ? null : acc.id);
                   setAccountFilter(isSelected ? 'ALL' : 'BANK');
                 }}
-                className={`w-[175px] min-w-[175px] shrink-0 sm:w-auto sm:min-w-0 p-3 rounded-2xl bg-surface-container-lowest border transition-all cursor-pointer flex flex-col justify-between gap-2 shadow-sm ${
+                className={`w-[175px] min-w-[175px] shrink-0 md:w-auto md:min-w-0 p-3 rounded-2xl bg-surface-container-lowest border transition-all cursor-pointer flex flex-col justify-between gap-2 shadow-sm ${
                   isSelected
                     ? 'border-secondary ring-2 ring-secondary/20'
                     : 'border-outline-variant/30 hover:border-secondary/50'
@@ -554,7 +557,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
                 setEditingAccount(null);
                 setIsAddAccountModalOpen(true);
               }}
-              className="w-[150px] min-w-[150px] shrink-0 sm:w-auto sm:min-w-0 p-3 rounded-2xl border border-dashed border-outline-variant/50 hover:border-secondary hover:bg-secondary/5 transition-all cursor-pointer flex flex-col items-center justify-center gap-1 text-center min-h-[80px]"
+              className="w-[150px] min-w-[150px] shrink-0 md:w-auto md:min-w-0 p-3 rounded-2xl border border-dashed border-outline-variant/50 hover:border-secondary hover:bg-secondary/5 transition-all cursor-pointer flex flex-col items-center justify-center gap-1 text-center min-h-[80px]"
             >
               <div className="w-7 h-7 rounded-full bg-surface-container flex items-center justify-center text-slate-600">
                 <span className="material-symbols-outlined text-[16px]">add</span>
@@ -770,13 +773,13 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
                       </span>
 
                       {entry.referenceNo && (
-                        <span className="hidden sm:inline-flex text-[10px] text-slate-600 font-mono bg-slate-100 border border-slate-200 px-1 py-0.2 rounded shrink-0">
+                        <span className="hidden md:inline-flex text-[10px] text-slate-600 font-mono bg-slate-100 border border-slate-200 px-1 py-0.2 rounded shrink-0">
                           #{entry.referenceNo}
                         </span>
                       )}
 
                       {isContra && (
-                        <span className="hidden sm:inline-flex text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.2 rounded shrink-0">
+                        <span className="hidden md:inline-flex text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.2 rounded shrink-0">
                           {entry.fromAccountName || (entry.flow === 'OUT' ? entry.accountName : 'Cash')} → {entry.toAccountName || (entry.flow === 'IN' ? entry.accountName : 'Bank')}
                         </span>
                       )}
@@ -816,8 +819,8 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
                     </span>
                     {entry.description && (
                       <>
-                        <span className="shrink-0">•</span>
-                        <span className="truncate italic">{entry.description}</span>
+                        <span className="hidden md:inline shrink-0">•</span>
+                        <span className="hidden md:inline truncate italic">{entry.description}</span>
                       </>
                     )}
                   </div>

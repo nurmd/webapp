@@ -170,17 +170,34 @@ export class FinancialStorage extends ItemStorage {
 
   saveBankAccount(account: BankAccount): void {
     account = attachPaiseFields(account, 'bankAccount');
+    const now = new Date().toISOString();
     const list = [...this.getBankAccounts()];
     const idx = list.findIndex((b) => b.id === account.id);
-    if (idx >= 0) {
-      list[idx] = account;
-    } else {
-      list.push(account);
-    }
-    this.removeTombstone('bank_account', account.id);
-    this.set(STORAGE_KEYS.BANK_ACCOUNTS, list);
-    this.backgroundPouchPut('bank_account', account);
-    this.broadcastChange('bank_account', 'save', account.id, account);
+    const prev = idx >= 0 ? list[idx] : undefined;
+
+    const normalized: BankAccount = {
+      ...account,
+      accountName: account.accountName?.trim() || prev?.accountName || '',
+      bankName: account.bankName?.trim() || undefined,
+      accountNumber: account.accountNumber?.trim() || undefined,
+      ifscCode: account.ifscCode?.trim().toUpperCase() || undefined,
+      branchName: account.branchName?.trim() || undefined,
+      upiId: account.upiId?.trim() || undefined,
+      openingBalanceDate: account.openingBalanceDate || prev?.openingBalanceDate || now.split('T')[0],
+      createdAt: prev?.createdAt || account.createdAt || now,
+      updatedAt: now,
+    };
+
+    // Only one primary/default bank account may exist at a time.
+    const baseList = idx >= 0 ? list : [...list, normalized];
+    const nextList = baseList.map((b) =>
+      b.id === normalized.id ? normalized : normalized.isDefault ? { ...b, isDefault: false } : b
+    );
+
+    this.removeTombstone('bank_account', normalized.id);
+    this.set(STORAGE_KEYS.BANK_ACCOUNTS, nextList);
+    this.backgroundPouchPut('bank_account', normalized);
+    this.broadcastChange('bank_account', 'save', normalized.id, normalized);
     this.notifyListeners();
   }
 

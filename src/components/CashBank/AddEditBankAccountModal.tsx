@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BankAccount } from '../../models/bankAccount.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 
@@ -31,6 +31,26 @@ export const AddEditBankAccountModal: React.FC<AddEditBankAccountModalProps> = (
   );
   const [isDefault, setIsDefault] = useState(editingAccount?.isDefault ?? false);
   const [error, setError] = useState<string | null>(null);
+
+  // Re-hydrate the form whenever the sheet opens or the target account changes.
+  // Without this the component keeps the values from its very first mount, so
+  // "Edit" opened an empty form and saving wiped bank details / opening balance.
+  useEffect(() => {
+    if (!isOpen) return;
+    setAccountName(editingAccount?.accountName || '');
+    setBankName(editingAccount?.bankName || '');
+    setAccountNumber(editingAccount?.accountNumber || '');
+    setIfscCode(editingAccount?.ifscCode || '');
+    setBranchName(editingAccount?.branchName || '');
+    setUpiId(editingAccount?.upiId || '');
+    setOpeningBalance(
+      editingAccount?.openingBalance !== undefined && editingAccount?.openingBalance !== null
+        ? String(editingAccount.openingBalance)
+        : '0'
+    );
+    setIsDefault(editingAccount?.isDefault ?? false);
+    setError(null);
+  }, [isOpen, editingAccount]);
 
   if (!isOpen) return null;
 
