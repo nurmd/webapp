@@ -245,6 +245,7 @@ export interface PouchSyncState {
   pendingChanges: number;
   conflicts?: SyncConflict[];
   conflictsCount?: number;
+  autoResolvedConflicts?: number;
   writeQueue?: WriteQueueHealth;
 }
 
@@ -273,6 +274,8 @@ export class PouchService {
   private listeners: Set<SyncListener> = new Set();
   private changeListeners: Set<DataChangeListener> = new Set();
   private explicitConflicts: Map<string, SyncConflict> = new Map();
+  private autoResolvedConflictCount = 0;
+  private purgeRedundantConflictsPromise: Promise<number> | null = null;
 
   private currentState: PouchSyncState = {
     status: 'offline',
@@ -1890,7 +1893,86 @@ export class PouchService {
     }
   }
 
+  public async purgeRedundantConflicts(): Promise<number> {
+    if (this.purgeRedundantConflictsPromise) {
+      return this.purgeRedundantConflictsPromise;
+    }
+
+    this.purgeRedundantConflictsPromise = (async () => {
+      let purged = 0;
+      const isRedundantBranch = (a: any, b: any): boolean =>
+        !isDocDivergent(a, b) || this.hasOnlyDerivedDivergence(a, b);
+
+      try {
+        const res = await this.localDB.allDocs({
+          include_docs: true,
+          conflicts: true,
+        });
+
+        for (const row of res.rows) {
+          const doc = row.doc as any;
+          if (doc && Array.isArray(doc._conflicts) && doc._conflicts.length > 0) {
+            for (const conflictRev of doc._conflicts) {
+              try {
+                const losingDoc = await this.localDB.get(row.id, { rev: conflictRev });
+                if (isRedundantBranch(doc, losingDoc)) {
+                  await this.localDB.remove(row.id, conflictRev);
+                  purged += 1;
+                  console.info(
+                    `[PouchDB] Auto-cleared redundant conflict revision ${conflictRev} on ${row.id} (derived/volatile fields only)`
+                  );
+                }
+              } catch (err) {
+                console.warn(
+                  `[PouchDB] Failed to inspect/purge conflict rev ${conflictRev} for ${row.id}:`,
+                  err
+                );
+              }
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[PouchDB] Error scanning for redundant conflicts:', err);
+      }
+
+      for (const [key, explicitConflict] of Array.from(this.explicitConflicts.entries())) {
+        try {
+          if (
+            explicitConflict.winningDoc &&
+            explicitConflict.conflictingDoc &&
+            isRedundantBranch(
+              explicitConflict.winningDoc,
+              explicitConflict.conflictingDoc
+            )
+          ) {
+            this.explicitConflicts.delete(key);
+            purged += 1;
+            console.info(
+              `[PouchDB] Auto-cleared redundant explicit conflict ${explicitConflict.id} (derived/volatile fields only)`
+            );
+          }
+        } catch (err) {
+          console.warn(
+            `[PouchDB] Failed to inspect explicit conflict ${explicitConflict.id}:`,
+            err
+          );
+        }
+      }
+
+      if (purged > 0) {
+        this.autoResolvedConflictCount += purged;
+      }
+
+      return purged;
+    })().finally(() => {
+      this.purgeRedundantConflictsPromise = null;
+    });
+
+    return this.purgeRedundantConflictsPromise;
+  }
+
   public async getConflicts(): Promise<SyncConflict[]> {
+    await this.purgeRedundantConflicts();
     try {
       const res = await this.localDB.allDocs({
         include_docs: true,
@@ -1940,7 +2022,11 @@ export class PouchService {
 
   public async refreshConflicts(): Promise<SyncConflict[]> {
     const conflicts = await this.getConflicts();
-    this.notifySyncState({ conflicts, conflictsCount: conflicts.length });
+    this.notifySyncState({
+      conflicts,
+      conflictsCount: conflicts.length,
+      autoResolvedConflicts: this.autoResolvedConflictCount,
+    });
     return conflicts;
   }
 

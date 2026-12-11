@@ -17,6 +17,15 @@ export const CONFLICT_POLICY = {
   allowDirectRemoteWrite: false,
 } as const;
 
+/**
+ * Only zero-information duplicate revisions (where every business field is
+ * identical and only derived/volatile fields such as `updatedAt`, `syncedAt`,
+ * or recomputed `currentBalance` differ) are swept automatically.
+ * This is NOT conflict resolution — any business-field divergence still
+ * requires manual single-document review.
+ */
+export const REDUNDANT_CONFLICT_AUTO_CLEAR = true;
+
 export type ConflictPolicyViolationCode =
   | 'INVALID_DOCUMENT_ID'
   | 'BULK_RESOLUTION_BLOCKED'

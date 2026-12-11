@@ -763,4 +763,44 @@ describe('Sync Conflict Queue UI Component', () => {
     );
     expect(unavailableBox).toBeNull();
   });
+
+  it('renders auto-cleared note when autoResolvedConflicts > 0 while badge still shows 0 Conflicts • Verified Clean', async () => {
+    await act(async () => {
+      root!.render(
+        <DataSyncTab
+          isSyncingProfile={false}
+          lastProfileSyncTime="Just now"
+          handleSyncAllSettingsAcrossDevices={vi.fn()}
+          profileSyncNotice={null}
+          setIsPairQrModalOpen={vi.fn()}
+          setIsImportProfileModalOpen={vi.fn()}
+          syncState={{
+            ...defaultSyncState,
+            autoResolvedConflicts: 3,
+          }}
+          handleSyncNow={vi.fn()}
+          isSyncStarting={false}
+          isSyncConfigOpen={false}
+          setIsSyncConfigOpen={vi.fn()}
+          syncUrlInput=""
+          setSyncUrlInput={vi.fn()}
+          handleConnectSync={vi.fn()}
+          handleStopSync={vi.fn()}
+          conflicts={[]}
+        />
+      );
+    });
+
+    const badge = container!.querySelector('[data-testid="conflict-queue-badge"]');
+    expect(badge).not.toBeNull();
+    expect(badge!.textContent).toContain('0 Conflicts • Verified Clean');
+
+    const autoClearedNote = container!.querySelector('[data-testid="conflict-autocleared-note"]');
+    expect(autoClearedNote).not.toBeNull();
+    expect(autoClearedNote!.textContent).toContain('3 duplicate revisions with identical business data were auto-cleared');
+    expect(autoClearedNote!.textContent).toContain('No business field was discarded');
+
+    const policyNote = container!.querySelector('[data-testid="conflict-policy-note"]');
+    expect(policyNote!.textContent).toContain('Nothing is auto-resolved, merged, or bulk-resolved');
+  });
 });
