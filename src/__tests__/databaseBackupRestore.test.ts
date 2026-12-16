@@ -182,12 +182,12 @@ describe('Database Backup & Restore Engine', () => {
       expect(bundle.metadata?.gstin).toBe('27AABCU9603R1ZM');
     });
 
-    it('captures the configured cloud sync link in the backup payload', () => {
+    it('captures a redacted cloud sync link in the backup payload without raw credentials', () => {
       vi.mocked(pouch.getStoredRemoteUrl).mockReturnValueOnce('https://admin:secret@couch.example.com/gst');
 
       const bundle = db.createDatabaseBackup();
 
-      expect(bundle.data.syncRemoteUrl).toBe('https://admin:secret@couch.example.com/gst');
+      expect(bundle.data.syncRemoteUrl).toBe('https://***:***@couch.example.com/gst');
     });
 
     it('generates safe, compliant backup filenames', () => {
@@ -397,7 +397,7 @@ describe('Database Backup & Restore Engine', () => {
       await expect(db.restoreDatabaseBackup(corrupted)).rejects.toThrow('Checksum does not match');
     });
 
-    it('restores the cloud sync link from a backup when the device is not linked', async () => {
+    it('does not auto-start cloud sync from a backup when restoring', async () => {
       vi.mocked(pouch.getStoredRemoteUrl).mockReturnValueOnce('https://admin:secret@couch.example.com/gst');
       const bundle = db.createDatabaseBackup();
 
@@ -406,7 +406,7 @@ describe('Database Backup & Restore Engine', () => {
 
       await db.restoreDatabaseBackup(bundle, 'REPLACE');
 
-      expect(pouch.startSync).toHaveBeenCalledWith('https://admin:secret@couch.example.com/gst');
+      expect(pouch.startSync).not.toHaveBeenCalled();
     });
 
     it('uses dynamic appVersion matching package.json', () => {

@@ -7,6 +7,8 @@ import { Expense } from '../../models/expense.ts';
 import { Voucher } from '../accounting/voucherTypes.ts';
 import { BankAccount, CashBankTransaction } from '../../models/bankAccount.ts';
 import { Employee, AttendanceRecord, EmployeeLedgerEntry, SalaryPayment } from '../../models/employee.ts';
+import { LoanAccount, LoanTransaction } from '../../models/loan.ts';
+import { UnitSetting } from '../../services/db/unitSettings.ts';
 import { SyncedSettings } from '../../services/db.ts';
 
 export interface DatabaseBackupCounts {
@@ -27,6 +29,9 @@ export interface DatabaseBackupCounts {
   employeeAttendance?: number;
   employeeLedger?: number;
   salaryPayments?: number;
+  loans?: number;
+  loanTransactions?: number;
+  units?: number;
 }
 
 export interface DatabaseBackupData {
@@ -48,6 +53,9 @@ export interface DatabaseBackupData {
   employeeAttendance?: AttendanceRecord[];
   employeeLedger?: EmployeeLedgerEntry[];
   salaryPayments?: SalaryPayment[];
+  loans?: LoanAccount[];
+  loanTransactions?: LoanTransaction[];
+  units?: UnitSetting[];
   auditLogs?: unknown[];
   allowNegativeStock?: boolean;
   hideBuyPrices?: boolean;
@@ -180,6 +188,9 @@ export function validateBackupBundle(input: unknown): BackupValidationResult {
     'adjustments',
     'bankAccounts',
     'cashBankTransactions',
+    'loans',
+    'loanTransactions',
+    'units',
   ];
 
   for (const key of expectedArrayKeys) {
@@ -188,15 +199,19 @@ export function validateBackupBundle(input: unknown): BackupValidationResult {
     }
   }
 
-  // Validate Checksum if provided
-  if (bundle.checksum) {
-    const computed = computeBackupChecksum(data);
-    if (computed !== bundle.checksum) {
-      return {
-        isValid: false,
-        error: 'Data integrity verification failed: Checksum does not match. The file may have been modified or corrupted.',
-      };
-    }
+  // Validate Checksum (required for all bundles)
+  if (typeof bundle.checksum !== 'string' || !bundle.checksum.trim()) {
+    return {
+      isValid: false,
+      error: 'Data integrity verification failed: Missing backup checksum.',
+    };
+  }
+  const computed = computeBackupChecksum(data);
+  if (computed !== bundle.checksum) {
+    return {
+      isValid: false,
+      error: 'Data integrity verification failed: Checksum does not match. The file may have been modified or corrupted.',
+    };
   }
 
   return {

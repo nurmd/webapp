@@ -1437,7 +1437,13 @@ export class PouchService {
       makeAllWritesDue(this.activeDbName);
       // destroyLocalDb() cancels the live changes feed; restore it so UI updates resume.
       this.setupChangesListener();
-      this.notifySyncState({ status: this.shouldSync() ? 'syncing' : 'offline' });
+      const storedUrl = this.getStoredRemoteUrl();
+      if (this.shouldSync() && storedUrl) {
+        this.notifySyncState({ status: 'syncing' });
+        void this.startSync(storedUrl);
+      } else {
+        this.notifySyncState({ status: 'offline' });
+      }
       void this.drainWriteQueue();
     }
   }
@@ -1662,29 +1668,48 @@ export class PouchService {
 
     // 1. Write replicated tombstone document so deletions propagate across all replicas
     let tombRev: string | undefined;
-    try {
-      const existingTomb = await this.localDB.get(tombstoneId);
-      tombRev = existingTomb._rev;
-    } catch (e: any) {
-      if (e?.status !== 404) throw e;
+    const MAX_409_ATTEMPTS = 3;
+    for (let attempt = 1; attempt <= MAX_409_ATTEMPTS; attempt++) {
+      let tombRev: string | undefined;
+      try {
+        const existingTomb = await this.localDB.get(tombstoneId);
+        tombRev = existingTomb._rev;
+      } catch (e: any) {
+        if (e?.status !== 404) throw e;
+      }
+
+      try {
+        await this.localDB.put({
+          _id: tombstoneId,
+          _rev: tombRev,
+          docType: 'tombstone',
+          targetType: type,
+          targetId: id,
+          deletedAt: now,
+          syncedAt: now,
+        });
+        break;
+      } catch (e: any) {
+        const is409 = e && (e.status === 409 || e.name === 'conflict');
+        if (!is409 || attempt === MAX_409_ATTEMPTS) {
+          throw e;
+        }
+      }
     }
 
-    await this.localDB.put({
-      _id: tombstoneId,
-      _rev: tombRev,
-      docType: 'tombstone',
-      targetType: type,
-      targetId: id,
-      deletedAt: now,
-      syncedAt: now,
-    });
-
-    // 2. Remove primary document from local PouchDB
-    try {
-      const existing = await this.localDB.get(docId);
-      await this.localDB.remove(existing);
-    } catch (e: any) {
-      if (e?.status !== 404) throw e;
+    // 2. Remove primary document from local PouchDB (retry on 409 with fresh _rev)
+    for (let attempt = 1; attempt <= MAX_409_ATTEMPTS; attempt++) {
+      try {
+        const existing = await this.localDB.get(docId);
+        await this.localDB.remove(existing);
+        break;
+      } catch (e: any) {
+        if (e?.status === 404) break;
+        const is409 = e && (e.status === 409 || e.name === 'conflict');
+        if (!is409 || attempt === MAX_409_ATTEMPTS) {
+          throw e;
+        }
+      }
     }
 
     this.notifyDataChange({
@@ -1702,17 +1727,14 @@ export class PouchService {
     try {
       await this.persistDelete(type, id);
     } catch (e: any) {
-      console.error(`PouchDB deleteDoc error [${docId}]:`, e);
-      const is409 = e && (e.status === 409 || e.name === 'conflict');
-      if (!is409) {
-        enqueueWrite(this.activeDbName, {
-          op: 'DELETE',
-          type,
-          id,
-          error: e?.message || String(e),
-        });
-        this.scheduleWriteQueueDrain();
-      }
+      console.warn(`PouchDB deleteDoc failed [${docId}], enqueueing delete retry:`, e);
+      enqueueWrite(this.activeDbName, {
+        op: 'DELETE',
+        type,
+        id,
+        error: e?.message || String(e),
+      });
+      this.scheduleWriteQueueDrain();
       this.notifySyncState({
         status: 'error',
         error: `Database delete failure [${docId}]: ${e?.message || e}`,

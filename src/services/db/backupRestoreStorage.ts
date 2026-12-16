@@ -7,7 +7,9 @@ import {
   validateBackupBundle,
 } from '../../core/backup/backupEngine.ts';
 import { pouch } from '../pouchdb.ts';
-import { auditTrail } from '../auditTrail.ts';
+import { auditTrail, AuditRecord } from '../auditTrail.ts';
+import { redactSyncUrl } from '../../core/utils/syncUrl.ts';
+import { UnitSetting } from './unitSettings.ts';
 import { STORAGE_KEYS } from './storageEngine.ts';
 import { InvoicePurchaseStorage } from './invoicePurchaseStorage.ts';
 import packageJson from '../../../package.json';
@@ -20,7 +22,7 @@ const APP_VERSION = packageJson.version;
  * JSON export/download, and REPLACE/MERGE restore modes with memory cache invalidation.
  */
 export class BackupRestoreStorage extends InvoicePurchaseStorage {
-  createDatabaseBackup(): DatabaseBackupBundle {
+  createDatabaseBackup(overrides?: { auditLogs?: AuditRecord[] }): DatabaseBackupBundle {
     const company = this.getCompany();
     const settings = this.getSettings();
     const invoices = this.getInvoices();
@@ -32,11 +34,12 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
     const adjustments = this.getStockAdjustments();
     const bankAccounts = this.getBankAccounts();
     const cashBankTransactions = this.getCashBankTransactions();
-    const auditLogs = typeof auditTrail?.getRecordsSync === 'function'
-      ? auditTrail.getRecordsSync()
-      : (typeof localStorage !== 'undefined'
-          ? JSON.parse(localStorage.getItem('gst_audit_logs') || '[]')
-          : []);
+    const auditLogs = overrides?.auditLogs
+      ?? (typeof auditTrail?.getRecordsSync === 'function'
+        ? auditTrail.getRecordsSync()
+        : (typeof localStorage !== 'undefined'
+            ? JSON.parse(localStorage.getItem('gst_audit_logs') || '[]')
+            : []));
     const categories = this.getCategories();
     const partyGroups = this.getPartyGroups();
     const partyCategories = this.getPartyCategories();
@@ -44,11 +47,15 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
     const employeeAttendance = this.getAttendance();
     const employeeLedger = this.getEmployeeLedger();
     const salaryPayments = this.getSalaryPayments();
+    const loans = this.getLoans();
+    const loanTransactions = this.getLoanTransactions();
+    const units = this.getUnits();
     const allowNegativeStock = this.getAllowNegativeStock();
     const hideBuyPrices = !this.getBuyPriceVisibility();
-    const syncRemoteUrl = typeof (pouch as any)?.getStoredRemoteUrl === 'function'
+    const rawSyncRemoteUrl = typeof (pouch as any)?.getStoredRemoteUrl === 'function'
       ? ((pouch as any).getStoredRemoteUrl() as string)
       : '';
+    const syncRemoteUrl = rawSyncRemoteUrl ? redactSyncUrl(rawSyncRemoteUrl) : '';
 
     const counts: DatabaseBackupCounts = {
       invoices: invoices.length,
@@ -68,6 +75,9 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       employeeAttendance: employeeAttendance.length,
       employeeLedger: employeeLedger.length,
       salaryPayments: salaryPayments.length,
+      loans: loans.length,
+      loanTransactions: loanTransactions.length,
+      units: units.length,
     };
 
     const data: DatabaseBackupData = {
@@ -89,6 +99,9 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       employeeAttendance,
       employeeLedger,
       salaryPayments,
+      loans,
+      loanTransactions,
+      units,
       auditLogs,
       allowNegativeStock,
       hideBuyPrices,
@@ -121,14 +134,21 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
   }
 
   async createDatabaseBackupAsync(): Promise<DatabaseBackupBundle> {
-    if (typeof (auditTrail as any)?.ensureLoaded === 'function') {
+    let fullAuditLogs: AuditRecord[] | undefined;
+    if (typeof (auditTrail as any)?.getAuditTrail === 'function') {
+      try {
+        fullAuditLogs = await auditTrail.getAuditTrail({});
+      } catch (err) {
+        console.warn('createDatabaseBackupAsync: auditTrail.getAuditTrail failed', err);
+      }
+    } else if (typeof (auditTrail as any)?.ensureLoaded === 'function') {
       try {
         await (auditTrail as any).ensureLoaded();
       } catch (err) {
         console.warn('createDatabaseBackupAsync: auditTrail.ensureLoaded failed', err);
       }
     }
-    return this.createDatabaseBackup();
+    return this.createDatabaseBackup(fullAuditLogs ? { auditLogs: fullAuditLogs } : undefined);
   }
 
   serializeDatabaseBackup(customBundle?: DatabaseBackupBundle): {
@@ -198,6 +218,9 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       employeeAttendance: this.getAttendance(),
       employeeLedger: this.getEmployeeLedger(),
       salaryPayments: this.getSalaryPayments(),
+      loans: this.getLoans(),
+      loanTransactions: this.getLoanTransactions(),
+      units: this.getUnits(),
     };
 
     // Helper for merging or replacing arrays by ID.
@@ -270,6 +293,20 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
     const finalEmployeeAttendance = mergeCollection(snapshot.employeeAttendance, data.employeeAttendance || (mode === 'REPLACE' ? [] : undefined));
     const finalEmployeeLedger = mergeCollection(snapshot.employeeLedger, data.employeeLedger || (mode === 'REPLACE' ? [] : undefined));
     const finalSalaryPayments = mergeCollection(snapshot.salaryPayments, data.salaryPayments || (mode === 'REPLACE' ? [] : undefined));
+    const finalLoans = mergeCollection(snapshot.loans, data.loans || (mode === 'REPLACE' ? [] : undefined));
+    const finalLoanTransactions = mergeCollection(snapshot.loanTransactions, data.loanTransactions || (mode === 'REPLACE' ? [] : undefined));
+    const finalUnits: UnitSetting[] = (() => {
+      if (!Array.isArray(data.units) || data.units.length === 0) {
+        return snapshot.units;
+      }
+      if (mode === 'REPLACE') {
+        return data.units;
+      }
+      const map = new Map<string, UnitSetting>();
+      snapshot.units.forEach((u) => map.set(u.id || u.code, u));
+      data.units.forEach((u) => map.set(u.id || u.code, u));
+      return Array.from(map.values());
+    })();
 
     const collections: { type: string; items: any[]; storageKey: string }[] = [
       { type: 'invoice', items: finalInvoices, storageKey: STORAGE_KEYS.INVOICES },
@@ -287,6 +324,9 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       { type: 'employee_attendance', items: finalEmployeeAttendance, storageKey: STORAGE_KEYS.EMPLOYEE_ATTENDANCE },
       { type: 'employee_ledger', items: finalEmployeeLedger, storageKey: STORAGE_KEYS.EMPLOYEE_LEDGER },
       { type: 'salary_payment', items: finalSalaryPayments, storageKey: STORAGE_KEYS.SALARY_PAYMENTS },
+      { type: 'loan', items: finalLoans, storageKey: STORAGE_KEYS.LOANS },
+      { type: 'loan_txn', items: finalLoanTransactions, storageKey: STORAGE_KEYS.LOAN_TXNS },
+      { type: 'unit', items: finalUnits.map((u) => ({ ...u, id: u.id || u.code })), storageKey: STORAGE_KEYS.UNITS },
     ];
 
     try {
@@ -328,6 +368,11 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       this.set(STORAGE_KEYS.EMPLOYEE_ATTENDANCE, finalEmployeeAttendance);
       this.set(STORAGE_KEYS.EMPLOYEE_LEDGER, finalEmployeeLedger);
       this.set(STORAGE_KEYS.SALARY_PAYMENTS, finalSalaryPayments);
+      this.set(STORAGE_KEYS.LOANS, finalLoans);
+      this.set(STORAGE_KEYS.LOAN_TXNS, finalLoanTransactions);
+      if (Array.isArray(data.units) && data.units.length > 0) {
+        this.setUnits(finalUnits);
+      }
       if (Array.isArray(finalCategories)) {
         this.set(STORAGE_KEYS.CATEGORIES, finalCategories);
       }
@@ -371,6 +416,9 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       this.set(STORAGE_KEYS.EMPLOYEE_ATTENDANCE, snapshot.employeeAttendance);
       this.set(STORAGE_KEYS.EMPLOYEE_LEDGER, snapshot.employeeLedger);
       this.set(STORAGE_KEYS.SALARY_PAYMENTS, snapshot.salaryPayments);
+      this.set(STORAGE_KEYS.LOANS, snapshot.loans);
+      this.set(STORAGE_KEYS.LOAN_TXNS, snapshot.loanTransactions);
+      this.setUnits(snapshot.units);
       if (snapshot.allowNegativeStock !== undefined) {
         try {
           localStorage.setItem('gst_allow_negative_stock', snapshot.allowNegativeStock.toString());
@@ -399,6 +447,9 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
         { type: 'employee_attendance', items: snapshot.employeeAttendance },
         { type: 'employee_ledger', items: snapshot.employeeLedger },
         { type: 'salary_payment', items: snapshot.salaryPayments },
+        { type: 'loan', items: snapshot.loans },
+        { type: 'loan_txn', items: snapshot.loanTransactions },
+        { type: 'unit', items: snapshot.units.map((u) => ({ ...u, id: u.id || u.code })) },
       ];
 
       try {
@@ -425,19 +476,7 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       throw err;
     }
 
-    // 5. Restore the device's cloud sync link when the backup carries one.
-    // Preserve any existing link in MERGE mode; REPLACE intentionally adopts
-    // the backup's device configuration.
-    try {
-      const currentSyncUrl = typeof (pouch as any).getStoredRemoteUrl === 'function'
-        ? ((pouch as any).getStoredRemoteUrl() as string)
-        : '';
-      if (data.syncRemoteUrl && (mode === 'REPLACE' || !currentSyncUrl)) {
-        pouch.startSync(data.syncRemoteUrl);
-      }
-    } catch (syncErr) {
-      console.warn('Cloud sync link restore from backup failed:', syncErr);
-    }
+    // 5. Restoring data must never silently open or adopt a cloud replication channel.
 
     // 6. Append restore event to device's immutable audit trail (without overwriting device trail)
     try {
@@ -494,6 +533,9 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
         employeeAttendance: finalEmployeeAttendance.length,
         employeeLedger: finalEmployeeLedger.length,
         salaryPayments: finalSalaryPayments.length,
+        loans: finalLoans.length,
+        loanTransactions: finalLoanTransactions.length,
+        units: finalUnits.length,
       },
     };
   }
