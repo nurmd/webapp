@@ -4,6 +4,7 @@ import { CompanyProfile } from '../../models/company.ts';
 import { Party } from '../../models/party.ts';
 import { isSystemParty, SYSTEM_WALK_IN_PARTY_ID, SYSTEM_WALK_IN_PARTY_NAME } from '../../core/utils/systemParties.ts';
 import { Invoice, InvoiceItemEntry, PaymentMode, PaymentSplit } from '../../models/invoice.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { normalizeInvoiceLineItem, RawLineItem } from '../../core/invoicing/lineItemEngine.ts';
 import { validateSingleInvoice } from '../../core/gst/gstrValidator.ts';
 import { amountInWords } from '../../core/utils/currencyWords.ts';
@@ -357,7 +358,7 @@ export const QuickBillingView: React.FC<QuickBillingViewProps> = ({
       invoiceNumber: generateNextDocumentNumber('POS_INVOICE', company, db.getInvoices()),
       invoiceType: isB2bInvoice ? 'B2B' : 'B2CS',
       isGstInvoice: isGstActive,
-      date: new Date().toISOString().split('T')[0],
+      date: todayLocalISODate(),
       partyId: activeParty ? activeParty.id : (customer.phone ? undefined : SYSTEM_WALK_IN_PARTY_ID),
       partyName: activeParty ? activeParty.name : customer.phone ? `Retail (${customer.phone})` : SYSTEM_WALK_IN_PARTY_NAME,
       partyGstin: isGstActive ? (activeParty?.gstin || customer.gstin) : undefined,

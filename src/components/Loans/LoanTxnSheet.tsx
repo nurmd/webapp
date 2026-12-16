@@ -4,6 +4,7 @@ import { db } from '../../services/db.ts';
 import { useBankAccounts } from '../../core/store/useDataStore.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
 import { notifyDocumentSaved } from '../../services/saveConfirmation.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 
 export interface LoanTxnSheetProps {
@@ -20,7 +21,7 @@ export const LoanTxnSheet: React.FC<LoanTxnSheetProps> = ({
   onSaved,
 }) => {
   const bankAccounts = useBankAccounts();
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = todayLocalISODate();
 
   const [type, setType] = useState<LoanTxnType>('EMI_PAYMENT');
   const [date, setDate] = useState(todayStr);

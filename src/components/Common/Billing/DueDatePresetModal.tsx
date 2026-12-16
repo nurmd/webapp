@@ -1,5 +1,6 @@
 import React from 'react';
 import { useBackNavigation } from '../../../core/utils/backNavigation.ts';
+import { addDaysToISODate, todayLocalISODate } from '../../../core/utils/localDate.ts';
 
 export interface DueDatePresetModalProps {
   isOpen: boolean;
@@ -34,9 +35,7 @@ export const DueDatePresetModal: React.FC<DueDatePresetModalProps> = ({
     : 'focus:ring-2 focus:ring-secondary/40';
 
   const setOffsetDays = (days: number) => {
-    const d = new Date(baseDate || new Date().toISOString().split('T')[0]);
-    d.setDate(d.getDate() + days);
-    onSelectDueDate(d.toISOString().split('T')[0]);
+    onSelectDueDate(addDaysToISODate(baseDate || todayLocalISODate(), days));
     onClose();
   };
 

@@ -8,6 +8,7 @@ import { auditTrail } from '../../services/auditTrail.ts';
 import { rbac, UserRole } from '../../services/rbac.ts';
 import { showAppToast } from '../../services/toast.ts';
 import { formatSplitNotes } from '../accounting/paymentSplitUtils.ts';
+import { todayLocalISODate } from '../utils/localDate.ts';
 
 export interface ItemReturnStatus {
   itemId: string;
@@ -571,7 +572,7 @@ export function executeSalesReturn(params: {
     returnedItems,
     company,
     returnReason = '01-Sales Return',
-    returnDate = new Date().toISOString().split('T')[0],
+    returnDate = todayLocalISODate(),
     existingInvoices = db.getInvoices(),
   } = params;
 
@@ -651,7 +652,7 @@ export function executePurchaseReturn(params: {
     returnedItems,
     company,
     returnReason = '01-Defective Goods',
-    returnDate = new Date().toISOString().split('T')[0],
+    returnDate = todayLocalISODate(),
     existingPurchases = db.getPurchases(),
   } = params;
 

@@ -48,7 +48,16 @@ export type AuditActionType =
   | 'LOAN_DELETE'
   | 'LOAN_TXN_CREATE'
   | 'LOAN_TXN_UPDATE'
-  | 'LOAN_TXN_DELETE';
+  | 'LOAN_TXN_DELETE'
+  | 'EXPENSE_CREATE'
+  | 'EXPENSE_UPDATE'
+  | 'EXPENSE_DELETE'
+  | 'BANK_ACCOUNT_CREATE'
+  | 'BANK_ACCOUNT_UPDATE'
+  | 'BANK_ACCOUNT_DELETE'
+  | 'CASH_BANK_TXN_CREATE'
+  | 'CASH_BANK_TXN_UPDATE'
+  | 'CASH_BANK_TXN_DELETE';
 
 export type AuditDocumentType =
   | 'INVOICE'
@@ -62,7 +71,10 @@ export type AuditDocumentType =
   | 'ATTENDANCE'
   | 'SALARY_PAYMENT'
   | 'LOAN'
-  | 'LOAN_TXN';
+  | 'LOAN_TXN'
+  | 'EXPENSE'
+  | 'BANK_ACCOUNT'
+  | 'CASH_BANK_TXN';
 
 export interface AuditRecord {
   id: string; // "audit_" + timestamp + "_" + randomHex

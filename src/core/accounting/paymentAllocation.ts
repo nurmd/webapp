@@ -5,6 +5,7 @@ import { Voucher, PaymentAllocation, PaymentAllocationDocumentType } from './vou
 import { toPaise, fromPaise, subPaise } from '../money.ts';
 import { readPaiseOr } from './paisePersistence.ts';
 import { formatSplitNotes } from './paymentSplitUtils.ts';
+import { todayLocalISODate } from '../utils/localDate.ts';
 
 export function inferVoucherPaymentMode(voucher: Voucher): string {
   const hasUpi = voucher.entries.some((e) => (e.narration || '').toLowerCase().includes('upi'));
@@ -158,7 +159,7 @@ export function getOutstandingDocuments(params: GetOutstandingDocumentsParams): 
   let openingBalanceDoc: OutstandingDocument | undefined;
   if (matchedParty) {
     const resolvedPId = partyId || matchedParty.id;
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayLocalISODate();
 
     const status = getPartyOpeningBalanceAllocationStatus({
       party: matchedParty,

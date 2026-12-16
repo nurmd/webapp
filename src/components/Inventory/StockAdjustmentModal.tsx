@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { InventoryItem, StockAdjustment } from '../../models/item.ts';
 import { roundQuantity, sanitizeQuantityInput } from '../../core/utils/formatters.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 
 export interface StockAdjustmentModalProps {
   isOpen: boolean;
@@ -50,7 +51,7 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
       type: adjType,
       quantity: qty,
       reason: adjReason.trim() || (adjType === 'STOCK_IN' ? 'Stock In Addition' : 'Stock Out Reduction'),
-      date: new Date().toISOString().split('T')[0],
+      date: todayLocalISODate(),
       createdAt: new Date().toISOString(),
     };
 

@@ -4,6 +4,7 @@ import { Invoice, PaymentSplit } from '../../models/invoice.ts';
 import { PurchaseBill } from '../../models/purchase.ts';
 import { PaymentAllocation } from '../../core/accounting/voucherTypes.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { db } from '../../services/db.ts';
 import { PaymentEntryForm } from '../Common/PaymentEntryForm.tsx';
@@ -142,7 +143,7 @@ export const DashboardRecordPaymentModal: React.FC<DashboardRecordPaymentModalPr
         ? activeParties.find((p) => p.id === target.partyId)
         : activeParties.find((p) => p.name.toLowerCase() === (target.partyName || '').toLowerCase());
 
-      const today = new Date().toISOString().split('T')[0];
+      const today = todayLocalISODate();
       const allocAmt = Number(Math.min(target.balanceAmount, totalSettled).toFixed(2));
       const allocation: PaymentAllocation = {
         documentType: isSale ? 'INVOICE' : 'PURCHASE',

@@ -3,6 +3,7 @@ import { CompanyProfile } from '../../models/company.ts';
 import { Party } from '../../models/party.ts';
 import { InventoryItem } from '../../models/item.ts';
 import { PurchaseBill, PurchaseItemEntry, ItcEligibility } from '../../models/purchase.ts';
+import { addDaysToISODate, todayLocalISODate } from '../../core/utils/localDate.ts';
 import {
   normalizePurchaseLineItem,
   RawLineItem,
@@ -159,16 +160,12 @@ export const TableGridPurchaseModal: React.FC<TableGridPurchaseModalProps> = ({
     return generateNextDocumentNumber(docSeries, company, purchaseList);
   });
   const [billDate, setBillDate] = useState<string>(
-    initialBill ? initialBill.date : (initialDraft?.billDate || new Date().toISOString().split('T')[0])
+    initialBill ? initialBill.date : (initialDraft?.billDate || todayLocalISODate())
   );
   const [dueDate, setDueDate] = useState<string>(
     initialBill?.dueDate ||
       initialDraft?.dueDate ||
-      (() => {
-        const d = new Date();
-        d.setDate(d.getDate() + 30);
-        return d.toISOString().split('T')[0];
-      })()
+      addDaysToISODate(todayLocalISODate(), 30)
   );
 
   const isGstActive = company.isGstEnabled !== false;

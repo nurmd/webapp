@@ -4,9 +4,11 @@ import { BankAccount, CashBankTransaction } from '../../models/bankAccount.ts';
 import { LoanAccount, LoanTransaction } from '../../models/loan.ts';
 import { pouch } from '../pouchdb.ts';
 import { auditTrail } from '../auditTrail.ts';
+import { redactAuditSnapshot } from '../../core/utils/auditRedaction.ts';
 import { STORAGE_KEYS, DEFAULT_BANK_ACCOUNTS, DEFAULT_CASH_BANK_TXNS, EMPTY_BANK_ACCOUNTS } from './storageEngine.ts';
 import { ItemStorage } from './itemStorage.ts';
 import { attachPaiseFields } from '../../core/accounting/paisePersistence.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { findBankAccountDeleteBlock, EntityReferencedError } from '../../core/accounting/referenceGuards.ts';
 import type { Invoice } from '../../models/invoice.ts';
 import type { PurchaseBill } from '../../models/purchase.ts';
@@ -144,6 +146,7 @@ export class FinancialStorage extends ItemStorage {
     expense = attachPaiseFields(expense, 'expense');
     const list = [...this.getExpenses()];
     const idx = list.findIndex((e) => e.id === expense.id);
+    const prev = idx >= 0 ? JSON.parse(JSON.stringify(list[idx])) : undefined;
     if (idx >= 0) {
       list[idx] = expense;
     } else {
@@ -153,15 +156,49 @@ export class FinancialStorage extends ItemStorage {
     this.set(STORAGE_KEYS.EXPENSES, list);
     this.backgroundPouchPut('expense', expense);
     this.broadcastChange('expense', 'save', expense.id, expense);
+
+    const auditUser = this.getAuditUser();
+    auditTrail
+      .logEvent({
+        userId: auditUser.userId,
+        userName: auditUser.userName,
+        userRole: auditUser.userRole,
+        actionType: prev ? 'EXPENSE_UPDATE' : 'EXPENSE_CREATE',
+        documentId: expense.id,
+        documentType: 'EXPENSE',
+        previousSnapshot: redactAuditSnapshot(prev),
+        newSnapshot: redactAuditSnapshot(JSON.parse(JSON.stringify(expense))),
+        summary: `${prev ? 'Updated' : 'Recorded'} expense "${expense.title}" ₹${Number(expense.amount || 0).toLocaleString('en-IN')}`,
+      })
+      .catch((err) => console.error('Audit log failed for saveExpense:', err));
+
     this.notifyListeners();
   }
 
   deleteExpense(id: string): void {
+    const prev = this.getExpenses().find((e) => e.id === id);
+    const prevCopy = prev ? JSON.parse(JSON.stringify(prev)) : undefined;
     const list = this.getExpenses().filter((e) => e.id !== id);
     this.recordTombstone('expense', id);
     this.set(STORAGE_KEYS.EXPENSES, list);
     this.backgroundPouchDelete('expense', id);
     this.broadcastChange('expense', 'delete', id);
+
+    const auditUser = this.getAuditUser();
+    auditTrail
+      .logEvent({
+        userId: auditUser.userId,
+        userName: auditUser.userName,
+        userRole: auditUser.userRole,
+        actionType: 'EXPENSE_DELETE',
+        documentId: id,
+        documentType: 'EXPENSE',
+        previousSnapshot: prevCopy ? redactAuditSnapshot(prevCopy) : { id },
+        newSnapshot: undefined,
+        summary: `Deleted expense "${prev?.title || id}"`,
+      })
+      .catch((err) => console.error('Audit log failed for deleteExpense:', err));
+
     this.notifyListeners();
   }
 
@@ -178,6 +215,7 @@ export class FinancialStorage extends ItemStorage {
     const list = [...this.getBankAccounts()];
     const idx = list.findIndex((b) => b.id === account.id);
     const prev = idx >= 0 ? list[idx] : undefined;
+    const prevCopy = prev ? JSON.parse(JSON.stringify(prev)) : undefined;
 
     const normalized: BankAccount = {
       ...account,
@@ -187,7 +225,7 @@ export class FinancialStorage extends ItemStorage {
       ifscCode: account.ifscCode?.trim().toUpperCase() || undefined,
       branchName: account.branchName?.trim() || undefined,
       upiId: account.upiId?.trim() || undefined,
-      openingBalanceDate: account.openingBalanceDate || prev?.openingBalanceDate || now.split('T')[0],
+      openingBalanceDate: account.openingBalanceDate || prev?.openingBalanceDate || todayLocalISODate(),
       createdAt: prev?.createdAt || account.createdAt || now,
       updatedAt: now,
     };
@@ -202,6 +240,22 @@ export class FinancialStorage extends ItemStorage {
     this.set(STORAGE_KEYS.BANK_ACCOUNTS, nextList);
     this.backgroundPouchPut('bank_account', normalized);
     this.broadcastChange('bank_account', 'save', normalized.id, normalized);
+
+    const auditUser = this.getAuditUser();
+    auditTrail
+      .logEvent({
+        userId: auditUser.userId,
+        userName: auditUser.userName,
+        userRole: auditUser.userRole,
+        actionType: prevCopy ? 'BANK_ACCOUNT_UPDATE' : 'BANK_ACCOUNT_CREATE',
+        documentId: normalized.id,
+        documentType: 'BANK_ACCOUNT',
+        previousSnapshot: redactAuditSnapshot(prevCopy),
+        newSnapshot: redactAuditSnapshot(JSON.parse(JSON.stringify(normalized))),
+        summary: `${prevCopy ? 'Updated' : 'Created'} bank account "${normalized.accountName || normalized.id}"`,
+      })
+      .catch((err) => console.error('Audit log failed for saveBankAccount:', err));
+
     this.notifyListeners();
   }
 
@@ -221,11 +275,28 @@ export class FinancialStorage extends ItemStorage {
     if (block) {
       throw new EntityReferencedError('bank_account', id, block);
     }
+    const existingCopy = existing ? JSON.parse(JSON.stringify(existing)) : undefined;
     const list = this.getBankAccounts().filter((b) => b.id !== id);
     this.recordTombstone('bank_account', id);
     this.set(STORAGE_KEYS.BANK_ACCOUNTS, list);
     this.backgroundPouchDelete('bank_account', id);
     this.broadcastChange('bank_account', 'delete', id);
+
+    const auditUser = this.getAuditUser();
+    auditTrail
+      .logEvent({
+        userId: auditUser.userId,
+        userName: auditUser.userName,
+        userRole: auditUser.userRole,
+        actionType: 'BANK_ACCOUNT_DELETE',
+        documentId: id,
+        documentType: 'BANK_ACCOUNT',
+        previousSnapshot: existingCopy ? redactAuditSnapshot(existingCopy) : { id },
+        newSnapshot: undefined,
+        summary: `Deleted bank account "${existing?.accountName || id}"`,
+      })
+      .catch((err) => console.error('Audit log failed for deleteBankAccount:', err));
+
     this.notifyListeners();
   }
 
@@ -238,6 +309,7 @@ export class FinancialStorage extends ItemStorage {
     txn = attachPaiseFields(txn, 'cashBankTxn');
     const list = [...this.getCashBankTransactions()];
     const idx = list.findIndex((t) => t.id === txn.id);
+    const prev = idx >= 0 ? JSON.parse(JSON.stringify(list[idx])) : undefined;
     if (idx >= 0) {
       list[idx] = txn;
     } else {
@@ -247,15 +319,49 @@ export class FinancialStorage extends ItemStorage {
     this.set(STORAGE_KEYS.CASH_BANK_TXNS, list);
     this.backgroundPouchPut('cash_bank_txn', txn);
     this.broadcastChange('cash_bank_txn', 'save', txn.id, txn);
+
+    const auditUser = this.getAuditUser();
+    auditTrail
+      .logEvent({
+        userId: auditUser.userId,
+        userName: auditUser.userName,
+        userRole: auditUser.userRole,
+        actionType: prev ? 'CASH_BANK_TXN_UPDATE' : 'CASH_BANK_TXN_CREATE',
+        documentId: txn.id,
+        documentType: 'CASH_BANK_TXN',
+        previousSnapshot: redactAuditSnapshot(prev),
+        newSnapshot: redactAuditSnapshot(JSON.parse(JSON.stringify(txn))),
+        summary: `${prev ? 'Updated' : 'Recorded'} ${(txn.type || 'transaction').toLowerCase()} ₹${Number(txn.amount || 0).toLocaleString('en-IN')}`,
+      })
+      .catch((err) => console.error('Audit log failed for saveCashBankTransaction:', err));
+
     this.notifyListeners();
   }
 
   deleteCashBankTransaction(id: string): void {
+    const prev = this.getCashBankTransactions().find((t) => t.id === id);
+    const prevCopy = prev ? JSON.parse(JSON.stringify(prev)) : undefined;
     const list = this.getCashBankTransactions().filter((t) => t.id !== id);
     this.recordTombstone('cash_bank_txn', id);
     this.set(STORAGE_KEYS.CASH_BANK_TXNS, list);
     this.backgroundPouchDelete('cash_bank_txn', id);
     this.broadcastChange('cash_bank_txn', 'delete', id);
+
+    const auditUser = this.getAuditUser();
+    auditTrail
+      .logEvent({
+        userId: auditUser.userId,
+        userName: auditUser.userName,
+        userRole: auditUser.userRole,
+        actionType: 'CASH_BANK_TXN_DELETE',
+        documentId: id,
+        documentType: 'CASH_BANK_TXN',
+        previousSnapshot: prevCopy ? redactAuditSnapshot(prevCopy) : { id },
+        newSnapshot: undefined,
+        summary: `Deleted cash/bank transaction "${prev?.txnNumber || id}"`,
+      })
+      .catch((err) => console.error('Audit log failed for deleteCashBankTransaction:', err));
+
     this.notifyListeners();
   }
 

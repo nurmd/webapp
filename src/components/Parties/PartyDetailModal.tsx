@@ -4,6 +4,7 @@ import { Invoice, PaymentSplit } from '../../models/invoice.ts';
 import { PurchaseBill } from '../../models/purchase.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { BankAccount } from '../../models/bankAccount.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { Voucher, PaymentAllocation } from '../../core/accounting/voucherTypes.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
@@ -297,7 +298,7 @@ export const PartyDetailModal: React.FC<PartyDetailModalProps> = ({
       const isPaymentIn = paymentType ? paymentType === 'IN' : targetParty.type === 'CUSTOMER';
       const disc = Number((discount || 0).toFixed(2));
       const totalSettled = Number((amount + disc).toFixed(2));
-      const dateStr = paymentDate || new Date().toISOString().split('T')[0];
+      const dateStr = paymentDate || todayLocalISODate();
       const docId = Date.now().toString().slice(-6);
       const bankAcc = bankAccountId ? storeBankAccounts.find((a) => a.id === bankAccountId) : undefined;
 

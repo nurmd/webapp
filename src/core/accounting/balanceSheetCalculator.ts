@@ -9,6 +9,7 @@ import { computeCashBankSummary } from './cashBankCalculator.ts';
 import { aggregateStockValuation, computeTradingProfitAndStockSummary, aggregateGstr3b } from '../../components/Reports/utils/reportAggregations.ts';
 import { toPaise, fromPaise, addPaise, subPaise, absPaise } from '../money.ts';
 import { readPaiseOr } from './paisePersistence.ts';
+import { todayLocalISODate } from '../utils/localDate.ts';
 
 export interface BalanceSheetItem {
   id: string;
@@ -54,7 +55,7 @@ export function computeBalanceSheetSummary(params: {
   loans?: LoanAccount[];
 }): BalanceSheetResult {
   const {
-    asOfDate = new Date().toISOString().split('T')[0],
+    asOfDate = todayLocalISODate(),
     accounts = [],
     transactions = [],
     invoices = [],

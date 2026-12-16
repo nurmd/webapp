@@ -3,6 +3,7 @@ import { PurchaseBill } from '../../models/purchase.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { db } from '../../services/db.ts';
 import { generateNextDocumentNumber } from './invoiceNumber.ts';
+import { todayLocalISODate } from './localDate.ts';
 
 export interface ConvertOptions {
   customInvoiceNumber?: string;
@@ -57,7 +58,7 @@ export async function convertDocumentToTaxInvoice(
     generateNextDocumentNumber('SALES_INVOICE', company, existingInvoices);
 
   const now = new Date().toISOString();
-  const todayDateStr = now.split('T')[0];
+  const todayDateStr = todayLocalISODate();
 
   // If party has a valid GSTIN, default to B2B, else B2CS (Retail Consumer)
   const isRegisteredParty = Boolean(sourceDoc.partyGstin && sourceDoc.partyGstin.trim().length === 15);
@@ -145,7 +146,7 @@ export async function convertPurchaseOrderToBill(
     generateNextDocumentNumber('PURCHASE_BILL', company, existingPurchases);
 
   const now = new Date().toISOString();
-  const todayDateStr = now.split('T')[0];
+  const todayDateStr = todayLocalISODate();
 
   const newBillId = `pur_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
@@ -225,7 +226,7 @@ export async function convertPurchaseChallanToBill(
     generateNextDocumentNumber('PURCHASE_BILL', company, existingPurchases);
 
   const now = new Date().toISOString();
-  const todayDateStr = now.split('T')[0];
+  const todayDateStr = todayLocalISODate();
 
   const newBillId = `pur_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 

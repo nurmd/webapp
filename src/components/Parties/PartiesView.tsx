@@ -4,6 +4,7 @@ import { Invoice, PaymentSplit } from '../../models/invoice.ts';
 import { PurchaseBill } from '../../models/purchase.ts';
 import { BankAccount } from '../../models/bankAccount.ts';
 import { Voucher, PaymentAllocation } from '../../core/accounting/voucherTypes.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
 import { computePartyDues } from '../../core/accounting/partyDues.ts';
 import { getPaymentReminderWhatsAppUrl, getPartyTotalBalanceDue } from '../../core/utils/upiAndShare.ts';
@@ -398,7 +399,7 @@ const PartiesViewComponent: React.FC<PartiesViewProps> = ({
       const isPaymentIn = paymentType ? paymentType === 'IN' : party.type === 'CUSTOMER';
       const disc = Number((discount || 0).toFixed(2));
       const totalSettled = Number((amount + disc).toFixed(2));
-      const dateStr = paymentDate || new Date().toISOString().split('T')[0];
+      const dateStr = paymentDate || todayLocalISODate();
       const docId = Date.now().toString().slice(-6);
       const bankAcc = bankAccountId ? db.getBankAccounts().find((a) => a.id === bankAccountId) : undefined;
 

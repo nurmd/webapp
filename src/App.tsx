@@ -93,6 +93,7 @@ function getPurchaseKindLabel(purchaseType?: PurchaseBill['purchaseType']): stri
 }
 import { UnitConversionLockedError } from './models/item.ts';
 import { ConfirmDeleteModal } from './components/Common/ConfirmDeleteModal.tsx';
+import { todayLocalISODate } from './core/utils/localDate.ts';
 import {
   findPartyDeleteBlock,
   findBankAccountDeleteBlock,
@@ -1228,7 +1229,7 @@ export const App: React.FC = () => {
     const isPaymentIn = paymentType ? paymentType === 'IN' : party.type === 'CUSTOMER';
     const disc = Number((discount || 0).toFixed(2));
     const totalSettled = Number((amount + disc).toFixed(2));
-    const dateStr = paymentDate || new Date().toISOString().split('T')[0];
+    const dateStr = paymentDate || todayLocalISODate();
     const docId = Date.now().toString().slice(-6);
     const bankAcc = bankAccountId ? db.getBankAccounts().find((a) => a.id === bankAccountId) : undefined;
 

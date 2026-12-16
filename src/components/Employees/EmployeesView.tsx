@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { Employee } from '../../models/employee.ts';
 import {
   useEmployeeLedger,
@@ -23,7 +24,7 @@ export const EmployeesView: React.FC = React.memo(() => {
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null);
 
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const currentMonth = todayLocalISODate().slice(0, 7);
 
   const advanceByEmployee = useMemo(() => {
     const map = new Map<string, number>();

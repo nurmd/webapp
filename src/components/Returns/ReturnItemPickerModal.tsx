@@ -4,6 +4,7 @@ import { PurchaseBill, PurchaseItemEntry } from '../../models/purchase.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { formatINR, formatDate } from '../../core/utils/formatters.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { showAppToast } from '../../services/toast.ts';
 import {
   getInvoiceReturnSummary,
@@ -44,7 +45,7 @@ export const ReturnItemPickerModal: React.FC<ReturnItemPickerModalProps> = ({
   }, isOpen, 30);
 
   const [returnDate, setReturnDate] = useState<string>(
-    () => new Date().toISOString().split('T')[0]
+    () => todayLocalISODate()
   );
   const [returnReason, setReturnReason] = useState<string>(
     documentType === 'SALES' ? '01-Sales Return' : '01-Defective Goods'

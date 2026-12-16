@@ -4,6 +4,7 @@ import { db } from '../../services/db.ts';
 import { useBankAccounts } from '../../core/store/useDataStore.ts';
 import { notifyDocumentSaved } from '../../services/saveConfirmation.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 
 export type EmployeePaymentMode = 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CREDIT_CARD';
 
@@ -21,7 +22,7 @@ export const EmployeeAdvanceSheet: React.FC<EmployeeAdvanceSheetProps> = ({
   onSaved,
 }) => {
   const bankAccounts = useBankAccounts();
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = todayLocalISODate();
 
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayStr);

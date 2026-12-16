@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import type { BankAccount } from '../../models/bankAccount.ts';
 import type { CashBankFinancialSummary } from '../../core/accounting/cashBankCalculator.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import {
   buildCashBankReconciliation,
   buildReconciliationCsvRows,
@@ -35,7 +36,7 @@ export const CashBankReconciliationPanel: React.FC<CashBankReconciliationPanelPr
   if (!isOpen) return null;
 
   const handleExportCsv = () => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayLocalISODate();
     const { headers, rows } = buildReconciliationCsvRows(report);
     exportReportToCsv(`cash_bank_reconciliation_${today}.csv`, headers, rows);
   };

@@ -4,6 +4,7 @@ import { getStateList } from '../../core/gst/stateCodes.ts';
 import { isValidGstin, extractStateCodeFromGstin, extractPanFromGstin } from '../../core/gst/gstinUtils.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
 import { db } from '../../services/db.ts';
+import { todayLocalISODate, toLocalISODate } from '../../core/utils/localDate.ts';
 import { usePartyGroups, usePartyCategories } from '../../core/store/useDataStore.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { normalizeEntityName, findDuplicateParty } from '../../core/utils/entityUniqueness.ts';
@@ -46,7 +47,7 @@ export const AddEditPartyModal: React.FC<AddEditPartyModalProps> = ({
   const [creditLimit, setCreditLimit] = useState<string>('');
   const [openingBalance, setOpeningBalance] = useState<string>('');
   const [openingBalanceType, setOpeningBalanceType] = useState<BalanceType>(initialType === 'CUSTOMER' ? 'TO_RECEIVE' : 'TO_PAY');
-  const [openingBalanceDate, setOpeningBalanceDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [openingBalanceDate, setOpeningBalanceDate] = useState<string>(todayLocalISODate());
   const [isComposition, setIsComposition] = useState(false);
   const [gstinError, setGstinError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -83,7 +84,7 @@ export const AddEditPartyModal: React.FC<AddEditPartyModalProps> = ({
       );
       setOpeningBalanceDate(
         editingParty.openingBalanceDate ||
-        (editingParty.createdAt ? editingParty.createdAt.split('T')[0] : new Date().toISOString().split('T')[0])
+        (editingParty.createdAt ? toLocalISODate(new Date(editingParty.createdAt)) : todayLocalISODate())
       );
     } else {
       setName('');
@@ -99,7 +100,7 @@ export const AddEditPartyModal: React.FC<AddEditPartyModalProps> = ({
       setCreditLimit('');
       setOpeningBalance('');
       setOpeningBalanceType(initialType === 'CUSTOMER' ? 'TO_RECEIVE' : 'TO_PAY');
-      setOpeningBalanceDate(new Date().toISOString().split('T')[0]);
+      setOpeningBalanceDate(todayLocalISODate());
       setIsComposition(false);
       setGroupId('');
       setCategoryId('');

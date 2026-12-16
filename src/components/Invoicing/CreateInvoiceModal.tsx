@@ -4,6 +4,7 @@ import { Party } from '../../models/party.ts';
 import { InventoryItem, ItemPriceMode } from '../../models/item.ts';
 import { Invoice, InvoiceItemEntry, InvoiceType, PaymentMode } from '../../models/invoice.ts';
 import { calculateInvoice, InvoiceItemCalculationInput } from '../../core/gst/calculator.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { exclusiveFromInclusive, inclusiveFromExclusive } from '../../core/gst/pricing.ts';
 import { normalizeInvoiceLineItem, finalizeTotals, RawLineItem } from '../../core/invoicing/lineItemEngine.ts';
 import { amountInWords } from '../../core/utils/currencyWords.ts';
@@ -50,7 +51,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   const isGstActive = company.isGstEnabled !== false;
 
   const [invoiceType, setInvoiceType] = useState<InvoiceType>(company.isCompositionScheme ? 'B2CS' : 'B2B');
-  const [invoiceDate, setInvoiceDate] = useState<string>(initialDraft?.invoiceDate || new Date().toISOString().split('T')[0]);
+  const [invoiceDate, setInvoiceDate] = useState<string>(initialDraft?.invoiceDate || todayLocalISODate());
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('CASH');
 
   // Line items state - clean start without dummy placeholders

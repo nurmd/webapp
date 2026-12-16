@@ -1,4 +1,5 @@
 import React, { useState, useRef, useMemo } from 'react';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import {
   TrendingUp,
   TrendingDown,
@@ -232,7 +233,7 @@ export const BusinessPerformanceCard: React.FC<BusinessPerformanceCardProps> = (
   const getAreaChartData = (slideIndex: number) => {
     // If ongoing period (THIS_MONTH, THIS_QUARTER, THIS_FY, THIS_WEEK), trim trailing future dates beyond today
     // so we don't plot non-existent future days as a flatline sitting on 0
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = todayLocalISODate();
     const isOngoingPreset =
       datePreset === 'THIS_MONTH' ||
       datePreset === 'THIS_QUARTER' ||

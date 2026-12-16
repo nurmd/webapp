@@ -140,6 +140,7 @@ export class PartyStorage extends SettingsStorage {
       updatedAt: new Date().toISOString(),
     };
 
+    const prevGroup = idx >= 0 ? JSON.parse(JSON.stringify(list[idx])) : undefined;
     if (idx >= 0) {
       list[idx] = savedGroup;
     } else {
@@ -161,7 +162,7 @@ export class PartyStorage extends SettingsStorage {
         actionType: idx >= 0 ? 'PARTY_UPDATE' : 'PARTY_CREATE',
         documentId: savedGroup.id,
         documentType: 'PARTY',
-        previousSnapshot: idx >= 0 ? JSON.parse(JSON.stringify(list[idx])) : undefined,
+        previousSnapshot: prevGroup,
         newSnapshot: JSON.parse(JSON.stringify(savedGroup)),
         summary: `${idx >= 0 ? 'Updated' : 'Created'} party group "${savedGroup.name}"`,
       })
@@ -228,6 +229,7 @@ export class PartyStorage extends SettingsStorage {
       updatedAt: new Date().toISOString(),
     };
 
+    const prevCat = idx >= 0 ? JSON.parse(JSON.stringify(list[idx])) : undefined;
     if (idx >= 0) {
       list[idx] = savedCat;
     } else {
@@ -249,7 +251,7 @@ export class PartyStorage extends SettingsStorage {
         actionType: idx >= 0 ? 'PARTY_UPDATE' : 'PARTY_CREATE',
         documentId: savedCat.id,
         documentType: 'PARTY',
-        previousSnapshot: idx >= 0 ? JSON.parse(JSON.stringify(list[idx])) : undefined,
+        previousSnapshot: prevCat,
         newSnapshot: JSON.parse(JSON.stringify(savedCat)),
         summary: `${idx >= 0 ? 'Updated' : 'Created'} party category "${savedCat.name}"`,
       })

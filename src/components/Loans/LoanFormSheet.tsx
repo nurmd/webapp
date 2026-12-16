@@ -4,6 +4,7 @@ import { db } from '../../services/db.ts';
 import { useParties } from '../../core/store/useDataStore.ts';
 import { notifyDocumentSaved } from '../../services/saveConfirmation.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 
 export const LOAN_TYPE_LABELS: Record<LoanType, string> = {
   TERM_LOAN: 'Term Loan',
@@ -32,7 +33,7 @@ export const LoanFormSheet: React.FC<LoanFormSheetProps> = ({
 }) => {
   const parties = useParties();
   const isEditing = Boolean(loan);
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = todayLocalISODate();
 
   const [lenderName, setLenderName] = useState('');
   const [loanType, setLoanType] = useState<LoanType>('TERM_LOAN');

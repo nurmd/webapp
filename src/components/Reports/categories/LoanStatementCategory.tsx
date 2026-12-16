@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { todayLocalISODate } from '../../../core/utils/localDate.ts';
 import {
   CreditCard,
   Plus,
@@ -50,7 +51,7 @@ export const LoanStatementCategory: React.FC<LoanStatementCategoryProps> = ({
     accountNumber: '',
     loanType: 'TERM_LOAN',
     sanctionAmount: 500000,
-    disbursedDate: new Date().toISOString().split('T')[0],
+    disbursedDate: todayLocalISODate(),
     interestRateAnnual: 10.5,
     tenorMonths: 36,
     emiAmount: 16250,
@@ -162,7 +163,7 @@ export const LoanStatementCategory: React.FC<LoanStatementCategoryProps> = ({
       accountNumber: newLoan.accountNumber?.trim() || undefined,
       loanType: newLoan.loanType || 'TERM_LOAN',
       sanctionAmount: Number(newLoan.sanctionAmount) || 0,
-      disbursedDate: newLoan.disbursedDate || new Date().toISOString().split('T')[0],
+      disbursedDate: newLoan.disbursedDate || todayLocalISODate(),
       interestRateAnnual: Number(newLoan.interestRateAnnual) || 10,
       tenorMonths: Number(newLoan.tenorMonths) || 36,
       emiAmount: Number(newLoan.emiAmount) || undefined,

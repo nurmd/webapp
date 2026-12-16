@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BankAccount } from '../../models/bankAccount.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 
 interface AddEditBankAccountModalProps {
   isOpen: boolean;
@@ -73,7 +74,7 @@ export const AddEditBankAccountModal: React.FC<AddEditBankAccountModalProps> = (
       branchName: branchName.trim() || undefined,
       upiId: upiId.trim() || undefined,
       openingBalance: numBal,
-      openingBalanceDate: editingAccount?.openingBalanceDate || new Date().toISOString().split('T')[0],
+      openingBalanceDate: editingAccount?.openingBalanceDate || todayLocalISODate(),
       isDefault,
       createdAt: editingAccount?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),

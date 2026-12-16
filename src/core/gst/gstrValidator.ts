@@ -19,6 +19,7 @@ import type { Invoice, InvoiceItemEntry, InvoiceType } from '../../models/invoic
 import type { PurchaseBill, PurchaseItemEntry } from '../../models/purchase.ts';
 import { validateGstin, calculateGstinChecksum, type GstinValidationResult } from './validator.ts';
 import { getStateByCode } from './stateCodes.ts';
+import { todayLocalISODate } from '../utils/localDate.ts';
 
 // Re-export core GSTIN utilities for unified validator module access
 export { validateGstin, calculateGstinChecksum };
@@ -393,7 +394,7 @@ export function validateGstrPeriodData(
         id: 'ERR_COMPANY_GSTIN',
         documentType: 'INVOICE',
         documentNumber: 'COMPANY_PROFILE',
-        documentDate: new Date().toISOString().split('T')[0],
+        documentDate: todayLocalISODate(),
         severity: 'ERROR',
         code: 'INVALID_GSTIN_CHECKSUM',
         message: `Filing company GSTIN '${companyGstin}' fails checksum validation: ${compGstinRes.error || 'Invalid checksum'}.`,
@@ -681,7 +682,7 @@ export function validateGstrPeriodData(
         id: `ERR_HSN_RECON_${period}`,
         documentType: 'INVOICE',
         documentNumber: 'PERIOD_RECONCILIATION',
-        documentDate: new Date().toISOString().split('T')[0],
+        documentDate: todayLocalISODate(),
         severity: 'ERROR',
         code: 'HSN_RECONCILIATION_MISMATCH',
         message: `Table 12 HSN summary deviates from outward supplies by ₹${Math.max(rec.diffTaxable, rec.diffTax).toFixed(2)} (exceeds ₹1.00 tolerance).`,

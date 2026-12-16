@@ -4,6 +4,7 @@ import { Invoice, PaymentSplit } from '../../models/invoice.ts';
 import { PurchaseBill } from '../../models/purchase.ts';
 import { BankAccount } from '../../models/bankAccount.ts';
 import { PaymentAllocation, Voucher } from '../../core/accounting/voucherTypes.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import {
   getOutstandingDocuments,
   allocateOldestFirst,
@@ -98,7 +99,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const [splitCash, setSplitCash] = useState<string>('');
   const [splitUPI, setSplitUPI] = useState<string>('');
   const [splitBank, setSplitBank] = useState<string>('');
-  const [paymentDate, setPaymentDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [paymentDate, setPaymentDate] = useState<string>(() => todayLocalISODate());
   const [paymentRef, setPaymentRef] = useState<string>('');
   const [paymentNotes, setPaymentNotes] = useState<string>('');
 

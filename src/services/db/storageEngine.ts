@@ -1,4 +1,5 @@
 import { CompanyProfile } from '../../models/company.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { Party, PartyGroup, PartyCategory } from '../../models/party.ts';
 import { InventoryItem, StockAdjustment, ItemCategory, DEFAULT_ITEM_CATEGORIES } from '../../models/item.ts';
 import { Invoice } from '../../models/invoice.ts';
@@ -95,7 +96,7 @@ export const DEFAULT_BANK_ACCOUNTS: BankAccount[] = [
     accountName: 'Cash in Hand',
     accountType: 'CASH',
     openingBalance: 0,
-    openingBalanceDate: new Date().toISOString().split('T')[0],
+    openingBalanceDate: todayLocalISODate(),
     isDefault: false,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),

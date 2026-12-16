@@ -1,6 +1,7 @@
 import type { Voucher, JournalEntryLine } from './voucherTypes.ts';
 import { toPaise, fromPaise, absPaise } from '../money.ts';
 import { readPaiseOr } from './paisePersistence.ts';
+import { todayLocalISODate } from '../utils/localDate.ts';
 
 /**
  * Validates that debit and credit amounts in a voucher match exactly.
@@ -762,7 +763,7 @@ export function createReversalVoucher(params: {
   id?: string;
 }): Voucher {
   const orig = params.originalVoucher;
-  const date = params.date || new Date().toISOString().split('T')[0];
+  const date = params.date || todayLocalISODate();
 
   const reversedEntries: JournalEntryLine[] = orig.entries.map((entry) => ({
     accountId: entry.accountId,

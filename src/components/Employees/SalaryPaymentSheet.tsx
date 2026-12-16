@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { Employee } from '../../models/employee.ts';
 import { db } from '../../services/db.ts';
 import {
@@ -36,8 +37,8 @@ export const SalaryPaymentSheet: React.FC<SalaryPaymentSheetProps> = ({
   const salaryPayments = useSalaryPayments();
   const bankAccounts = useBankAccounts();
 
-  const currentMonth = new Date().toISOString().slice(0, 7);
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = todayLocalISODate();
+  const currentMonth = todayStr.slice(0, 7);
 
   const [month, setMonth] = useState(initialMonth || currentMonth);
   const [paidDate, setPaidDate] = useState(todayStr);

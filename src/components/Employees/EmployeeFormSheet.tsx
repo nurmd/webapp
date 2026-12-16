@@ -3,6 +3,7 @@ import { Employee, EmployeeSalaryType, EmployeeStatus } from '../../models/emplo
 import { db } from '../../services/db.ts';
 import { notifyDocumentSaved } from '../../services/saveConfirmation.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 
 export interface EmployeeFormSheetProps {
   isOpen: boolean;
@@ -18,7 +19,7 @@ export const EmployeeFormSheet: React.FC<EmployeeFormSheetProps> = ({
   onSaved,
 }) => {
   const isEditing = Boolean(employee);
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = todayLocalISODate();
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');

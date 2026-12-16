@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { BankAccount, CashBankTransaction } from '../../models/bankAccount.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { PaymentEntryForm } from '../Common/PaymentEntryForm.tsx';
 
 interface DirectCashBankModalProps {
@@ -38,7 +39,7 @@ export const DirectCashBankModal: React.FC<DirectCashBankModalProps> = ({
   );
   const [referenceNo, setReferenceNo] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
-  const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState<string>(todayLocalISODate());
   const [error, setError] = useState<string | null>(null);
 
   React.useEffect(() => {
@@ -49,7 +50,7 @@ export const DirectCashBankModal: React.FC<DirectCashBankModalProps> = ({
       setReasonCategory(initialFlow === 'ADD_MONEY' ? 'Capital / Owner Investment' : 'Owner Drawings / Personal');
       setReferenceNo('');
       setNotes('');
-      setDate(new Date().toISOString().split('T')[0]);
+      setDate(todayLocalISODate());
       setError(null);
     }
   }, [isOpen, initialFlow, preselectedAccountId, accounts]);

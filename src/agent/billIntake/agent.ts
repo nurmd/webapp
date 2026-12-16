@@ -13,6 +13,7 @@ import type { Party } from '../../models/party.ts';
 import type { PurchaseBill } from '../../models/purchase.ts';
 import { db } from '../../services/db.ts';
 import { canAutoPost, scoreDraft } from './confidence.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { formatReturnPeriod, parseGstr2b } from './gstr2b.ts';
 import { findDuplicatePurchase, matchItem, matchSupplier } from './matcher.ts';
 import { isStatutoryRate, reconcile, reconciliationIssues, toCalculationInputs } from './reconcile.ts';
@@ -154,7 +155,7 @@ export function buildDraft(params: {
   issues.push(...reconciliationIssues(reconciliation));
 
   // --- Date sanity ---------------------------------------------------------
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayLocalISODate();
   const age = daysBetween(today, raw.billDate);
   if (age < -1) {
     issues.push({ code: 'FUTURE_DATED', severity: 'WARNING', message: `Bill date ${raw.billDate} is in the future.`, field: 'billDate' });

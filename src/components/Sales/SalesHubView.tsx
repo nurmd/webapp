@@ -4,6 +4,7 @@ import { CompanyProfile } from '../../models/company.ts';
 import { formatINR, formatDate } from '../../core/utils/formatters.ts';
 import { getWhatsAppShareUrl } from '../../core/utils/upiAndShare.ts';
 import { db } from '../../services/db.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { downloadEWayBillJson } from '../../core/gst/eWayBillExport.ts';
 import { downloadEInvoiceJson } from '../../core/gst/eInvoiceExport.ts';
 import { createPaymentReceiptVoucher } from '../../core/accounting/ledger.ts';
@@ -267,7 +268,7 @@ const SalesHubViewComponent: React.FC<SalesHubViewProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `Sales_Invoices_Export_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `Sales_Invoices_Export_${todayLocalISODate()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -383,7 +384,7 @@ const SalesHubViewComponent: React.FC<SalesHubViewProps> = ({
     const docId = Date.now().toString().slice(-6);
     const voucher = createPaymentReceiptVoucher({
       receiptNumber: `RCPT-${docId}`,
-      date: new Date().toISOString().split('T')[0],
+      date: todayLocalISODate(),
       customerName: paymentModalInvoice.partyName,
       customerId: paymentModalInvoice.partyId || 'ACC_CASH',
       amount: payAmt,

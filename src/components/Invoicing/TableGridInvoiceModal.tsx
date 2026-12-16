@@ -4,6 +4,7 @@ import { Party } from '../../models/party.ts';
 import { InventoryItem } from '../../models/item.ts';
 import { Invoice, InvoiceItemEntry, InvoiceType, PaymentMode, PaymentStatus, PaymentSplit } from '../../models/invoice.ts';
 import { normalizeInvoiceLineItem, RawLineItem, derivePaymentStatus } from '../../core/invoicing/lineItemEngine.ts';
+import { addDaysToISODate, todayLocalISODate } from '../../core/utils/localDate.ts';
 import { SYSTEM_WALK_IN_PARTY_ID, SYSTEM_WALK_IN_PARTY_NAME } from '../../core/utils/systemParties.ts';
 import { exclusiveFromInclusive, inclusiveFromExclusive } from '../../core/gst/pricing.ts';
 import { parseSplitsFromInvoice, formatSplitNotes } from '../../core/accounting/paymentSplitUtils.ts';
@@ -213,20 +214,19 @@ export const TableGridInvoiceModal: React.FC<TableGridInvoiceModalProps> = ({
   }, [invoiceNumber, initialInvoice, allInvoices]);
 
   const [invoiceDate, setInvoiceDate] = useState<string>(
-    initialInvoice ? initialInvoice.date : (initialDraft?.invoiceDate || new Date().toISOString().split('T')[0])
+    initialInvoice ? initialInvoice.date : (initialDraft?.invoiceDate || todayLocalISODate())
   );
   const isDefaultDC = (initialInvoice?.invoiceType || initialDraft?.manualInvoiceType || defaultInvoiceType) === 'DELIVERY_CHALLAN';
   const [dueDate, setDueDate] = useState<string>(
     initialInvoice?.dueDate ||
       initialDraft?.dueDate ||
       (() => {
-        const d = new Date();
+        const todayStr = todayLocalISODate();
         if (isDefaultDC) {
-          return d.toISOString().split('T')[0];
+          return todayStr;
         }
         const offset = typeof db.getDefaultDueDays === 'function' ? db.getDefaultDueDays() : 15;
-        d.setDate(d.getDate() + offset);
-        return d.toISOString().split('T')[0];
+        return addDaysToISODate(todayStr, offset);
       })()
   );
   const [isDueDateModalOpen, setIsDueDateModalOpen] = useState(false);
@@ -1365,7 +1365,7 @@ export const TableGridInvoiceModal: React.FC<TableGridInvoiceModalProps> = ({
             onInvoiceTypeChange={(val) => {
               setManualInvoiceType(val);
               if (val === 'DELIVERY_CHALLAN') {
-                setDueDate(new Date().toISOString().split('T')[0]);
+                setDueDate(todayLocalISODate());
               }
             }}
             isRcm={isRcm}

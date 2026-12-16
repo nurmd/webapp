@@ -1,6 +1,7 @@
 import { CompanyProfile } from '../../models/company.ts';
 import { pouch } from '../pouchdb.ts';
 import { auditTrail } from '../auditTrail.ts';
+import { redactAuditSnapshot } from '../../core/utils/auditRedaction.ts';
 import { StorageEngine, STORAGE_KEYS, SyncedSettings, DEFAULT_COMPANY } from './storageEngine.ts';
 import {
   DashboardQuickActionId,
@@ -163,6 +164,7 @@ export class SettingsStorage extends StorageEngine {
 
   saveSettings(settings: Partial<SyncedSettings>): void {
     const current = this.getSettings();
+    const prevCopy = JSON.parse(JSON.stringify(current));
     // Explicitly exclude and strip any printing settings & device-local privacy settings so they remain device-local
     const { printingSettings, printerWidth, printerType, bluetoothPrinterAddress, showBuyPricesGlobally, ...syncable } = settings as any;
     const merged: SyncedSettings = {
@@ -171,6 +173,10 @@ export class SettingsStorage extends StorageEngine {
       company: syncable.company ? syncable.company : this.getCompany(),
       updatedAt: new Date().toISOString(),
     };
+    const changedKeys = Object.keys(syncable).filter(
+      (k) => JSON.stringify((current as any)[k]) !== JSON.stringify((merged as any)[k])
+    );
+    const summaryKeys = changedKeys.length > 0 ? changedKeys.join(', ') : 'settings';
     this.set(STORAGE_KEYS.SETTINGS, merged);
     if (syncable.company) {
       this.set(STORAGE_KEYS.COMPANY, syncable.company);
@@ -178,6 +184,22 @@ export class SettingsStorage extends StorageEngine {
     }
     this.backgroundPouchPut('settings', merged);
     this.broadcastChange('settings', 'save', 'app_settings', merged);
+
+    const auditUser = this.getAuditUser();
+    auditTrail
+      .logEvent({
+        userId: auditUser.userId,
+        userName: auditUser.userName,
+        userRole: auditUser.userRole,
+        actionType: 'SETTINGS_UPDATE',
+        documentId: 'app_settings',
+        documentType: 'SETTINGS',
+        previousSnapshot: redactAuditSnapshot(prevCopy),
+        newSnapshot: redactAuditSnapshot(JSON.parse(JSON.stringify(merged))),
+        summary: `Updated settings (${summaryKeys})`,
+      })
+      .catch((err) => console.error('Audit log failed for saveSettings:', err));
+
     this.notifyListeners();
   }
 

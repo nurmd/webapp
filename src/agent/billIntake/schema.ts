@@ -6,6 +6,7 @@
  * through here first and every coercion that changes meaning becomes a WARNING.
  */
 import type { DocumentKind, ExtractedLine, ExtractedTotals, IntakeIssue, RawBillExtraction } from './types.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 
 const UNIT_ALIASES: Record<string, string> = {
   PCS: 'PCS', PC: 'PCS', PIECE: 'PCS', PIECES: 'PCS', NOS: 'NOS', NO: 'NOS', NUMBER: 'NOS', NUMBERS: 'NOS',
@@ -202,7 +203,7 @@ export function normalizeExtraction(input: unknown): NormalizeResult {
       stateCode: toText(obj(root.buyer).stateCode) || undefined,
     } : undefined,
     billNumber,
-    billDate: billDate || new Date().toISOString().split('T')[0],
+    billDate: billDate || todayLocalISODate(),
     dueDate: toIsoDate(root.dueDate),
     placeOfSupplyStateCode: toText(root.placeOfSupplyStateCode) || undefined,
     isReverseCharge: root.isReverseCharge === true || toText(root.isReverseCharge).toUpperCase() === 'Y',

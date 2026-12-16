@@ -4,6 +4,7 @@ import { Party } from '../../models/party.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { InventoryItem } from '../../models/item.ts';
 import { formatINR, formatDate } from '../../core/utils/formatters.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { BillIntakeView } from './BillIntakeView.tsx';
 import {
   DatePreset,
@@ -217,7 +218,7 @@ const PurchasesHubViewComponent: React.FC<PurchasesHubViewProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `Purchase_Bills_Export_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `Purchase_Bills_Export_${todayLocalISODate()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

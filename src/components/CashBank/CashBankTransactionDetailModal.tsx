@@ -4,6 +4,7 @@ import { Invoice } from '../../models/invoice.ts';
 import { PurchaseBill } from '../../models/purchase.ts';
 import { Voucher, PaymentAllocationDocumentType } from '../../core/accounting/voucherTypes.ts';
 import { CompanyProfile } from '../../models/company.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { Party } from '../../models/party.ts';
 import { formatINR, formatDate } from '../../core/utils/formatters.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
@@ -189,14 +190,14 @@ export const CashBankTransactionDetailModal: React.FC<CashBankTransactionDetailM
 
       if (rawTransaction) {
         setEditType(rawTransaction.type);
-        setEditDate(rawTransaction.date || new Date().toISOString().split('T')[0]);
+        setEditDate(rawTransaction.date || todayLocalISODate());
         setEditAmount(rawTransaction.amount ? rawTransaction.amount.toString() : '');
         setEditFromAccountId(rawTransaction.fromAccountId || (rawTransaction.type === 'DEPOSIT' ? 'ACC_CASH' : (defaultBank?.id || '')));
         setEditToAccountId(rawTransaction.toAccountId || (rawTransaction.type === 'WITHDRAWAL' ? 'ACC_CASH' : (defaultBank?.id || '')));
         setEditReferenceNo(rawTransaction.referenceNo || '');
         setEditDescription(rawTransaction.description || '');
       } else if (entry) {
-        setEditDate(entry.date || new Date().toISOString().split('T')[0]);
+        setEditDate(entry.date || todayLocalISODate());
         setEditAmount(entry.amount ? entry.amount.toString() : '');
         setEditFromAccountId(entry.fromAccountId || (entry.flow === 'OUT' ? entry.accountId : 'ACC_CASH'));
         setEditToAccountId(entry.toAccountId || (entry.flow === 'IN' ? entry.accountId : (defaultBank?.id || '')));

@@ -10,6 +10,7 @@ import type { Expense } from '../../models/expense.ts';
 import type { Voucher } from './voucherTypes.ts';
 import { toPaise, fromPaise, addPaise, subPaise, comparePaise } from '../money.ts';
 import { readPaiseOr } from './paisePersistence.ts';
+import { todayLocalISODate } from '../utils/localDate.ts';
 
 export interface CashBankFinancialSummary {
   totalLiquidBalance: number;
@@ -60,7 +61,7 @@ export function computeCashBankSummary(params: {
   }
 
   const entries: UnifiedLedgerEntry[] = [];
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = todayLocalISODate();
   let todayInflowPaise = 0;
   let todayOutflowPaise = 0;
 

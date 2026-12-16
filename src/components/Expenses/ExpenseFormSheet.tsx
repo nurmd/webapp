@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { Expense, ExpenseCategory } from '../../models/expense.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
 import { useBankAccounts } from '../../core/store/useDataStore.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 
 const LAST_EXPENSE_ACCOUNT_KEY = 'gst_expense_last_account';
 
@@ -69,7 +70,7 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
   const [amount, setAmount] = useState<number>(0);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<ExpenseCategory>('General Operational');
-  const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState<string>(todayLocalISODate());
   const [paymentMode, setPaymentMode] = useState<Expense['paymentMode']>('UPI');
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [notes, setNotes] = useState('');
@@ -101,7 +102,7 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
       setAmount(editingExpense.amount);
       setTitle(editingExpense.title);
       setCategory(editingExpense.category);
-      setDate(editingExpense.date || new Date().toISOString().split('T')[0]);
+      setDate(editingExpense.date || todayLocalISODate());
       const mode = editingExpense.paymentMode || 'UPI';
       setPaymentMode(mode);
       setNotes(editingExpense.notes || '');
@@ -142,7 +143,7 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
       setAmount(0);
       setTitle('');
       setCategory('General Operational');
-      setDate(new Date().toISOString().split('T')[0]);
+      setDate(todayLocalISODate());
       setPaymentMode('UPI');
       setSelectedAccountId(resolveDefaultBankId('UPI'));
       setNotes('');

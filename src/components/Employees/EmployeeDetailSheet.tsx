@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import {
   AttendanceRecord,
   AttendanceStatus,
@@ -60,7 +61,7 @@ export const EmployeeDetailSheet: React.FC<EmployeeDetailSheetProps> = ({
     [employees, propEmployee]
   );
 
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const currentMonth = todayLocalISODate().slice(0, 7);
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
   const [isAdvanceOpen, setIsAdvanceOpen] = useState(false);
   const [isPaySalaryOpen, setIsPaySalaryOpen] = useState(false);

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { BankAccount, CashBankTransaction } from '../../models/bankAccount.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 
 interface CashBankTransferModalProps {
   isOpen: boolean;
@@ -40,7 +41,7 @@ export const CashBankTransferModal: React.FC<CashBankTransferModalProps> = ({
   const [amount, setAmount] = useState<string>('');
   const [referenceNo, setReferenceNo] = useState<string>('');
   const [description, setDescription] = useState<string>('');
-  const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState<string>(todayLocalISODate());
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;

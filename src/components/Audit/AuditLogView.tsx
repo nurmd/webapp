@@ -10,6 +10,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import {
   auditTrail,
   AuditRecord,
@@ -107,6 +108,15 @@ const ACTION_COLORS: Record<AuditActionType, { bg: string; text: string; border:
   LOAN_TXN_CREATE: { bg: 'bg-amber-500/15', text: 'text-amber-500', border: 'border-amber-500/30', label: 'Loan Txn Recorded' },
   LOAN_TXN_UPDATE: { bg: 'bg-orange-500/15', text: 'text-orange-500', border: 'border-orange-500/30', label: 'Loan Txn Updated' },
   LOAN_TXN_DELETE: { bg: 'bg-red-500/15', text: 'text-red-500', border: 'border-red-500/30', label: 'Loan Txn Deleted' },
+  EXPENSE_CREATE: { bg: 'bg-emerald-500/15', text: 'text-emerald-500', border: 'border-emerald-500/30', label: 'Expense Recorded' },
+  EXPENSE_UPDATE: { bg: 'bg-blue-500/15', text: 'text-blue-500', border: 'border-blue-500/30', label: 'Expense Updated' },
+  EXPENSE_DELETE: { bg: 'bg-rose-500/15', text: 'text-rose-500', border: 'border-rose-500/30', label: 'Expense Deleted' },
+  BANK_ACCOUNT_CREATE: { bg: 'bg-emerald-500/15', text: 'text-emerald-500', border: 'border-emerald-500/30', label: 'Bank Account Added' },
+  BANK_ACCOUNT_UPDATE: { bg: 'bg-blue-500/15', text: 'text-blue-500', border: 'border-blue-500/30', label: 'Bank Account Updated' },
+  BANK_ACCOUNT_DELETE: { bg: 'bg-rose-500/15', text: 'text-rose-500', border: 'border-rose-500/30', label: 'Bank Account Deleted' },
+  CASH_BANK_TXN_CREATE: { bg: 'bg-amber-500/15', text: 'text-amber-500', border: 'border-amber-500/30', label: 'Cash/Bank Txn' },
+  CASH_BANK_TXN_UPDATE: { bg: 'bg-orange-500/15', text: 'text-orange-500', border: 'border-orange-500/30', label: 'Cash/Bank Txn Updated' },
+  CASH_BANK_TXN_DELETE: { bg: 'bg-red-500/15', text: 'text-red-500', border: 'border-red-500/30', label: 'Cash/Bank Txn Deleted' },
 };
 
 export const AuditLogView: React.FC<AuditLogViewProps> = ({
@@ -269,7 +279,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `mca_audit_trail_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `mca_audit_trail_${todayLocalISODate()}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -287,7 +297,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `mca_audit_trail_${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `mca_audit_trail_${todayLocalISODate()}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -305,7 +315,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `audit-legacy-archive-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `audit-legacy-archive-${todayLocalISODate()}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

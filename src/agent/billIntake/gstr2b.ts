@@ -11,6 +11,7 @@
  * enrich it.
  */
 import type { ExtractedLine, ExtractedTotals, RawBillExtraction } from './types.ts';
+import { todayLocalISODate } from '../../core/utils/localDate.ts';
 
 type Json = Record<string, unknown>;
 
@@ -30,7 +31,7 @@ function portalDate(value: unknown): string {
   if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
   const ymd = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (ymd) return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
-  return new Date().toISOString().split('T')[0];
+  return todayLocalISODate();
 }
 
 export interface Gstr2bParseResult {

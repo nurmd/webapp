@@ -156,6 +156,9 @@ gst-billing-app/
 ### D. Audit Trail Engine (`src/services/auditTrail.ts`)
 - Implements Indian Ministry of Corporate Affairs (MCA) audit trail mandates (Companies (Accounts) Rules, 2014 Rule 3(1)).
 - Every create, update, or delete operation on invoices, bills, parties, vouchers, or settings emits an immutable log record.
+- **Covered registers**: expenses (`EXPENSE_*`), bank accounts (`BANK_ACCOUNT_*`) and cash/bank transactions (`CASH_BANK_TXN_*`) emit create/update/delete events with deep-copied before/after snapshots, in addition to the existing invoice, purchase, voucher, party, item, employee, salary and loan events. `saveSettings()` emits `SETTINGS_UPDATE` with the changed keys in its summary.
+- **Secret redaction**: snapshots pass through `redactAuditSnapshot()` (`src/core/utils/auditRedaction.ts`) before hashing, which drops keys matching `password|token|secret|apiKey` (case-insensitive) and runs every URL through `redactSyncUrl()`. A CouchDB URL with embedded credentials can never be persisted into the audit chain. It lives outside `auditTrail.ts` so modules that mock the audit service keep working.
+- **Correct before/after**: group and category updates capture `previousSnapshot` *before* mutating the stored list, so a rename logs the old name as the previous value.
 - **Tamper-Evident Chaining**: Each record computes a SHA-256 hash incorporating the previous record's hash (`previousHash + timestamp + action + documentId + payload`), forming an unbroken cryptographic chain.
 - **Audit Epoch Architecture**:
   - **Legacy Archive (`epoch` absent or 1)**: Historical records are permanently preserved byte-for-byte without mutation, deletion, or backfilled epoch tags. Legacy chain diagnostics are isolated via `auditTrail.verifyLegacyChain()`.
@@ -390,6 +393,11 @@ The `StorageService` class (`db`) is the unified database facade composing focus
   - Fills missing `accountId` and `accountName` using the active primary bank account for bank tenders and `ACC_CASH` for cash.
   - Strictly idempotent: does not rewrite or duplicate splits that already have `accountId`.
   - Integrated into `reconcileAndRepairLedgerAndInventory()`.
+
+### F2. Local Calendar Dates (`src/core/utils/localDate.ts`)
+> **INVARIANT:** A calendar day (document date, due date, "today" bucket, date-picker default) is never derived with `toISOString()`.
+- `toLocalISODate(date?)` formats the *local* year/month/day; `todayLocalISODate()` is the no-arg alias; `addDaysToISODate('YYYY-MM-DD', n)` does pure Gregorian arithmetic on date strings (month/year rollover, no DST drift).
+- `toISOString().split('T')[0]` shifts midnight–05:30 IST instants to the previous day: at 00:30 on 1 Jan IST it yields 31 Dec, which puts a bill in the previous GST period and shortens due dates by a day. It remains correct only for genuine UTC instants (server release timestamps, internal bucket iteration keyed on `getUTC*`, arbitrary parsed-string normalization).
 
 ### F. Non-Destructive Entity Persistence Rule
 > **CRITICAL INVARIANT:** Calling `db.saveParty(party)` or `db.saveItem(item)` with a partial record must **NEVER** strip existing baseline metadata.

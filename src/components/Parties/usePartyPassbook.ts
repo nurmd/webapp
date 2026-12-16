@@ -4,6 +4,7 @@ import { Invoice } from '../../models/invoice.ts';
 import { PurchaseBill } from '../../models/purchase.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { Voucher } from '../../core/accounting/voucherTypes.ts';
+import { toLocalISODate } from '../../core/utils/localDate.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
 import { printPartyLedgerStatement } from '../../core/utils/ledgerStatementPrinter.ts';
 import { safeOpenExternalUrl } from '../../core/utils/upiAndShare.ts';
@@ -149,7 +150,7 @@ export function usePartyPassbook({
   // Filtered passbook list
   const filteredPassbook = useMemo(() => {
     const now = new Date();
-    const currentMonthPrefix = now.toISOString().slice(0, 7);
+    const currentMonthPrefix = toLocalISODate(now).slice(0, 7);
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
     const matches = passbook.filter((entry) => {
