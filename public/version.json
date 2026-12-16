@@ -1,15 +1,15 @@
 {
-  "version": "1.2.105",
+  "version": "1.2.106",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-07T04:23:42.040Z",
+  "buildTime": "2026-12-16T11:48:52.822Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
-    "dynamic item modal title for GRN/PO/return documents",
-    "raise bundle budget for loans module",
-    "add loans and advances module MVP",
-    "v1.2.103 employees module, nav merge, and gate fixes",
-    "merge company settings into Menu & Settings hub",
-    "refresh build metadata for v1.2.103"
+    "ban explicit any at the money and persistence boundary",
+    "coalesce conflict sweeps into one scan and gate on coverage",
+    "cover money registers and use local calendar dates",
+    "block deleting parties and bank accounts that are referenced",
+    "complete backups, redact sync credentials, harden delete and repair, isolate payroll",
+    "track the unified December 2026 improvement audit"
   ]
 }
