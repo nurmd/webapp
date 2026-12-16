@@ -1,6 +1,9 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Expense, ExpenseCategory } from '../../models/expense.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
+import { useBankAccounts } from '../../core/store/useDataStore.ts';
+
+const LAST_EXPENSE_ACCOUNT_KEY = 'gst_expense_last_account';
 
 export interface ExpenseFormSheetProps {
   isOpen: boolean;
@@ -27,6 +30,40 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
   onSave,
 }) => {
   const amountInputRef = useRef<HTMLInputElement>(null);
+  const categoryChipRefs = useRef<Partial<Record<ExpenseCategory, HTMLButtonElement | null>>>({});
+  const bankAccounts = useBankAccounts();
+
+  const bankOnlyAccounts = useMemo(
+    () => bankAccounts.filter((a) => a.accountType === 'BANK'),
+    [bankAccounts]
+  );
+
+  const cashAccount = useMemo(
+    () => bankAccounts.find((a) => a.accountType === 'CASH' || a.id === 'ACC_CASH'),
+    [bankAccounts]
+  );
+
+  const resolveDefaultBankId = useCallback(
+    (mode: Expense['paymentMode']): string => {
+      if (mode === 'CASH') return cashAccount?.id || 'ACC_CASH';
+      if (bankOnlyAccounts.length === 0) return '';
+      try {
+        const raw = localStorage.getItem(LAST_EXPENSE_ACCOUNT_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<string, string>;
+          const storedId = parsed?.[mode];
+          if (storedId && bankOnlyAccounts.some((b) => b.id === storedId)) {
+            return storedId;
+          }
+        }
+      } catch {
+        // Ignore storage read errors
+      }
+      const defaultBank = bankOnlyAccounts.find((b) => b.isDefault);
+      return defaultBank?.id || bankOnlyAccounts[0]?.id || '';
+    },
+    [bankOnlyAccounts, cashAccount]
+  );
 
   // Form Fields
   const [amount, setAmount] = useState<number>(0);
@@ -34,6 +71,7 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
   const [category, setCategory] = useState<ExpenseCategory>('General Operational');
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [paymentMode, setPaymentMode] = useState<Expense['paymentMode']>('UPI');
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [notes, setNotes] = useState('');
 
   // Tax & GST Fields
@@ -64,8 +102,17 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
       setTitle(editingExpense.title);
       setCategory(editingExpense.category);
       setDate(editingExpense.date || new Date().toISOString().split('T')[0]);
-      setPaymentMode(editingExpense.paymentMode || 'UPI');
+      const mode = editingExpense.paymentMode || 'UPI';
+      setPaymentMode(mode);
       setNotes(editingExpense.notes || '');
+
+      if (mode === 'CASH') {
+        setSelectedAccountId(cashAccount?.id || 'ACC_CASH');
+      } else if (editingExpense.bankAccountId && bankOnlyAccounts.some((b) => b.id === editingExpense.bankAccountId)) {
+        setSelectedAccountId(editingExpense.bankAccountId);
+      } else {
+        setSelectedAccountId(resolveDefaultBankId(mode));
+      }
 
       const hasTax = (editingExpense.gstRate || 0) > 0 || (editingExpense.taxAmount || 0) > 0;
       setGstRate(editingExpense.gstRate || 0);
@@ -75,18 +122,29 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
       setIsTaxSectionOpen(hasTax);
 
       const hasVendor = Boolean(
-        editingExpense.vendorName || editingExpense.vendorGstin || editingExpense.voucherNumber
+        editingExpense.vendorName ||
+          editingExpense.vendorGstin ||
+          editingExpense.voucherNumber ||
+          editingExpense.notes
       );
       setVendorName(editingExpense.vendorName || '');
       setVendorGstin(editingExpense.vendorGstin || '');
       setVoucherNumber(editingExpense.voucherNumber || '');
       setIsVendorSectionOpen(hasVendor);
+
+      setTimeout(() => {
+        categoryChipRefs.current[editingExpense.category]?.scrollIntoView?.({
+          block: 'nearest',
+          inline: 'center',
+        });
+      }, 50);
     } else {
       setAmount(0);
       setTitle('');
       setCategory('General Operational');
       setDate(new Date().toISOString().split('T')[0]);
       setPaymentMode('UPI');
+      setSelectedAccountId(resolveDefaultBankId('UPI'));
       setNotes('');
 
       setGstRate(18);
@@ -156,6 +214,14 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
     }
   }, [amount, gstRate, isTaxInclusive, isInterState, isGstActive]);
 
+  const effectiveBankAccountId = useMemo(() => {
+    if (paymentMode === 'CASH') return '';
+    if (selectedAccountId && bankOnlyAccounts.some((b) => b.id === selectedAccountId)) {
+      return selectedAccountId;
+    }
+    return resolveDefaultBankId(paymentMode);
+  }, [paymentMode, selectedAccountId, bankOnlyAccounts, resolveDefaultBankId]);
+
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -168,6 +234,26 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
 
     const effectiveGstRate = isGstActive ? gstRate : 0;
     const finalAmount = isTaxInclusive ? amount : computedTax.total;
+
+    const cashId = cashAccount?.id || 'ACC_CASH';
+    const cashName = cashAccount?.accountName || 'Cash in Hand';
+    let cashAccountId: string | undefined;
+    let cashAccountName: string | undefined;
+    let bankAccountId: string | undefined;
+    let bankAccountName: string | undefined;
+
+    if (paymentMode === 'CASH') {
+      cashAccountId = cashId;
+      cashAccountName = cashName;
+      bankAccountId = undefined;
+      bankAccountName = undefined;
+    } else if (bankOnlyAccounts.length > 0 && effectiveBankAccountId) {
+      const chosenBank = bankOnlyAccounts.find((b) => b.id === effectiveBankAccountId);
+      if (chosenBank) {
+        bankAccountId = chosenBank.id;
+        bankAccountName = chosenBank.accountName;
+      }
+    }
 
     const expensePayload: Expense = {
       id: editingExpense ? editingExpense.id : `EXP-${Date.now()}`,
@@ -182,6 +268,10 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
       igstAmount: Math.round(computedTax.igst * 100) / 100,
       date,
       paymentMode,
+      cashAccountId,
+      cashAccountName,
+      bankAccountId,
+      bankAccountName,
       vendorName: vendorName.trim() || undefined,
       vendorGstin: isGstActive ? (vendorGstin.trim().toUpperCase() || undefined) : undefined,
       voucherNumber: voucherNumber.trim() || undefined,
@@ -191,6 +281,18 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
     };
 
     onSave(expensePayload);
+    if (paymentMode !== 'CASH' && effectiveBankAccountId) {
+      try {
+        const raw = localStorage.getItem(LAST_EXPENSE_ACCOUNT_KEY);
+        const existing = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+        localStorage.setItem(
+          LAST_EXPENSE_ACCOUNT_KEY,
+          JSON.stringify({ ...existing, [paymentMode]: effectiveBankAccountId })
+        );
+      } catch {
+        // Ignore storage write errors
+      }
+    }
     onClose();
   };
 
@@ -241,66 +343,70 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
         </div>
 
         {/* Scrollable Form Body */}
-        <form id="expense-form" onSubmit={handleSubmit} className="overflow-y-auto p-4 sm:p-5 flex flex-col gap-4 flex-1">
-          {/* 1. Amount (Prominent Hero Input) */}
-          <div className="p-3.5 rounded-2xl bg-surface-container-low/60 border border-outline-variant/20 flex flex-col gap-1">
-            <label className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
-              Expense Amount *
-            </label>
-            <div className="flex items-center gap-2">
-              <span className="text-2xl font-black text-rose-700 dark:text-rose-400 select-none">₹</span>
-              <input
-                ref={amountInputRef}
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0.01"
-                required
-                placeholder="0.00"
-                value={amount || ''}
-                onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
-                className="w-full bg-transparent text-2xl font-black font-tabular-data text-rose-700 dark:text-rose-400 placeholder:text-rose-300 dark:placeholder:text-rose-800 outline-none"
-              />
+        <form id="expense-form" onSubmit={handleSubmit} className="overflow-y-auto p-4 sm:p-5 flex flex-col gap-3.5 flex-1">
+          {/* 1. Amount + Title (Merged Hero Card) */}
+          <div className="p-3.5 rounded-2xl bg-surface-container-low/60 border border-outline-variant/20 flex flex-col gap-2.5">
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                Expense Amount *
+              </label>
+              <div className="flex items-center gap-2">
+                <span className="text-2xl font-black text-rose-700 dark:text-rose-400 select-none">₹</span>
+                <input
+                  ref={amountInputRef}
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  placeholder="0.00"
+                  value={amount || ''}
+                  onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
+                  className="w-full bg-transparent text-2xl font-black font-tabular-data text-rose-700 dark:text-rose-400 placeholder:text-rose-300 dark:placeholder:text-rose-800 outline-none"
+                />
+              </div>
+              {isAmountInvalid && (
+                <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 mt-0.5">
+                  Please enter a valid expense amount greater than 0.
+                </span>
+              )}
             </div>
-            {isAmountInvalid && (
-              <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 mt-0.5">
-                Please enter a valid expense amount greater than 0.
-              </span>
-            )}
+
+            <div className="pt-2 border-t border-outline-variant/15 space-y-1">
+              <label className="block text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                Expense Purpose / Title *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Shop Rent Oct, Courier Charges, Electricity Bill, Tea & Snacks"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-2.5 text-xs text-on-surface focus:border-secondary outline-none font-semibold"
+              />
+              {isTitleInvalid && (
+                <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                  Please enter an expense title.
+                </span>
+              )}
+            </div>
           </div>
 
-          {/* 2. Purpose / Title */}
-          <div className="space-y-1">
-            <label className="block text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
-              Expense Purpose / Title *
-            </label>
-            <input
-              type="text"
-              required
-              placeholder="e.g. Shop Rent Oct, Courier Charges, Electricity Bill, Tea & Snacks"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full bg-surface-container-low border border-outline-variant/30 rounded-xl p-2.5 text-xs text-on-surface focus:border-secondary outline-none font-semibold"
-            />
-            {isTitleInvalid && (
-              <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                Please enter an expense title.
-              </span>
-            )}
-          </div>
-
-          {/* 3. Category (Wrapping Chip Grid) */}
+          {/* 2. Category (Single-Line Horizontally Scrollable Chip Row) */}
           <div className="space-y-1.5">
             <label className="block text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
               Category *
             </label>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-nowrap overflow-x-auto gap-1.5 no-scrollbar pb-0.5">
               {categories.map((c) => (
                 <button
                   key={c}
+                  ref={(el) => {
+                    categoryChipRefs.current[c] = el;
+                  }}
                   type="button"
                   onClick={() => setCategory(c)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
                     category === c
                       ? 'bg-secondary text-on-secondary font-bold shadow-xs'
                       : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high border border-outline-variant/20'
@@ -312,57 +418,92 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
             </div>
           </div>
 
-          {/* 4. Date & Payment Mode Segmented Control */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="block text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
-                Expense Date *
-              </label>
-              <input
-                type="date"
-                required
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full bg-surface-container-low border border-outline-variant/30 rounded-xl p-2.5 text-xs text-on-surface focus:border-secondary outline-none font-semibold"
-              />
-            </div>
+          {/* 3. Date, Payment Mode & Paid From Account Group */}
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                  Expense Date *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="w-full bg-surface-container-low border border-outline-variant/30 rounded-xl p-2.5 text-xs text-on-surface focus:border-secondary outline-none font-semibold"
+                />
+              </div>
 
-            <div className="space-y-1">
-              <label className="block text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
-                Payment Mode *
-              </label>
-              <div className="grid grid-cols-4 gap-1 p-0.5 bg-surface-container-low rounded-xl border border-outline-variant/20">
-                {PAYMENT_MODES.map((mode) => (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    onClick={() => setPaymentMode(mode.id)}
-                    className={`py-2 px-1 rounded-lg text-xs font-semibold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
-                      paymentMode === mode.id
-                        ? 'bg-secondary text-on-secondary font-bold shadow-xs'
-                        : 'text-on-surface-variant hover:text-on-surface'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[15px]">{mode.icon}</span>
-                    <span className="text-[10px] leading-tight">{mode.label}</span>
-                  </button>
-                ))}
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                  Payment Mode *
+                </label>
+                <div className="grid grid-cols-4 gap-1 p-0.5 bg-surface-container-low rounded-xl border border-outline-variant/20">
+                  {PAYMENT_MODES.map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => {
+                        setPaymentMode(mode.id);
+                        setSelectedAccountId(resolveDefaultBankId(mode.id));
+                      }}
+                      className={`py-2 px-1 rounded-lg text-xs font-semibold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+                        paymentMode === mode.id
+                          ? 'bg-secondary text-on-secondary font-bold shadow-xs'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[15px]">{mode.icon}</span>
+                      <span className="text-[10px] leading-tight">{mode.label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* 5. Notes */}
-          <div className="space-y-1">
-            <label className="block text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
-              Notes / Internal Remarks
-            </label>
-            <textarea
-              rows={2}
-              placeholder="Optional internal remarks or bill breakdown..."
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full bg-surface-container-low border border-outline-variant/30 rounded-xl p-2.5 text-xs text-on-surface focus:border-secondary outline-none resize-none"
-            />
+            {/* Paid From Account Selector */}
+            {paymentMode === 'CASH' ? (
+              <div
+                data-testid="expense-cash-account-hint"
+                className="flex items-center gap-2 px-3 py-2 rounded-xl bg-surface-container-low/60 border border-outline-variant/20 text-xs text-on-surface-variant"
+              >
+                <span className="material-symbols-outlined text-[16px] text-secondary">payments</span>
+                <span>
+                  Paid from: <strong className="text-on-surface font-semibold">Cash in Hand</strong>
+                </span>
+              </div>
+            ) : bankOnlyAccounts.length === 0 ? (
+              <div
+                data-testid="expense-no-bank-hint"
+                className="flex items-center gap-2 px-3 py-2 rounded-xl bg-surface-container-low/60 border border-outline-variant/20 text-xs text-on-surface-variant"
+              >
+                <span className="material-symbols-outlined text-[16px]">account_balance</span>
+                <span>No bank account added</span>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <label
+                  htmlFor="expense-paid-from"
+                  className="block text-[11px] font-bold text-on-surface-variant uppercase tracking-wider"
+                >
+                  Paid from
+                </label>
+                <select
+                  id="expense-paid-from"
+                  aria-label="Paid from"
+                  value={effectiveBankAccountId}
+                  onChange={(e) => setSelectedAccountId(e.target.value)}
+                  className="w-full bg-surface-container-low border border-outline-variant/30 rounded-xl p-2.5 text-xs text-on-surface focus:border-secondary outline-none font-semibold"
+                >
+                  {bankOnlyAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.accountName}
+                      {acc.accountNumber ? ` •••• ${acc.accountNumber.slice(-4)}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           {/* 6. Collapsible Tax & GST Section */}
@@ -504,7 +645,7 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
             </div>
           )}
 
-          {/* 7. Collapsible Vendor & Reference Section */}
+          {/* 5. Collapsible More Details Section (Vendor, Reference & Notes) */}
           <div className="rounded-2xl border border-outline-variant/25 bg-surface-container-low/40 overflow-hidden">
             <button
               type="button"
@@ -513,8 +654,8 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
             >
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-[18px] text-secondary">storefront</span>
-                <span>Vendor &amp; Reference</span>
-                {(vendorName || voucherNumber) && (
+                <span>More Details</span>
+                {(vendorName || voucherNumber || notes) && (
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-secondary/10 text-secondary font-bold">
                     Details Entered
                   </span>
@@ -570,6 +711,19 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
                     value={voucherNumber}
                     onChange={(e) => setVoucherNumber(e.target.value)}
                     className="w-full bg-surface-container border border-outline-variant/30 rounded-xl p-2.5 text-xs text-on-surface focus:border-secondary outline-none font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
+                    Notes / Internal Remarks
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="Optional internal remarks or bill breakdown..."
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    className="w-full bg-surface-container border border-outline-variant/30 rounded-xl p-2.5 text-xs text-on-surface focus:border-secondary outline-none resize-none"
                   />
                 </div>
               </div>
