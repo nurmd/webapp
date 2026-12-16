@@ -833,6 +833,11 @@ To prevent sticky headers and modal backdrops from scrolling behind the topbar:
     - Direct PDF export generates print-ready documents without requiring print dialog interception.
     - Android native WebView printing bridge (`AndroidBridge.printPdfDirect`, `PdfPrint.kt`) delivers 1-tap PDF generation, file saving, and sharing across sales invoices, delivery challans, purchase bills, and financial reports.
   - **Entry Chunk Ceiling**: Main bundle (`index.js`) must strictly remain under **450 kB** uncompressed. Zero-CLS Suspense fallback skeletons are rendered during chunk loads.
+- **Mobile Layout Conventions (measured at 411x914 dp)**:
+  - Every top-bar action keeps its icon size but exposes a hit area of at least **44x44 dp** (`min-w-[44px] min-h-[44px]`), including sub-page back buttons.
+  - Currency values are **never** truncated with an ellipsis: give the amount `flex-1 min-w-0`, shrink the font step for long values (`text-xs` above ~11 characters) and keep `whitespace-nowrap`. Account cards are `w-[216px]` so even `-₹1,83,543.00` fits at readable size.
+  - Financial summary labels are at least **12px**; the three Cash & Bank metrics stack vertically below 400dp (`grid-cols-1 min-[400px]:grid-cols-3`).
+  - Warning banners wrap (`flex-wrap`, no `truncate`) instead of clipping their explanation.
 
 ---
 

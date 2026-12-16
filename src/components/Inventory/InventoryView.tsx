@@ -656,16 +656,16 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
         {/* Stock Discrepancy Reconciliation Banner */}
         {itemsWithDiscrepancy.length > 0 && (
           <div className="px-margin-mobile pt-1 pb-1">
-            <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3 text-xs animate-fade-in shadow-sm">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap sm:flex-nowrap items-start sm:items-center justify-between gap-2.5 sm:gap-3 text-xs animate-fade-in shadow-sm">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
                 <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center flex-shrink-0">
                   <span className="material-symbols-outlined text-[18px]">published_with_changes</span>
                 </div>
-                <div className="min-w-0">
-                  <span className="font-bold text-amber-900 dark:text-amber-200 block truncate">
+                <div className="min-w-0 flex-1">
+                  <span className="font-bold text-amber-900 dark:text-amber-200 block leading-snug">
                     {itemsWithDiscrepancy.length} item{itemsWithDiscrepancy.length > 1 ? 's have' : ' has'} stock discrepancy
                   </span>
-                  <span className="text-[11px] text-slate-600 dark:text-slate-300 block mt-0.5 truncate">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-300 block mt-0.5 leading-snug">
                     Catalog stock differs from transaction history (e.g. double counted new items)
                   </span>
                 </div>

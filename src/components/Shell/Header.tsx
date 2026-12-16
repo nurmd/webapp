@@ -40,7 +40,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
             onClick={handleMoreClick}
             aria-label="Open More menu"
             title="More"
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 bg-slate-100/70 hover:bg-slate-200/70 dark:bg-slate-800/60 dark:hover:bg-slate-700/60 active:scale-90 transition-all flex-shrink-0 cursor-pointer relative border border-black/[0.04] dark:border-white/[0.06]"
+            className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 bg-slate-100/70 hover:bg-slate-200/70 dark:bg-slate-800/60 dark:hover:bg-slate-700/60 active:scale-90 transition-all flex-shrink-0 cursor-pointer relative border border-black/[0.04] dark:border-white/[0.06]"
             type="button"
           >
             <span className="material-symbols-outlined text-[20px]">grid_view</span>
@@ -95,13 +95,13 @@ export const Header: React.FC<HeaderProps> = React.memo(({
         )}
 
         {/* Right: Quick Action Controls & Role Switcher */}
-        <div className="flex items-center gap-1.5 flex-shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1.5 flex-shrink-0">
           {/* Mobile Search Button */}
           {onSearchClick && (
             <button
               onClick={onSearchClick}
               aria-label="Search"
-              className="md:hidden w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-90 transition-all cursor-pointer border border-black/[0.03] dark:border-white/[0.05]"
+              className="md:hidden min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-90 transition-all cursor-pointer border border-black/[0.03] dark:border-white/[0.05]"
               type="button"
             >
               <span className="material-symbols-outlined text-[19px]">search</span>
@@ -113,7 +113,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
             <button
               onClick={onBarcodeClick}
               aria-label="POS Counter & Barcode Scanner"
-              className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-90 transition-all cursor-pointer border border-black/[0.03] dark:border-white/[0.05]"
+              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-90 transition-all cursor-pointer border border-black/[0.03] dark:border-white/[0.05]"
               type="button"
               title="Quick POS Counter"
             >
@@ -127,7 +127,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               onClick={onOpenSettings}
               aria-label="Open Settings"
               title="Settings"
-              className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-90 transition-all cursor-pointer border border-black/[0.03] dark:border-white/[0.05]"
+              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-90 transition-all cursor-pointer border border-black/[0.03] dark:border-white/[0.05]"
               type="button"
             >
               <span className="material-symbols-outlined text-[19px]">settings</span>
@@ -148,7 +148,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           <button
             onClick={onProfileClick}
             aria-label="Switch User Role & Profile"
-            className="flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full bg-slate-100/70 hover:bg-slate-100 dark:bg-slate-800/60 dark:hover:bg-slate-800 border border-black/[0.05] dark:border-white/[0.08] transition-all cursor-pointer active:scale-95 shadow-2xs"
+            className="min-w-[44px] min-h-[44px] flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full bg-slate-100/70 hover:bg-slate-100 dark:bg-slate-800/60 dark:hover:bg-slate-800 border border-black/[0.05] dark:border-white/[0.08] transition-all cursor-pointer active:scale-95 shadow-2xs"
             type="button"
             title="Switch User Role"
           >

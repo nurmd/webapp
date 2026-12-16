@@ -186,7 +186,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('dashboard')}
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 active:bg-slate-200 transition-colors cursor-pointer flex-shrink-0"
+            className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 active:bg-slate-200 transition-colors cursor-pointer flex-shrink-0"
             title="Back to Dashboard"
             aria-label="Back to Dashboard"
           >
@@ -289,18 +289,18 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
         </div>
       )}
 
-      {/* 2. Compact Financial Summary Strip (3 Metrics on Single Row) */}
-      <section className="grid grid-cols-3 gap-1.5 sm:gap-2 p-2 sm:p-3 rounded-2xl bg-surface-container-lowest border border-outline-variant/30 shadow-sm">
+      {/* 2. Compact Financial Summary Strip */}
+      <section className="grid grid-cols-1 min-[400px]:grid-cols-3 gap-2 p-2.5 sm:p-3 rounded-2xl bg-surface-container-lowest border border-outline-variant/30 shadow-sm">
         {/* Metric 1: Total Liquid Balance */}
-        <div className="flex flex-col min-w-0 px-0.5 sm:px-1 border-r border-outline-variant/20">
-          <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1 truncate">
+        <div className="flex flex-col min-w-0 px-0.5 sm:px-1 pb-2 min-[400px]:pb-0 border-b min-[400px]:border-b-0 min-[400px]:border-r border-outline-variant/20">
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 flex-shrink-0"></span>
             <span className="truncate">Total Balance</span>
           </span>
-          <span className="font-tabular-data text-[13px] leading-tight sm:text-base md:text-lg font-black text-slate-900 mt-0.5 truncate">
+          <span className="font-tabular-data text-[13px] leading-tight sm:text-base md:text-lg font-black text-slate-900 mt-0.5 whitespace-nowrap">
             {formatINR(summary.totalLiquidBalance)}
           </span>
-          <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold truncate">
+          <span className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold whitespace-nowrap">
             +₹{formatINR(summary.todayInflow).replace('₹', '')} today
           </span>
         </div>
@@ -316,18 +316,18 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
               setSelectedAccountId('ACC_CASH');
             }
           }}
-          className={`flex flex-col min-w-0 px-0.5 sm:px-1 border-r border-outline-variant/20 cursor-pointer rounded-lg p-0.5 transition-colors ${
+          className={`flex flex-col min-w-0 px-0.5 sm:px-1 pb-2 min-[400px]:pb-0 border-b min-[400px]:border-b-0 min-[400px]:border-r border-outline-variant/20 cursor-pointer rounded-lg p-0.5 transition-colors ${
             accountFilter === 'CASH' ? 'bg-emerald-500/10' : ''
           }`}
         >
-          <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1 truncate">
+          <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
             <span className="material-symbols-outlined text-[13px] flex-shrink-0">payments</span>
             <span className="truncate">Cash in Hand</span>
           </span>
-          <span className="font-tabular-data text-[13px] leading-tight sm:text-base md:text-lg font-black text-emerald-700 dark:text-emerald-400 mt-0.5 truncate">
+          <span className="font-tabular-data text-[13px] leading-tight sm:text-base md:text-lg font-black text-emerald-700 dark:text-emerald-400 mt-0.5 whitespace-nowrap">
             {formatINR(cashBal)}
           </span>
-          <span className="text-[10px] text-slate-500 font-medium truncate">
+          <span className="text-xs text-slate-500 font-medium">
             Physical register
           </span>
         </div>
@@ -347,14 +347,14 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
             accountFilter === 'BANK' ? 'bg-blue-500/10' : ''
           }`}
         >
-          <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400 flex items-center gap-1 truncate">
+          <span className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400 flex items-center gap-1">
             <span className="material-symbols-outlined text-[13px] flex-shrink-0">account_balance</span>
             <span className="truncate">In Bank</span>
           </span>
-          <span className="font-tabular-data text-[13px] leading-tight sm:text-base md:text-lg font-black text-blue-700 dark:text-blue-400 mt-0.5 truncate">
+          <span className="font-tabular-data text-[13px] leading-tight sm:text-base md:text-lg font-black text-blue-700 dark:text-blue-400 mt-0.5 whitespace-nowrap">
             {formatINR(summary.totalBankBalance)}
           </span>
-          <span className="text-[10px] text-slate-500 font-medium truncate">
+          <span className="text-xs text-slate-500 font-medium">
             {bankAccounts.length} linked bank{bankAccounts.length === 1 ? '' : 's'}
           </span>
         </div>
@@ -391,7 +391,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
               setSelectedAccountId(selectedAccountId === 'ACC_CASH' ? null : 'ACC_CASH');
               setAccountFilter(selectedAccountId === 'ACC_CASH' ? 'ALL' : 'CASH');
             }}
-            className={`w-[175px] min-w-[175px] shrink-0 md:w-auto md:min-w-0 p-3 rounded-2xl bg-surface-container-lowest border transition-all cursor-pointer flex flex-col justify-between gap-2 shadow-sm ${
+            className={`w-[216px] min-w-[216px] shrink-0 md:w-auto md:min-w-0 p-3 rounded-2xl bg-surface-container-lowest border transition-all cursor-pointer flex flex-col justify-between gap-2 shadow-sm ${
               selectedAccountId === 'ACC_CASH'
                 ? 'border-emerald-500 ring-2 ring-emerald-500/20'
                 : 'border-outline-variant/30 hover:border-emerald-500/50'
@@ -403,59 +403,64 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
                   <span className="material-symbols-outlined text-[18px]">payments</span>
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-xs font-bold text-slate-900 truncate">Cash in Hand</span>
-                  <span className="text-[10px] text-slate-500 truncate">Counter Cash</span>
+                  <span className="text-xs font-bold text-slate-900 line-clamp-2 leading-tight">Cash in Hand</span>
+                  <span className="text-[11px] text-slate-500 truncate">Counter Cash</span>
                 </div>
               </div>
 
-              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
+              <span className="px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
                 Cash
               </span>
             </div>
 
-            <div className="flex items-end justify-between pt-1 border-t border-outline-variant/15 gap-1">
-              <div className="min-w-0">
-                <span className="text-[9px] text-slate-500 block">Balance</span>
-                <span className="font-tabular-data text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-400 truncate block">
+            <div className="flex items-end justify-between pt-1.5 border-t border-outline-variant/15 gap-2">
+              <div className="flex-1 min-w-0">
+                <span className="text-[11px] text-slate-500 block">Balance</span>
+                <span
+                  className={`font-tabular-data ${
+                    formatINR(cashBal).length > 11 ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+                  } font-black text-emerald-700 dark:text-emerald-400 whitespace-nowrap block`}
+                >
                   {formatINR(cashBal)}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  data-testid="account-statement-ACC_CASH"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenAccountStatement?.('ACC_CASH');
-                  }}
-                  className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-surface-container text-slate-500 hover:text-emerald-700 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
-                  title="View Account Statement"
-                  aria-label="View statement for Cash in Hand"
-                >
-                  <span className="material-symbols-outlined text-[14px]">receipt_long</span>
-                </button>
+              <button
+                type="button"
+                data-testid="account-statement-ACC_CASH"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenAccountStatement?.('ACC_CASH');
+                }}
+                className="w-8 h-8 rounded-lg bg-surface-container text-slate-500 hover:text-emerald-700 flex items-center justify-center active:scale-95 transition-all cursor-pointer shrink-0"
+                title="View Account Statement"
+                aria-label="View statement for Cash in Hand"
+              >
+                <span className="material-symbols-outlined text-[16px]">receipt_long</span>
+              </button>
+            </div>
 
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setTransferInitialType('DEPOSIT');
-                    setIsTransferModalOpen(true);
-                  }}
-                  className="px-2 py-0.5 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] hover:bg-emerald-500/20 active:scale-95 transition-all cursor-pointer flex items-center gap-0.5"
-                  title="Deposit cash to bank"
-                >
-                  <span className="material-symbols-outlined text-[12px]">arrow_forward</span>
-                  <span className="hidden sm:inline">To Bank</span>
-                </button>
-              </div>
+            <div className="flex items-center justify-end gap-1.5 pt-0.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setTransferInitialType('DEPOSIT');
+                  setIsTransferModalOpen(true);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-bold text-[11px] hover:bg-emerald-500/20 active:scale-95 transition-all cursor-pointer flex items-center gap-1"
+                title="Deposit cash to bank"
+              >
+                <span className="material-symbols-outlined text-[13px]">arrow_forward</span>
+                <span>To Bank</span>
+              </button>
             </div>
           </div>
 
           {/* Cards: Bank Accounts */}
           {bankAccounts.map((acc) => {
             const bal = summary.accountBalances[acc.id] ?? acc.openingBalance ?? 0;
+            const balFormatted = formatINR(bal);
             const isSelected = selectedAccountId === acc.id;
 
             return (
@@ -465,7 +470,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
                   setSelectedAccountId(isSelected ? null : acc.id);
                   setAccountFilter(isSelected ? 'ALL' : 'BANK');
                 }}
-                className={`w-[175px] min-w-[175px] shrink-0 md:w-auto md:min-w-0 p-3 rounded-2xl bg-surface-container-lowest border transition-all cursor-pointer flex flex-col justify-between gap-2 shadow-sm ${
+                className={`w-[216px] min-w-[216px] shrink-0 md:w-auto md:min-w-0 p-3 rounded-2xl bg-surface-container-lowest border transition-all cursor-pointer flex flex-col justify-between gap-2 shadow-sm ${
                   isSelected
                     ? 'border-secondary ring-2 ring-secondary/20'
                     : 'border-outline-variant/30 hover:border-secondary/50'
@@ -477,74 +482,78 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
                       <span className="material-symbols-outlined text-[18px]">account_balance</span>
                     </div>
                     <div className="flex flex-col min-w-0">
-                      <span className="text-xs font-bold text-slate-900 truncate">{acc.accountName}</span>
-                      <span className="text-[10px] text-slate-500 truncate font-mono">
+                      <span className="text-xs font-bold text-slate-900 line-clamp-2 leading-tight">{acc.accountName}</span>
+                      <span className="text-[11px] text-slate-500 truncate font-mono">
                         {acc.accountNumber ? `•••• ${acc.accountNumber.slice(-4)}` : acc.bankName || 'Bank A/C'}
                       </span>
                     </div>
                   </div>
 
                   {acc.isDefault ? (
-                    <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-secondary/15 text-secondary shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-secondary/15 text-secondary shrink-0">
                       Primary
                     </span>
                   ) : (
-                    <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
                       Bank
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-end justify-between pt-1 border-t border-outline-variant/15 gap-1">
-                  <div className="min-w-0">
-                    <span className="text-[9px] text-slate-500 block">Balance</span>
-                    <span className="font-tabular-data text-sm sm:text-base font-black text-slate-900 truncate block">
-                      {formatINR(bal)}
+                <div className="flex items-end justify-between pt-1.5 border-t border-outline-variant/15 gap-2">
+                  <div className="flex-1 min-w-0">
+                    <span className="text-[11px] text-slate-500 block">Balance</span>
+                    <span
+                      className={`font-tabular-data ${
+                        balFormatted.length > 11 ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+                      } font-black text-slate-900 whitespace-nowrap block`}
+                    >
+                      {balFormatted}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      data-testid={`account-statement-${acc.id}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenAccountStatement?.(acc.id);
-                      }}
-                      className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-surface-container text-slate-500 hover:text-blue-700 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
-                      title="View Account Statement"
-                      aria-label={`View statement for ${acc.accountName}`}
-                    >
-                      <span className="material-symbols-outlined text-[14px]">receipt_long</span>
-                    </button>
+                  <button
+                    type="button"
+                    data-testid={`account-statement-${acc.id}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenAccountStatement?.(acc.id);
+                    }}
+                    className="w-8 h-8 rounded-lg bg-surface-container text-slate-500 hover:text-blue-700 flex items-center justify-center active:scale-95 transition-all cursor-pointer shrink-0"
+                    title="View Account Statement"
+                    aria-label={`View statement for ${acc.accountName}`}
+                  >
+                    <span className="material-symbols-outlined text-[16px]">receipt_long</span>
+                  </button>
+                </div>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingAccount(acc);
-                        setIsAddAccountModalOpen(true);
-                      }}
-                      className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-surface-container text-slate-500 hover:text-slate-900 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
-                      title="Edit bank account details"
-                      aria-label="Edit bank account details"
-                    >
-                      <span className="material-symbols-outlined text-[14px]">edit</span>
-                    </button>
+                <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingAccount(acc);
+                      setIsAddAccountModalOpen(true);
+                    }}
+                    className="w-7 h-7 rounded-lg bg-surface-container text-slate-500 hover:text-slate-900 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+                    title="Edit bank account details"
+                    aria-label="Edit bank account details"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">edit</span>
+                  </button>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setTransferInitialType('WITHDRAWAL');
-                        setIsTransferModalOpen(true);
-                      }}
-                      className="px-2 py-0.5 rounded-lg bg-secondary/10 text-secondary font-bold text-[10px] hover:bg-secondary/20 active:scale-95 transition-all cursor-pointer flex items-center gap-0.5"
-                      title="Withdraw cash from bank"
-                    >
-                      <span>Withdraw</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTransferInitialType('WITHDRAWAL');
+                      setIsTransferModalOpen(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-secondary/10 text-secondary font-bold text-[11px] hover:bg-secondary/20 active:scale-95 transition-all cursor-pointer flex items-center gap-0.5"
+                    title="Withdraw cash from bank"
+                  >
+                    <span>Withdraw</span>
+                  </button>
                 </div>
               </div>
             );
