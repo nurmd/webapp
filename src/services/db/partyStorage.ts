@@ -10,6 +10,12 @@ import {
 } from '../../core/utils/entityUniqueness.ts';
 import { attachPaiseFields } from '../../core/accounting/paisePersistence.ts';
 import { toPaise, fromPaise } from '../../core/money.ts';
+import { findPartyDeleteBlock, EntityReferencedError } from '../../core/accounting/referenceGuards.ts';
+import type { Invoice } from '../../models/invoice.ts';
+import type { PurchaseBill } from '../../models/purchase.ts';
+import type { Voucher } from '../../core/accounting/voucherTypes.ts';
+import type { LoanAccount } from '../../models/loan.ts';
+import type { CashBankTransaction } from '../../models/bankAccount.ts';
 
 /**
  * Party and Customer/Supplier Accounts domain storage.
@@ -321,6 +327,16 @@ export class PartyStorage extends SettingsStorage {
 
   deleteParty(id: string): void {
     const prevParty = this.getParties().find((p) => p.id === id);
+    const block = findPartyDeleteBlock(prevParty || { id, name: id }, {
+      invoices: this.get<Invoice[]>(STORAGE_KEYS.INVOICES, []),
+      purchases: this.get<PurchaseBill[]>(STORAGE_KEYS.PURCHASES, []),
+      vouchers: this.get<Voucher[]>(STORAGE_KEYS.VOUCHERS, []),
+      loans: this.get<LoanAccount[]>(STORAGE_KEYS.LOANS, []),
+      cashBankTxns: this.get<CashBankTransaction[]>(STORAGE_KEYS.CASH_BANK_TXNS, []),
+    });
+    if (block) {
+      throw new EntityReferencedError('party', id, block);
+    }
     const list = this.getParties().filter((p) => p.id !== id);
     this.recordTombstone('party', id);
     this.set(STORAGE_KEYS.PARTIES, list);

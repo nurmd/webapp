@@ -5,6 +5,7 @@ export interface ConfirmDeleteModalProps {
   isOpen: boolean;
   title: string;
   description?: string;
+  blockedReason?: string;
   recordName?: string;
   confirmText?: string;
   cancelText?: string;
@@ -19,6 +20,7 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
   isOpen,
   title,
   description,
+  blockedReason,
   recordName,
   confirmText = 'Delete',
   cancelText = 'Cancel',
@@ -34,6 +36,9 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
   }, isOpen, 30);
 
   if (!isOpen) return null;
+
+  const isBlocked = Boolean(blockedReason);
+  const bodyText = isBlocked ? blockedReason : description;
 
   return (
     <div
@@ -56,9 +61,9 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
           </div>
         </div>
 
-        {description && (
+        {bodyText && (
           <p className="text-xs text-on-surface-variant leading-relaxed bg-surface-container-low/50 p-2.5 rounded-xl border border-outline-variant/15">
-            {description}
+            {bodyText}
           </p>
         )}
 
@@ -68,21 +73,23 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
             onClick={onClose}
             className="min-h-[44px] px-4 rounded-xl border border-outline-variant/40 text-on-surface font-bold text-xs hover:bg-surface-container active:scale-95 transition-all cursor-pointer"
           >
-            {cancelText}
+            {isBlocked ? 'Close' : cancelText}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              onConfirm();
-              onClose();
-            }}
-            className={`min-h-[44px] px-5 rounded-xl font-bold text-xs shadow-xs active:scale-95 transition-all cursor-pointer flex items-center gap-1.5 ${
-              confirmButtonClass || 'bg-error text-on-error hover:bg-error/90'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[16px]">{icon === 'delete_forever' ? 'delete' : icon}</span>
-            <span>{confirmText}</span>
-          </button>
+          {!isBlocked && (
+            <button
+              type="button"
+              onClick={() => {
+                onConfirm();
+                onClose();
+              }}
+              className={`min-h-[44px] px-5 rounded-xl font-bold text-xs shadow-xs active:scale-95 transition-all cursor-pointer flex items-center gap-1.5 ${
+                confirmButtonClass || 'bg-error text-on-error hover:bg-error/90'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">{icon === 'delete_forever' ? 'delete' : icon}</span>
+              <span>{confirmText}</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

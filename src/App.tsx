@@ -93,6 +93,12 @@ function getPurchaseKindLabel(purchaseType?: PurchaseBill['purchaseType']): stri
 }
 import { UnitConversionLockedError } from './models/item.ts';
 import { ConfirmDeleteModal } from './components/Common/ConfirmDeleteModal.tsx';
+import {
+  findPartyDeleteBlock,
+  findBankAccountDeleteBlock,
+  describeDeleteBlock,
+  EntityReferencedError,
+} from './core/accounting/referenceGuards.ts';
 import { StorageQuotaBanner } from './components/Common/StorageQuotaBanner.tsx';
 import { preloadAllModalsOnIdle } from './core/utils/modalPreload.ts';
 import { PaymentModalProvider } from './components/Payments/PaymentModalContext.tsx';
@@ -285,6 +291,7 @@ export const App: React.FC = () => {
     isOpen: boolean;
     title: string;
     description?: string;
+    blockedReason?: string;
     recordName?: string;
     confirmText?: string;
     onConfirm: () => void;
@@ -1316,17 +1323,43 @@ export const App: React.FC = () => {
       return;
     }
     const party = db.getParties().find((p) => p.id === id);
+    const block = findPartyDeleteBlock(party || { id, name: id }, {
+      invoices: db.getInvoices(),
+      purchases: db.getPurchases(),
+      vouchers: db.getVouchers(),
+      loans: db.getLoans(),
+      cashBankTxns: db.getCashBankTransactions(),
+    });
+    if (block) {
+      setDeleteConfirmation({
+        isOpen: true,
+        title: 'Cannot delete party',
+        recordName: party ? party.name : undefined,
+        blockedReason: describeDeleteBlock(block),
+        onConfirm: () => {},
+      });
+      return;
+    }
     setDeleteConfirmation({
       isOpen: true,
       title: 'Delete Party Account?',
       recordName: party ? party.name : undefined,
       description: 'Are you sure you want to delete this party? This removes them from your active contacts list.',
       confirmText: 'Delete Party',
+      blockedReason: undefined,
       onConfirm: () => {
-        db.deleteParty(id);
+        try {
+          db.deleteParty(id);
+        } catch (err) {
+          if (err instanceof EntityReferencedError) {
+            showToast(err.message);
+            return;
+          }
+          throw err;
+        }
       },
     });
-  }, [activeUser.role]);
+  }, [activeUser.role, showToast]);
 
   const activeItems = React.useMemo(() => getActiveItems(items), [items]);
 
@@ -1399,17 +1432,46 @@ export const App: React.FC = () => {
       return;
     }
     const acc = db.getBankAccounts().find((a) => a.id === id);
+    const block = findBankAccountDeleteBlock(acc || { id, accountName: id }, {
+      cashBankTxns: db.getCashBankTransactions(),
+      expenses: db.getExpenses(),
+      purchases: db.getPurchases(),
+      invoices: db.getInvoices(),
+      vouchers: db.getVouchers(),
+      loans: db.getLoans(),
+      loanTransactions: db.getLoanTransactions(),
+      salaryPayments: db.getSalaryPayments(),
+    });
+    if (block) {
+      setDeleteConfirmation({
+        isOpen: true,
+        title: 'Cannot delete bank account',
+        recordName: acc ? `${acc.accountName} (${acc.accountNumber})` : undefined,
+        blockedReason: describeDeleteBlock(block),
+        onConfirm: () => {},
+      });
+      return;
+    }
     setDeleteConfirmation({
       isOpen: true,
       title: 'Delete Bank Account?',
       recordName: acc ? `${acc.accountName} (${acc.accountNumber})` : undefined,
       description: 'Are you sure you want to delete this bank account? This action cannot be undone.',
       confirmText: 'Delete Account',
+      blockedReason: undefined,
       onConfirm: () => {
-        db.deleteBankAccount(id);
+        try {
+          db.deleteBankAccount(id);
+        } catch (err) {
+          if (err instanceof EntityReferencedError) {
+            showToast(err.message);
+            return;
+          }
+          throw err;
+        }
       },
     });
-  }, [activeUser.role]);
+  }, [activeUser.role, showToast]);
 
   const handleSaveCashBankTxn = useCallback((txn: CashBankTransaction) => {
     db.saveCashBankTransaction(txn);
@@ -2009,6 +2071,7 @@ export const App: React.FC = () => {
         title={deleteConfirmation.title}
         recordName={deleteConfirmation.recordName}
         description={deleteConfirmation.description}
+        blockedReason={deleteConfirmation.blockedReason}
         confirmText={deleteConfirmation.confirmText || 'Delete'}
         onConfirm={deleteConfirmation.onConfirm}
         onClose={() => setDeleteConfirmation((prev) => ({ ...prev, isOpen: false }))}

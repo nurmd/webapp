@@ -7,6 +7,10 @@ import { auditTrail } from '../auditTrail.ts';
 import { STORAGE_KEYS, DEFAULT_BANK_ACCOUNTS, DEFAULT_CASH_BANK_TXNS, EMPTY_BANK_ACCOUNTS } from './storageEngine.ts';
 import { ItemStorage } from './itemStorage.ts';
 import { attachPaiseFields } from '../../core/accounting/paisePersistence.ts';
+import { findBankAccountDeleteBlock, EntityReferencedError } from '../../core/accounting/referenceGuards.ts';
+import type { Invoice } from '../../models/invoice.ts';
+import type { PurchaseBill } from '../../models/purchase.ts';
+import type { SalaryPayment } from '../../models/employee.ts';
 
 /**
  * Financial Accounting domain storage.
@@ -203,6 +207,20 @@ export class FinancialStorage extends ItemStorage {
 
   deleteBankAccount(id: string): void {
     if (id === 'ACC_CASH') return; // Cannot delete cash register
+    const existing = this.getBankAccounts().find((b) => b.id === id);
+    const block = findBankAccountDeleteBlock(existing || { id, accountName: id }, {
+      cashBankTxns: this.getCashBankTransactions(),
+      expenses: this.getExpenses(),
+      purchases: this.get<PurchaseBill[]>(STORAGE_KEYS.PURCHASES, []),
+      invoices: this.get<Invoice[]>(STORAGE_KEYS.INVOICES, []),
+      vouchers: this.getVouchers(),
+      loans: this.getLoans(),
+      loanTransactions: this.getLoanTransactions(),
+      salaryPayments: this.get<SalaryPayment[]>(STORAGE_KEYS.SALARY_PAYMENTS, []),
+    });
+    if (block) {
+      throw new EntityReferencedError('bank_account', id, block);
+    }
     const list = this.getBankAccounts().filter((b) => b.id !== id);
     this.recordTombstone('bank_account', id);
     this.set(STORAGE_KEYS.BANK_ACCOUNTS, list);
