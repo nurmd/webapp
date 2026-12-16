@@ -1,15 +1,15 @@
 {
-  "version": "1.2.106",
+  "version": "1.2.107",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-16T11:48:52.822Z",
+  "buildTime": "2026-12-16T15:35:44.602Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
+    "make money readable and controls tappable at phone width",
+    "stop double-counting an unallocated receipt against the invoice it paid",
     "ban explicit any at the money and persistence boundary",
     "coalesce conflict sweeps into one scan and gate on coverage",
     "cover money registers and use local calendar dates",
-    "block deleting parties and bank accounts that are referenced",
-    "complete backups, redact sync credentials, harden delete and repair, isolate payroll",
-    "track the unified December 2026 improvement audit"
+    "block deleting parties and bank accounts that are referenced"
   ]
 }
