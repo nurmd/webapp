@@ -83,6 +83,7 @@ import { PurchaseBill } from '../models/purchase.ts';
 import { Voucher } from '../core/accounting/voucherTypes.ts';
 import { CompanyProfile } from '../models/company.ts';
 import { usePartyPassbook, type UsePartyPassbookParams } from '../components/Parties/usePartyPassbook.ts';
+import { matchUnallocatedReceipts } from '../core/accounting/receiptInvoiceMatching.ts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -798,5 +799,184 @@ describe('Party Balance and Passbook Parity Suite (Abu Imran & Nitai Bauri fixtu
     } finally {
       hook.unmount();
     }
+  });
+
+  it('Abu Imran regression: UNALLOCATED receipt matching same-day paid split invoice is not double-counted as advance', () => {
+    const cust = makeParty({
+      id: 'CUST-ABU-PROD',
+      name: 'Abu Imran Prod',
+      type: 'CUSTOMER',
+      openingBalance: 0,
+      openingBalanceType: 'TO_RECEIVE',
+      currentBalance: 0,
+    });
+    db.saveParty(cust);
+
+    const paidInv = makeInvoice({
+      id: 'INV-ABU-5520',
+      invoiceNumber: 'INV-5520',
+      date: '2026-10-12',
+      partyId: cust.id,
+      partyName: cust.name,
+      grandTotal: 5520,
+      paidAmount: 5520,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+      paymentMode: 'CASH',
+      paymentSplits: [{ id: 'sp-5520', mode: 'CASH', amount: 5520 }],
+    });
+    db.saveInvoice(paidInv);
+
+    const matchingRcpt = makeVoucher({
+      id: 'VCH-ABU-5520',
+      voucherNumber: 'RCPT-5520',
+      voucherType: 'RECEIPT',
+      date: '2026-10-12',
+      totalAmount: 5520,
+      partyId: cust.id,
+      partyName: cust.name,
+      allocationMode: 'UNALLOCATED',
+      paymentAllocations: [],
+      entries: [
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 5520, credit: 0 },
+        { accountId: cust.id, accountName: cust.name, debit: 0, credit: 5520 },
+      ],
+    });
+    db.savePaymentVoucher(matchingRcpt);
+
+    expect(db.recalculatePartyBalance(cust.id)).toBe(0);
+    db.syncAllPartyBalances();
+    expect(db.getParties().find((p) => p.id === cust.id)?.currentBalance).toBe(0);
+
+    const hook1 = renderPassbookHook({
+      party: cust,
+      company: dummyCompany,
+      invoices: db.getInvoices(),
+      purchases: db.getPurchases(),
+      vouchers: db.getVouchers(),
+    });
+    try {
+      expect(hook1.result().liveNetBalance).toBe(0);
+    } finally {
+      hook1.unmount();
+    }
+
+    // Add a second unpaid invoice of 2,190 -> both balance and passbook must equal 2,190
+    const unpaidInv = makeInvoice({
+      id: 'INV-ABU-2190',
+      invoiceNumber: 'INV-2190',
+      date: '2026-10-15',
+      partyId: cust.id,
+      partyName: cust.name,
+      grandTotal: 2190,
+      paidAmount: 0,
+      balanceAmount: 2190,
+      paymentStatus: 'UNPAID',
+      paymentMode: 'CREDIT',
+    });
+    db.saveInvoice(unpaidInv);
+
+    expect(db.recalculatePartyBalance(cust.id)).toBe(2190);
+    db.syncAllPartyBalances();
+    expect(db.getParties().find((p) => p.id === cust.id)?.currentBalance).toBe(2190);
+
+    const hook2 = renderPassbookHook({
+      party: cust,
+      company: dummyCompany,
+      invoices: db.getInvoices(),
+      purchases: db.getPurchases(),
+      vouchers: db.getVouchers(),
+    });
+    try {
+      expect(hook2.result().liveNetBalance).toBe(2190);
+    } finally {
+      hook2.unmount();
+    }
+  });
+
+  it('preserves genuine advance on the same day when amount differs (both U3 500 and same-day 600)', () => {
+    const cust = makeParty({
+      id: 'CUST-SAMEDAY-ADV',
+      name: 'Same Day Advance Cust',
+      type: 'CUSTOMER',
+      openingBalance: 0,
+      openingBalanceType: 'TO_RECEIVE',
+      currentBalance: 0,
+    });
+    db.saveParty(cust);
+
+    const inv = makeInvoice({
+      id: 'INV-SD-1000',
+      invoiceNumber: 'INV-1000',
+      date: '2026-12-01',
+      partyId: cust.id,
+      partyName: cust.name,
+      grandTotal: 1000,
+      paidAmount: 1000,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+      paymentMode: 'CASH',
+    });
+    db.saveInvoice(inv);
+
+    const adv = makeVoucher({
+      id: 'VCH-SD-600',
+      voucherNumber: 'RCPT-600',
+      voucherType: 'RECEIPT',
+      date: '2026-12-01',
+      totalAmount: 600,
+      partyId: cust.id,
+      partyName: cust.name,
+      allocationMode: 'UNALLOCATED',
+      paymentAllocations: [],
+      entries: [
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 600, credit: 0 },
+        { accountId: cust.id, accountName: cust.name, debit: 0, credit: 600 },
+      ],
+    });
+    db.savePaymentVoucher(adv);
+
+    expect(db.recalculatePartyBalance(cust.id)).toBe(-600);
+    const hook = renderPassbookHook({
+      party: cust,
+      company: dummyCompany,
+      invoices: db.getInvoices(),
+      purchases: db.getPurchases(),
+      vouchers: db.getVouchers(),
+    });
+    try {
+      expect(hook.result().liveNetBalance).toBe(-600);
+    } finally {
+      hook.unmount();
+    }
+  });
+
+  it('matchUnallocatedReceipts ignores receipts that already have paymentAllocations', () => {
+    const inv = makeInvoice({
+      id: 'INV-ALLOC-1',
+      date: '2026-12-01',
+      grandTotal: 5520,
+      paidAmount: 5520,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+    });
+    const allocatedRcpt = makeVoucher({
+      id: 'VCH-ALLOC-1',
+      voucherType: 'RECEIPT',
+      date: '2026-12-01',
+      totalAmount: 5520,
+      paymentAllocations: [
+        {
+          documentId: 'INV-OTHER',
+          documentNumber: 'INV-OTHER',
+          documentType: 'INVOICE',
+          amount: 5520,
+        },
+      ],
+    });
+
+    const { matchedReceiptIds, matchedInvoiceIds } = matchUnallocatedReceipts([inv], [allocatedRcpt]);
+    expect(matchedReceiptIds.size).toBe(0);
+    expect(matchedInvoiceIds.size).toBe(0);
   });
 });

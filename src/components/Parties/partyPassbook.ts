@@ -4,6 +4,10 @@ import { PurchaseBill } from '../../models/purchase.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { Voucher } from '../../core/accounting/voucherTypes.ts';
 import { toPaise, fromPaise } from '../../core/money.ts';
+import {
+  matchUnallocatedReceipts,
+  matchUnallocatedPaymentsToPurchases,
+} from '../../core/accounting/receiptInvoiceMatching.ts';
 
 export interface PassbookEntry {
   id: string;
@@ -176,6 +180,7 @@ export function buildPartyPassbook({
   // Accounting Vouchers (Receipts / Payments)
   let totalVoucherReceipts = 0;
   let totalVoucherPayments = 0;
+  const partyVouchers: Voucher[] = [];
 
   vouchers.forEach((v) => {
     if (v.isCancelled || v.isReversed) return;
@@ -191,6 +196,7 @@ export function buildPartyPassbook({
         (e) => e.docNumber === v.voucherNumber || e.rawId === v.id
       );
       if (!isDupe) {
+        partyVouchers.push(v);
         const cashLines = v.entries.filter((e) => e.accountId === 'ACC_CASH' && (e.debit > 0 || e.credit > 0));
         const bankLines = v.entries.filter((e) => e.accountId === 'ACC_BANK' && (e.debit > 0 || e.credit > 0));
         const isSplitVoucher = (cashLines.length + bankLines.length) > 1;
@@ -293,14 +299,15 @@ export function buildPartyPassbook({
 
   // Account for upfront payments made directly on invoices/bills without separate vouchers
   if (isCustomer) {
+    const { matchedInvoiceIds } = matchUnallocatedReceipts(partyInvoices, partyVouchers);
     const totalPaidOnInvoices = partyInvoices
-      .filter((inv) => inv.invoiceType !== 'CREDIT_NOTE')
+      .filter((inv) => inv.invoiceType !== 'CREDIT_NOTE' && !matchedInvoiceIds.has(inv.id))
       .reduce((s, inv) => s + getNonCreditNotePaid(inv), 0);
     let unvoucheredPaid = Math.max(0, totalPaidOnInvoices - totalVoucherReceipts);
 
     if (unvoucheredPaid > 0) {
       const sortedInvs = [...partyInvoices]
-        .filter((inv) => inv.invoiceType !== 'CREDIT_NOTE' && getNonCreditNotePaid(inv) > 0)
+        .filter((inv) => inv.invoiceType !== 'CREDIT_NOTE' && !matchedInvoiceIds.has(inv.id) && getNonCreditNotePaid(inv) > 0)
         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
       for (const inv of sortedInvs) {
@@ -334,14 +341,15 @@ export function buildPartyPassbook({
       }
     }
   } else {
+    const { matchedPurchaseIds } = matchUnallocatedPaymentsToPurchases(partyPurchases, partyVouchers);
     const totalPaidOnPurchases = partyPurchases
-      .filter((pur) => pur.purchaseType !== 'RETURN' && pur.noteType !== 'D')
+      .filter((pur) => pur.purchaseType !== 'RETURN' && pur.noteType !== 'D' && !matchedPurchaseIds.has(pur.id))
       .reduce((s, pur) => s + (pur.paidAmount || 0), 0);
     let unvoucheredPaid = Math.max(0, totalPaidOnPurchases - totalVoucherPayments);
 
     if (unvoucheredPaid > 0) {
       const sortedPurs = [...partyPurchases]
-        .filter((pur) => pur.purchaseType !== 'RETURN' && pur.noteType !== 'D' && (pur.paidAmount || 0) > 0)
+        .filter((pur) => pur.purchaseType !== 'RETURN' && pur.noteType !== 'D' && !matchedPurchaseIds.has(pur.id) && (pur.paidAmount || 0) > 0)
         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
       for (const pur of sortedPurs) {

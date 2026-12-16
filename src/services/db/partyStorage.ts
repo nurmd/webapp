@@ -11,6 +11,10 @@ import {
 import { attachPaiseFields } from '../../core/accounting/paisePersistence.ts';
 import { toPaise, fromPaise } from '../../core/money.ts';
 import { findPartyDeleteBlock, EntityReferencedError } from '../../core/accounting/referenceGuards.ts';
+import {
+  matchUnallocatedReceipts,
+  matchUnallocatedPaymentsToPurchases,
+} from '../../core/accounting/receiptInvoiceMatching.ts';
 import type { Invoice } from '../../models/invoice.ts';
 import type { PurchaseBill } from '../../models/purchase.ts';
 import type { Voucher } from '../../core/accounting/voucherTypes.ts';
@@ -436,12 +440,15 @@ export class PartyStorage extends SettingsStorage {
             v.entries.some((e) => e.accountId === party.id || (e.accountName && e.accountName.toLowerCase() === partyNameNorm)))
       );
 
+      const { matchedReceiptIds } = matchUnallocatedReceipts(partyInvoices, partyReceipts);
+
       let openingAllocatedPaise = 0;
       let explicitAdvancePaise = 0;
       let legacyReceiptTotalsPaise = 0;
       const legacyOpeningAllocatedPaise = 0;
 
       for (const v of partyReceipts) {
+        if (matchedReceiptIds.has(v.id)) continue;
         const vTotalPaise = toPaise(Number(v.totalAmount) || 0);
         const hasAllocations = Array.isArray(v.paymentAllocations) && v.paymentAllocations.length > 0;
         const isExplicitAdvance = v.allocationMode === 'UNALLOCATED';
@@ -520,12 +527,15 @@ export class PartyStorage extends SettingsStorage {
             v.entries.some((e) => e.accountId === party.id || (e.accountName && e.accountName.toLowerCase() === partyNameNorm)))
       );
 
+      const { matchedPaymentIds } = matchUnallocatedPaymentsToPurchases(partyPurchases, partyPayments);
+
       let openingAllocatedPaise = 0;
       let explicitAdvanceOutPaise = 0;
       let legacyPaymentTotalsPaise = 0;
       const legacyOpeningAllocatedPaise = 0;
 
       for (const v of partyPayments) {
+        if (matchedPaymentIds.has(v.id)) continue;
         let grnAllocatedPaise = 0;
         for (const alloc of v.paymentAllocations || []) {
           if (alloc.documentType === 'PURCHASE' && alloc.documentId) {
@@ -603,6 +613,10 @@ export class PartyStorage extends SettingsStorage {
       explicitAdvancePaymentsPaise: number;
       legacyReceiptTotalsPaise: number;
       legacyPaymentTotalsPaise: number;
+      invoices: Invoice[];
+      purchases: PurchaseBill[];
+      receipts: Voucher[];
+      payments: Voucher[];
     }
 
     const partyById = new Map<string, Party>();
@@ -632,6 +646,10 @@ export class PartyStorage extends SettingsStorage {
         explicitAdvancePaymentsPaise: 0,
         legacyReceiptTotalsPaise: 0,
         legacyPaymentTotalsPaise: 0,
+        invoices: [],
+        purchases: [],
+        receipts: [],
+        payments: [],
       });
     }
 
@@ -650,6 +668,8 @@ export class PartyStorage extends SettingsStorage {
       if (inv.invoiceType === 'ESTIMATE' || inv.invoiceType === 'SALES_ORDER' || inv.invoiceType === 'DELIVERY_CHALLAN') {
         continue;
       }
+
+      acc.invoices.push(inv);
 
       const unpaid = typeof inv.balanceAmount === 'number' ? inv.balanceAmount : Math.max(0, inv.grandTotal - (inv.paidAmount || 0));
       if (inv.invoiceType === 'CREDIT_NOTE') {
@@ -680,6 +700,8 @@ export class PartyStorage extends SettingsStorage {
       if (!acc) continue;
 
       if (pur.purchaseType === 'PO' || pur.purchaseType === 'CHALLAN') continue;
+
+      acc.purchases.push(pur);
 
       const unpaid = typeof pur.balanceAmount === 'number' ? pur.balanceAmount : Math.max(0, pur.grandTotal - (pur.paidAmount || 0));
       if (pur.purchaseType === 'RETURN' || pur.noteType === 'D') {
@@ -720,32 +742,6 @@ export class PartyStorage extends SettingsStorage {
 
       if (matchedPartiesThisVoucher.size === 0) continue;
 
-      const vTotalPaise = toPaise(Number(v.totalAmount) || 0);
-      let grnAllocatedPaise = 0;
-      for (const alloc of v.paymentAllocations || []) {
-        if (alloc.documentType === 'PURCHASE' && alloc.documentId) {
-          const pur = purchases.find((pp) => pp.id === alloc.documentId);
-          if (pur && pur.purchaseType === 'CHALLAN') {
-            grnAllocatedPaise += toPaise(Number(alloc.amount) || 0);
-          }
-        }
-      }
-      const effectiveVTotalPaise = Math.max(0, vTotalPaise - grnAllocatedPaise);
-      if (effectiveVTotalPaise <= 0) continue;
-
-      let openingAllocatedPaise = 0;
-      let totalAllocPaise = 0;
-      const hasAllocations = Array.isArray(v.paymentAllocations) && v.paymentAllocations.length > 0;
-      const isExplicitAdvance = v.allocationMode === 'UNALLOCATED';
-      const hasExplicitAllocations = hasAllocations || isExplicitAdvance;
-      for (const alloc of v.paymentAllocations || []) {
-        const allocPaise = toPaise(Number(alloc.amount) || 0);
-        totalAllocPaise += allocPaise;
-        if (alloc.documentId?.startsWith('OPENING-BALANCE-')) {
-          openingAllocatedPaise += allocPaise;
-        }
-      }
-
       for (const pId of matchedPartiesThisVoucher) {
         const party = partyById.get(pId);
         if (!party) continue;
@@ -753,21 +749,9 @@ export class PartyStorage extends SettingsStorage {
         if (!acc) continue;
 
         if (isReceipt && party.type === 'CUSTOMER') {
-          acc.allReceiptTotalsPaise += vTotalPaise;
-          acc.openingAllocatedReceiptsPaise += openingAllocatedPaise;
-          if (hasExplicitAllocations) {
-            acc.explicitAdvanceReceiptsPaise += Math.max(0, vTotalPaise - totalAllocPaise);
-          } else {
-            acc.legacyReceiptTotalsPaise += vTotalPaise;
-          }
+          acc.receipts.push(v);
         } else if (isPayment && party.type !== 'CUSTOMER') {
-          acc.allPaymentTotalsPaise += effectiveVTotalPaise;
-          acc.openingAllocatedPaymentsPaise += openingAllocatedPaise;
-          if (hasExplicitAllocations) {
-            acc.explicitAdvancePaymentsPaise += Math.max(0, effectiveVTotalPaise - Math.max(0, totalAllocPaise - grnAllocatedPaise));
-          } else {
-            acc.legacyPaymentTotalsPaise += effectiveVTotalPaise;
-          }
+          acc.payments.push(v);
         }
       }
     }
@@ -801,11 +785,35 @@ export class PartyStorage extends SettingsStorage {
         balancePaise += acc.unpaidInvoicesPaise;
         balancePaise -= acc.unpaidCreditNotesPaise;
 
+        const { matchedReceiptIds } = matchUnallocatedReceipts(acc.invoices, acc.receipts);
+        let openingAllocatedPaise = 0;
+        let explicitAdvancePaise = 0;
+        let legacyReceiptTotalsPaise = 0;
+        for (const v of acc.receipts) {
+          if (matchedReceiptIds.has(v.id)) continue;
+          const vTotalPaise = toPaise(Number(v.totalAmount) || 0);
+          const hasAllocations = Array.isArray(v.paymentAllocations) && v.paymentAllocations.length > 0;
+          const isExplicitAdvance = v.allocationMode === 'UNALLOCATED';
+          if (hasAllocations || isExplicitAdvance) {
+            let totalAllocPaise = 0;
+            for (const alloc of v.paymentAllocations || []) {
+              const allocPaise = toPaise(Number(alloc.amount) || 0);
+              totalAllocPaise += allocPaise;
+              if (alloc.documentId?.startsWith('OPENING-BALANCE-')) {
+                openingAllocatedPaise += allocPaise;
+              }
+            }
+            explicitAdvancePaise += Math.max(0, vTotalPaise - totalAllocPaise);
+          } else {
+            legacyReceiptTotalsPaise += vTotalPaise;
+          }
+        }
+
         const legacyAdvancePaise = Math.max(
           0,
-          acc.legacyReceiptTotalsPaise - acc.invoicePaidTotalPaise
+          legacyReceiptTotalsPaise - acc.invoicePaidTotalPaise
         );
-        balancePaise -= (acc.openingAllocatedReceiptsPaise + acc.explicitAdvanceReceiptsPaise + legacyAdvancePaise);
+        balancePaise -= (openingAllocatedPaise + explicitAdvancePaise + legacyAdvancePaise);
       } else {
         balancePaise += acc.unpaidInvoicesPaise;
         balancePaise -= acc.unpaidCreditNotesPaise;
@@ -813,11 +821,45 @@ export class PartyStorage extends SettingsStorage {
         balancePaise -= acc.unpaidPurchasesPaise;
         balancePaise += acc.unpaidDebitNotesPaise;
 
+        const { matchedPaymentIds } = matchUnallocatedPaymentsToPurchases(acc.purchases, acc.payments);
+        let openingAllocatedPaise = 0;
+        let explicitAdvanceOutPaise = 0;
+        let legacyPaymentTotalsPaise = 0;
+        for (const v of acc.payments) {
+          if (matchedPaymentIds.has(v.id)) continue;
+          let grnAllocatedPaise = 0;
+          for (const alloc of v.paymentAllocations || []) {
+            if (alloc.documentType === 'PURCHASE' && alloc.documentId) {
+              const pur = purchases.find((pp) => pp.id === alloc.documentId);
+              if (pur && pur.purchaseType === 'CHALLAN') {
+                grnAllocatedPaise += toPaise(Number(alloc.amount) || 0);
+              }
+            }
+          }
+          const effectiveVTotalPaise = Math.max(0, toPaise(Number(v.totalAmount) || 0) - grnAllocatedPaise);
+          if (effectiveVTotalPaise <= 0) continue;
+          const hasAllocations = Array.isArray(v.paymentAllocations) && v.paymentAllocations.length > 0;
+          const isExplicitAdvance = v.allocationMode === 'UNALLOCATED';
+          if (hasAllocations || isExplicitAdvance) {
+            let totalAllocPaise = 0;
+            for (const alloc of v.paymentAllocations || []) {
+              const allocPaise = toPaise(Number(alloc.amount) || 0);
+              totalAllocPaise += allocPaise;
+              if (alloc.documentId?.startsWith('OPENING-BALANCE-')) {
+                openingAllocatedPaise += allocPaise;
+              }
+            }
+            explicitAdvanceOutPaise += Math.max(0, effectiveVTotalPaise - Math.max(0, totalAllocPaise - grnAllocatedPaise));
+          } else {
+            legacyPaymentTotalsPaise += effectiveVTotalPaise;
+          }
+        }
+
         const legacyAdvanceOutPaise = Math.max(
           0,
-          acc.legacyPaymentTotalsPaise - acc.purchasePaidTotalPaise
+          legacyPaymentTotalsPaise - acc.purchasePaidTotalPaise
         );
-        balancePaise += (acc.openingAllocatedPaymentsPaise + acc.explicitAdvancePaymentsPaise + legacyAdvanceOutPaise);
+        balancePaise += (openingAllocatedPaise + explicitAdvanceOutPaise + legacyAdvanceOutPaise);
       }
 
       const netBalance = Math.round(fromPaise(balancePaise) * 100) / 100;
