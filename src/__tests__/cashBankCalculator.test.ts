@@ -419,4 +419,154 @@ describe('Suite 5: Cash/Bank Ledgers & Running Balances', () => {
     expect(summary.todayInflow).toBe(500);
     expect(summary.todayOutflow).toBe(50);
   });
+
+  it('TC-CSHB-15: Cancelled invoices contribute nothing to cash or bank', () => {
+    const cancelledCash: Partial<Invoice> = {
+      id: 'INV-CANC-CASH',
+      invoiceNumber: 'INV-CANC-1',
+      invoiceType: 'B2CS',
+      isCancelled: true,
+      paidAmount: 1200,
+      grandTotal: 1200,
+      paymentMode: 'CASH',
+      paymentStatus: 'PAID',
+      items: [],
+      date: '2026-10-05',
+    };
+    const cancelledBank: Partial<Invoice> = {
+      id: 'INV-CANC-BANK',
+      invoiceNumber: 'INV-CANC-2',
+      invoiceType: 'B2CS',
+      isCancelled: true,
+      paidAmount: 2500,
+      grandTotal: 2500,
+      paymentMode: 'UPI',
+      bankAccountId: 'ACC_BANK_1',
+      paymentStatus: 'PAID',
+      items: [],
+      date: '2026-10-05',
+    };
+    const summary = computeCashBankSummary({
+      ...baseParams,
+      invoices: [cancelledCash as Invoice, cancelledBank as Invoice],
+    });
+    expect(summary.accountBalances['ACC_CASH']).toBe(5000);
+    expect(summary.accountBalances['ACC_BANK_1']).toBe(25000);
+    expect(summary.totalLiquidBalance).toBe(30000);
+  });
+
+  it('TC-CSHB-16: Credit notes (sales returns) reduce cash or bank in the refund direction', () => {
+    const cashRefundCN: Partial<Invoice> = {
+      id: 'CN-CASH',
+      invoiceNumber: 'CN-001',
+      invoiceType: 'CREDIT_NOTE',
+      paidAmount: 400,
+      grandTotal: 400,
+      paymentMode: 'CASH',
+      paymentStatus: 'PAID',
+      items: [],
+      date: '2026-10-05',
+    };
+    const bankRefundCN: Partial<Invoice> = {
+      id: 'CN-BANK',
+      invoiceNumber: 'CN-002',
+      invoiceType: 'CREDIT_NOTE',
+      paidAmount: 1500,
+      grandTotal: 1500,
+      paymentMode: 'BANK',
+      bankAccountId: 'ACC_BANK_1',
+      paymentStatus: 'PAID',
+      items: [],
+      date: '2026-10-05',
+    };
+    const summary = computeCashBankSummary({
+      ...baseParams,
+      invoices: [cashRefundCN as Invoice, bankRefundCN as Invoice],
+    });
+    expect(summary.accountBalances['ACC_CASH']).toBe(4600);
+    expect(summary.accountBalances['ACC_BANK_1']).toBe(23500);
+    expect(summary.totalLiquidBalance).toBe(28100);
+  });
+
+  it('TC-CSHB-17: Purchase RETURN with a bank tender increases the targeted bank account', () => {
+    const bankB: BankAccount = {
+      id: 'ACC_BANK_2',
+      accountName: 'ICICI Current',
+      accountType: 'BANK',
+      openingBalance: 10000,
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    };
+    const purReturn: Partial<PurchaseBill> = {
+      id: 'PUR-RET-BANK',
+      billNumber: 'PR-001',
+      purchaseType: 'RETURN',
+      noteType: 'D',
+      paidAmount: 800,
+      grandTotal: 800,
+      paymentMode: 'BANK',
+      bankAccountId: 'ACC_BANK_2',
+      paymentStatus: 'PAID',
+      items: [],
+      date: '2026-10-05',
+    };
+    const summary = computeCashBankSummary({
+      accounts: [cashAccount, defaultBank, bankB],
+      invoices: [],
+      purchases: [purReturn as PurchaseBill],
+      expenses: [],
+      vouchers: [],
+      transactions: [],
+    });
+    expect(summary.accountBalances['ACC_BANK_1']).toBe(25000);
+    expect(summary.accountBalances['ACC_BANK_2']).toBe(10800);
+    expect(summary.accountBalances['ACC_CASH']).toBe(5000);
+  });
+
+  it('TC-CSHB-18: Combined summary with cancelled invoice, credit note, and purchase return computes exact balances', () => {
+    const cancelledInv: Partial<Invoice> = {
+      id: 'INV-CANC-COMB',
+      invoiceNumber: 'INV-C-1',
+      invoiceType: 'B2CS',
+      isCancelled: true,
+      paidAmount: 999,
+      grandTotal: 999,
+      paymentMode: 'CASH',
+      paymentStatus: 'PAID',
+      items: [],
+      date: '2026-10-05',
+    };
+    const cnCash: Partial<Invoice> = {
+      id: 'CN-COMB',
+      invoiceNumber: 'CN-C-1',
+      invoiceType: 'CREDIT_NOTE',
+      paidAmount: 300,
+      grandTotal: 300,
+      paymentMode: 'CASH',
+      paymentStatus: 'PAID',
+      items: [],
+      date: '2026-10-05',
+    };
+    const purRetBank: Partial<PurchaseBill> = {
+      id: 'PR-COMB',
+      billNumber: 'PR-C-1',
+      purchaseType: 'RETURN',
+      noteType: 'D',
+      paidAmount: 700,
+      grandTotal: 700,
+      paymentMode: 'BANK',
+      bankAccountId: 'ACC_BANK_1',
+      paymentStatus: 'PAID',
+      items: [],
+      date: '2026-10-05',
+    };
+    const summary = computeCashBankSummary({
+      ...baseParams,
+      invoices: [cancelledInv as Invoice, cnCash as Invoice],
+      purchases: [purRetBank as PurchaseBill],
+    });
+    expect(summary.accountBalances['ACC_CASH']).toBe(4700);
+    expect(summary.accountBalances['ACC_BANK_1']).toBe(25700);
+    expect(summary.totalLiquidBalance).toBe(30400);
+  });
 });

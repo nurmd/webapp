@@ -266,6 +266,8 @@ export interface LocalDatabaseEntry {
   lastUsedAt: string;
 }
 
+export const CONFLICT_SWEEP_DEBOUNCE_MS = 1500;
+
 let activePouchInstance: PouchService | null = null;
 
 export class PouchService {
@@ -275,7 +277,8 @@ export class PouchService {
   private changeListeners: Set<DataChangeListener> = new Set();
   private explicitConflicts: Map<string, SyncConflict> = new Map();
   private autoResolvedConflictCount = 0;
-  private purgeRedundantConflictsPromise: Promise<number> | null = null;
+  private conflictSweepPromise: Promise<{ purged: number; conflicts: SyncConflict[] }> | null = null;
+  private conflictSweepTimer: ReturnType<typeof setTimeout> | null = null;
 
   private currentState: PouchSyncState = {
     status: 'offline',
@@ -1632,7 +1635,7 @@ export class PouchService {
     this.notifySyncState({
       pendingChanges: (this.currentState.pendingChanges || 0) + 1,
     });
-    this.refreshConflicts().catch(() => {});
+    this.scheduleConflictSweep();
   }
 
   public async putDoc<T extends { id?: string; code?: string }>(type: string, doc: T): Promise<void> {
@@ -1719,7 +1722,7 @@ export class PouchService {
     this.notifySyncState({
       pendingChanges: (this.currentState.pendingChanges || 0) + 1,
     });
-    this.refreshConflicts().catch(() => {});
+    this.scheduleConflictSweep();
   }
 
   public async deleteDoc(type: string, id: string): Promise<void> {
@@ -1915,13 +1918,24 @@ export class PouchService {
     }
   }
 
-  public async purgeRedundantConflicts(): Promise<number> {
-    if (this.purgeRedundantConflictsPromise) {
-      return this.purgeRedundantConflictsPromise;
+  private scheduleConflictSweep(): void {
+    if (this.conflictSweepTimer) {
+      clearTimeout(this.conflictSweepTimer);
+    }
+    this.conflictSweepTimer = setTimeout(() => {
+      this.conflictSweepTimer = null;
+      void this.refreshConflicts().catch(() => {});
+    }, CONFLICT_SWEEP_DEBOUNCE_MS);
+  }
+
+  private async runConflictSweep(): Promise<{ purged: number; conflicts: SyncConflict[] }> {
+    if (this.conflictSweepPromise) {
+      return this.conflictSweepPromise;
     }
 
-    this.purgeRedundantConflictsPromise = (async () => {
+    this.conflictSweepPromise = (async () => {
       let purged = 0;
+      const conflicts: SyncConflict[] = [];
       const isRedundantBranch = (a: any, b: any): boolean =>
         !isDocDivergent(a, b) || this.hasOnlyDerivedDivergence(a, b);
 
@@ -1934,6 +1948,10 @@ export class PouchService {
         for (const row of res.rows) {
           const doc = row.doc as any;
           if (doc && Array.isArray(doc._conflicts) && doc._conflicts.length > 0) {
+            const colonIdx = row.id.indexOf(':');
+            const docType = colonIdx !== -1 ? row.id.substring(0, colonIdx) : 'unknown';
+            const entityId = colonIdx !== -1 ? row.id.substring(colonIdx + 1) : row.id;
+
             for (const conflictRev of doc._conflicts) {
               try {
                 const losingDoc = await this.localDB.get(row.id, { rev: conflictRev });
@@ -1943,6 +1961,18 @@ export class PouchService {
                   console.info(
                     `[PouchDB] Auto-cleared redundant conflict revision ${conflictRev} on ${row.id} (derived/volatile fields only)`
                   );
+                } else {
+                  conflicts.push({
+                    id: `${row.id}#${conflictRev}`,
+                    docId: row.id,
+                    docType,
+                    entityId,
+                    winningRev: doc._rev,
+                    conflictingRev: conflictRev,
+                    winningDoc: doc,
+                    conflictingDoc: losingDoc,
+                    detectedAt: new Date().toISOString(),
+                  });
                 }
               } catch (err) {
                 console.warn(
@@ -1954,7 +1984,7 @@ export class PouchService {
           }
         }
       } catch (err) {
-        console.warn('[PouchDB] Error scanning for redundant conflicts:', err);
+        console.error('Error fetching/sweeping conflicts from PouchDB:', err);
       }
 
       for (const [key, explicitConflict] of Array.from(this.explicitConflicts.entries())) {
@@ -1972,12 +2002,15 @@ export class PouchService {
             console.info(
               `[PouchDB] Auto-cleared redundant explicit conflict ${explicitConflict.id} (derived/volatile fields only)`
             );
+          } else {
+            conflicts.push(explicitConflict);
           }
         } catch (err) {
           console.warn(
             `[PouchDB] Failed to inspect explicit conflict ${explicitConflict.id}:`,
             err
           );
+          conflicts.push(explicitConflict);
         }
       }
 
@@ -1985,61 +2018,30 @@ export class PouchService {
         this.autoResolvedConflictCount += purged;
       }
 
-      return purged;
+      return { purged, conflicts };
     })().finally(() => {
-      this.purgeRedundantConflictsPromise = null;
+      this.conflictSweepPromise = null;
     });
 
-    return this.purgeRedundantConflictsPromise;
+    return this.conflictSweepPromise;
+  }
+
+  public async purgeRedundantConflicts(): Promise<number> {
+    if (this.conflictSweepTimer) {
+      clearTimeout(this.conflictSweepTimer);
+      this.conflictSweepTimer = null;
+    }
+    const { purged } = await this.runConflictSweep();
+    return purged;
   }
 
   public async getConflicts(): Promise<SyncConflict[]> {
-    await this.purgeRedundantConflicts();
-    try {
-      const res = await this.localDB.allDocs({
-        include_docs: true,
-        conflicts: true,
-      });
-
-      const conflicts: SyncConflict[] = [];
-
-      for (const row of res.rows) {
-        const doc = row.doc as any;
-        if (doc && Array.isArray(doc._conflicts) && doc._conflicts.length > 0) {
-          const colonIdx = row.id.indexOf(':');
-          const docType = colonIdx !== -1 ? row.id.substring(0, colonIdx) : 'unknown';
-          const entityId = colonIdx !== -1 ? row.id.substring(colonIdx + 1) : row.id;
-
-          for (const conflictRev of doc._conflicts) {
-            try {
-              const conflictDoc = await this.localDB.get(row.id, { rev: conflictRev });
-              conflicts.push({
-                id: `${row.id}#${conflictRev}`,
-                docId: row.id,
-                docType,
-                entityId,
-                winningRev: doc._rev,
-                conflictingRev: conflictRev,
-                winningDoc: doc,
-                conflictingDoc: conflictDoc,
-                detectedAt: new Date().toISOString(),
-              });
-            } catch (err) {
-              console.warn(`Could not load conflicting rev ${conflictRev} for ${row.id}:`, err);
-            }
-          }
-        }
-      }
-
-      for (const explicitConflict of this.explicitConflicts.values()) {
-        conflicts.push(explicitConflict);
-      }
-
-      return conflicts;
-    } catch (e) {
-      console.error('Error fetching conflicts from PouchDB:', e);
-      return Array.from(this.explicitConflicts.values());
+    if (this.conflictSweepTimer) {
+      clearTimeout(this.conflictSweepTimer);
+      this.conflictSweepTimer = null;
     }
+    const { conflicts } = await this.runConflictSweep();
+    return conflicts;
   }
 
   public async refreshConflicts(): Promise<SyncConflict[]> {

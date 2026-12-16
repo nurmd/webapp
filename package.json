@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "test": "vitest run --exclude \"**/settingsUIOverhaul.test.tsx\" --exclude \"**/reportsHubView.test.tsx\"",
     "test:ui": "vitest run src/__tests__/settingsUIOverhaul.test.tsx src/__tests__/reportsHubView.test.tsx",
-    "test:all": "vitest run",
+    "test:all": "vitest run --coverage",
     "coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "test:gst": "node --experimental-strip-types scripts/test-gst-engine.ts",
