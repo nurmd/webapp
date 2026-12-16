@@ -52,8 +52,8 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
     const units = this.getUnits();
     const allowNegativeStock = this.getAllowNegativeStock();
     const hideBuyPrices = !this.getBuyPriceVisibility();
-    const rawSyncRemoteUrl = typeof (pouch as any)?.getStoredRemoteUrl === 'function'
-      ? ((pouch as any).getStoredRemoteUrl() as string)
+    const rawSyncRemoteUrl = typeof pouch?.getStoredRemoteUrl === 'function'
+      ? pouch.getStoredRemoteUrl()
       : '';
     const syncRemoteUrl = rawSyncRemoteUrl ? redactSyncUrl(rawSyncRemoteUrl) : '';
 
@@ -135,15 +135,15 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
 
   async createDatabaseBackupAsync(): Promise<DatabaseBackupBundle> {
     let fullAuditLogs: AuditRecord[] | undefined;
-    if (typeof (auditTrail as any)?.getAuditTrail === 'function') {
+    if (typeof auditTrail?.getAuditTrail === 'function') {
       try {
         fullAuditLogs = await auditTrail.getAuditTrail({});
       } catch (err) {
         console.warn('createDatabaseBackupAsync: auditTrail.getAuditTrail failed', err);
       }
-    } else if (typeof (auditTrail as any)?.ensureLoaded === 'function') {
+    } else if (typeof auditTrail?.ensureLoaded === 'function') {
       try {
-        await (auditTrail as any).ensureLoaded();
+        await auditTrail.ensureLoaded();
       } catch (err) {
         console.warn('createDatabaseBackupAsync: auditTrail.ensureLoaded failed', err);
       }
@@ -165,7 +165,7 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
   downloadDatabaseBackup(customBundle?: DatabaseBackupBundle): { success: boolean; filename: string; reason?: string } {
     const { filename, jsonStr } = this.serializeDatabaseBackup(customBundle);
 
-    if (typeof window !== 'undefined' && (window as any).AndroidBridge) {
+    if (typeof window !== 'undefined' && (window as Window & { AndroidBridge?: unknown }).AndroidBridge) {
       return { success: false, filename, reason: 'ANDROID_FILE_PICKER_REQUIRED' };
     }
 
@@ -238,17 +238,17 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
     };
 
     // Strict PouchDB write and delete helpers with fallbacks for testing environments
-    const putStrict = async (type: string, doc: any): Promise<void> => {
-      if (typeof (pouch as any).putDocStrict === 'function') {
-        await (pouch as any).putDocStrict(type, doc);
+    const putStrict = async <T extends { id?: string; code?: string }>(type: string, doc: T): Promise<void> => {
+      if (typeof pouch.putDocStrict === 'function') {
+        await pouch.putDocStrict(type, doc);
       } else {
         await pouch.putDoc(type, doc);
       }
     };
 
     const deleteStrict = async (type: string, id: string): Promise<void> => {
-      if (typeof (pouch as any).deleteDocStrict === 'function') {
-        await (pouch as any).deleteDocStrict(type, id);
+      if (typeof pouch.deleteDocStrict === 'function') {
+        await pouch.deleteDocStrict(type, id);
       } else {
         await pouch.deleteDoc(type, id);
       }
@@ -261,10 +261,17 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
 
     let finalSettings = snapshot.settings;
     if (data.settings) {
-      const { printingSettings, printerWidth, printerType, bluetoothPrinterAddress, showBuyPricesGlobally, ...syncable } = data.settings as any;
+      const {
+        printingSettings: _p1,
+        printerWidth: _p2,
+        printerType: _p3,
+        bluetoothPrinterAddress: _p4,
+        showBuyPricesGlobally: _p5,
+        ...syncable
+      } = data.settings as unknown as Record<string, unknown>;
       finalSettings = {
         ...snapshot.settings,
-        ...syncable,
+        ...(syncable as Record<string, unknown>),
         company: finalCompany,
         updatedAt: new Date().toISOString(),
       };
@@ -308,7 +315,7 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       return Array.from(map.values());
     })();
 
-    const collections: { type: string; items: any[]; storageKey: string }[] = [
+    const collections: { type: string; items: { id?: string; code?: string }[]; storageKey: string }[] = [
       { type: 'invoice', items: finalInvoices, storageKey: STORAGE_KEYS.INVOICES },
       { type: 'purchase', items: finalPurchases, storageKey: STORAGE_KEYS.PURCHASES },
       { type: 'item', items: finalItems, storageKey: STORAGE_KEYS.ITEMS },
@@ -431,7 +438,7 @@ export class BackupRestoreStorage extends InvoicePurchaseStorage {
       }
 
       // Reconcile PouchDB back to exact snapshot state
-      const snapshotCollections: { type: string; items: any[] }[] = [
+      const snapshotCollections: { type: string; items: { id?: string; code?: string }[] }[] = [
         { type: 'invoice', items: snapshot.invoices },
         { type: 'purchase', items: snapshot.purchases },
         { type: 'item', items: snapshot.items },

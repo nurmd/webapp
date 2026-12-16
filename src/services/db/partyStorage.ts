@@ -439,7 +439,7 @@ export class PartyStorage extends SettingsStorage {
       let openingAllocatedPaise = 0;
       let explicitAdvancePaise = 0;
       let legacyReceiptTotalsPaise = 0;
-      let legacyOpeningAllocatedPaise = 0;
+      const legacyOpeningAllocatedPaise = 0;
 
       for (const v of partyReceipts) {
         const vTotalPaise = toPaise(Number(v.totalAmount) || 0);
@@ -523,7 +523,7 @@ export class PartyStorage extends SettingsStorage {
       let openingAllocatedPaise = 0;
       let explicitAdvanceOutPaise = 0;
       let legacyPaymentTotalsPaise = 0;
-      let legacyOpeningAllocatedPaise = 0;
+      const legacyOpeningAllocatedPaise = 0;
 
       for (const v of partyPayments) {
         let grnAllocatedPaise = 0;

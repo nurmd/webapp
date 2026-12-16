@@ -25,7 +25,7 @@ export async function migrateLegacyPaymentSplits(): Promise<SplitMigrationReport
   const invoices = db.getInvoices();
   const purchases = db.getPurchases();
   const bankAccounts = db.getBankAccounts().filter((b) => b.accountType === 'BANK');
-  const defaultBank = bankAccounts.find((b) => (b as any).isDefault) || bankAccounts[0] || {
+  const defaultBank = bankAccounts.find((b) => b.isDefault) || bankAccounts[0] || {
     id: 'ACC_BANK',
     accountName: 'Bank Account',
   };

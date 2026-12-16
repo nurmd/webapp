@@ -114,9 +114,9 @@ export const DEFAULT_CASH_BANK_TXNS: CashBankTransaction[] = [];
  */
 export class StorageEngine {
   protected listeners: Set<() => void> = new Set();
-  protected batchNotifyTimeout: any = null;
+  protected batchNotifyTimeout: ReturnType<typeof setTimeout> | null = null;
   public broadcastChannel: BroadcastChannel | null = null;
-  protected memoryCache: Map<string, any> = new Map<string, any>();
+  protected memoryCache: Map<string, unknown> = new Map<string, unknown>();
   protected rawCache: Map<string, string | null> = new Map<string, string | null>();
   protected quotaExceededKeys: Set<string> = new Set<string>();
   protected quotaReclaimAttempted: boolean = false;
@@ -154,7 +154,7 @@ export class StorageEngine {
     });
   }
 
-  public broadcastChange(entity: string, action: 'save' | 'delete', id: string, data?: any): void {
+  public broadcastChange(entity: string, action: 'save' | 'delete', id: string, data?: unknown): void {
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
       try {
         if (!this.broadcastChannel) {
@@ -176,7 +176,7 @@ export class StorageEngine {
     try {
       if (typeof localStorage === 'undefined' || this.quotaExceededKeys.has(key)) {
         if (this.memoryCache.has(key)) {
-          return this.memoryCache.get(key);
+          return this.memoryCache.get(key) as T;
         }
         const initialValue = Array.isArray(defaultValue)
           ? ([...defaultValue] as unknown as T)
@@ -190,7 +190,7 @@ export class StorageEngine {
       const raw = localStorage.getItem(key);
 
       if (this.memoryCache.has(key) && this.rawCache.get(key) === raw) {
-        return this.memoryCache.get(key);
+        return this.memoryCache.get(key) as T;
       }
 
       if (raw === null) {
@@ -236,13 +236,14 @@ export class StorageEngine {
           recordQuotaRecovered([key]);
         }
       }
-    } catch (e: any) {
+    } catch (e: unknown) {
+      const errObj = e as { name?: string; code?: number; number?: number; message?: string } | null;
       const isQuotaExceeded =
         (typeof DOMException !== 'undefined' && e instanceof DOMException && (e.name === 'QuotaExceededError' || e.code === 22 || e.code === 1014)) ||
-        e?.name === 'QuotaExceededError' ||
-        e?.code === 22 ||
-        e?.number === -2147024882 ||
-        (typeof e?.message === 'string' && e.message.toLowerCase().includes('quota'));
+        errObj?.name === 'QuotaExceededError' ||
+        errObj?.code === 22 ||
+        errObj?.number === -2147024882 ||
+        (typeof errObj?.message === 'string' && errObj.message.toLowerCase().includes('quota'));
 
       if (isQuotaExceeded) {
         this.quotaExceededKeys.add(key);
@@ -410,10 +411,10 @@ export class StorageEngine {
    */
   protected shouldSeedDefaultBankAccounts(): boolean {
     try {
-      if (typeof (pouch as any)?.isRemoteDbActive === 'function' && (pouch as any).isRemoteDbActive()) {
+      if (typeof pouch?.isRemoteDbActive === 'function' && pouch.isRemoteDbActive()) {
         return false;
       }
-      if (typeof (pouch as any)?.isDemoMode === 'function' && (pouch as any).isDemoMode()) {
+      if (typeof pouch?.isDemoMode === 'function' && pouch.isDemoMode()) {
         return false;
       }
     } catch {
@@ -482,9 +483,9 @@ export class StorageEngine {
    * unhandled promise rejections in synchronous save paths while letting PouchDB surface
    * write errors to syncState.
    */
-  protected backgroundPouchPut<T extends { id?: string }>(type: string, doc: T): void {
-    void Promise.resolve(pouch.putDoc(type, doc as any)).catch((err) => {
-      console.warn(`[StorageEngine] Background PouchDB putDoc failed for ${type}:${(doc as any)?.id}:`, err);
+  protected backgroundPouchPut<T extends { id?: string; code?: string }>(type: string, doc: T): void {
+    void Promise.resolve(pouch.putDoc(type, doc)).catch((err) => {
+      console.warn(`[StorageEngine] Background PouchDB putDoc failed for ${type}:${doc?.id}:`, err);
     });
   }
 

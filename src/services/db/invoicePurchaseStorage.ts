@@ -121,8 +121,8 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
         balanceAmount: invoice.balanceAmount,
         paymentSplits: invoice.paymentSplits,
         notes: invoice.notes,
-        bankAccountId: (invoice as any).bankAccountId,
-        bankAccountName: (invoice as any).bankAccountName,
+        bankAccountId: invoice.bankAccountId,
+        bankAccountName: invoice.bankAccountName,
       });
       invoice = {
         ...invoice,
@@ -430,8 +430,8 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
         balanceAmount: bill.balanceAmount,
         paymentSplits: bill.paymentSplits,
         notes: bill.notes,
-        bankAccountId: (bill as any).bankAccountId,
-        bankAccountName: (bill as any).bankAccountName,
+        bankAccountId: bill.bankAccountId,
+        bankAccountName: bill.bankAccountName,
       });
       bill = {
         ...bill,
@@ -992,7 +992,8 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
           if (pur.isCancelled) {
             throw new Error(`Purchase bill #${alloc.documentNumber || pur.billNumber} is cancelled and cannot be allocated.`);
           }
-          const isReturn = pur.purchaseType === 'RETURN' || (pur as any).purchaseType === 'PURCHASE_RETURN' || pur.noteType === 'D';
+          const purTypeStr = String(pur.purchaseType || '');
+          const isReturn = pur.purchaseType === 'RETURN' || purTypeStr === 'PURCHASE_RETURN' || pur.noteType === 'D';
           if (alloc.documentType === 'DEBIT_NOTE') {
             if (!isReturn) {
               throw new Error(`Document #${alloc.documentNumber || pur.billNumber} is not a debit note.`);
@@ -1002,8 +1003,8 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
               isReturn ||
               pur.purchaseType === 'PO' ||
               pur.purchaseType === 'CHALLAN' ||
-              (pur as any).purchaseType === 'PURCHASE_ORDER' ||
-              (pur as any).purchaseType === 'PURCHASE_CHALLAN'
+              purTypeStr === 'PURCHASE_ORDER' ||
+              purTypeStr === 'PURCHASE_CHALLAN'
             ) {
               throw new Error(`Document #${alloc.documentNumber || pur.billNumber} is a ${pur.purchaseType} and is not an outstanding payable invoice/bill.`);
             }
@@ -1022,7 +1023,7 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
             throw new Error(`Allocation amount ₹${alloc.amount.toFixed(2)} exceeds balance ₹${bal.toFixed(2)} on purchase bill #${pur.billNumber}.`);
           }
         } else {
-          throw new Error(`Invalid document type ${(alloc as any).documentType}.`);
+          throw new Error(`Invalid document type ${String(alloc.documentType)}.`);
         }
       }
 
@@ -1225,18 +1226,18 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
 
     if (remainingAllocations.length === 0) {
       updatedVoucher.allocationMode = 'UNALLOCATED';
-      delete (updatedVoucher as any).sourceDocumentType;
-      delete (updatedVoucher as any).sourceDocumentId;
-      delete (updatedVoucher as any).sourceDocumentNumber;
+      delete updatedVoucher.sourceDocumentType;
+      delete updatedVoucher.sourceDocumentId;
+      delete updatedVoucher.sourceDocumentNumber;
     } else {
       updatedVoucher.allocationMode = 'MANUAL';
       if (
         (updatedVoucher.sourceDocumentType === documentType && updatedVoucher.sourceDocumentId === documentId) ||
         !remainingAllocations.some((a) => a.documentId === updatedVoucher.sourceDocumentId)
       ) {
-        delete (updatedVoucher as any).sourceDocumentType;
-        delete (updatedVoucher as any).sourceDocumentId;
-        delete (updatedVoucher as any).sourceDocumentNumber;
+        delete updatedVoucher.sourceDocumentType;
+        delete updatedVoucher.sourceDocumentId;
+        delete updatedVoucher.sourceDocumentNumber;
       }
     }
 

@@ -75,12 +75,16 @@ export function stableStringify(val: unknown): string {
 /**
  * Sorts records by id and computes deterministic FNV-1a hash.
  */
+function extractRecordId(rec: unknown): string {
+  if (!rec || typeof rec !== 'object') return '';
+  const obj = rec as { id?: unknown; _id?: unknown };
+  if (obj.id !== undefined) return String(obj.id);
+  if (obj._id !== undefined) return String(obj._id);
+  return '';
+}
+
 export function hashRecords(records: unknown[]): string {
-  const sorted = [...records].sort((a: any, b: any) => {
-    const idA = String(a?.id ?? a?._id ?? '');
-    const idB = String(b?.id ?? b?._id ?? '');
-    return idA.localeCompare(idB);
-  });
+  const sorted = [...records].sort((a, b) => extractRecordId(a).localeCompare(extractRecordId(b)));
   const normalized = sorted.map(normalizeRecord);
   return fnv1aHex(stableStringify(normalized));
 }
@@ -126,7 +130,7 @@ export async function runDivergenceCheck(): Promise<DivergenceReport> {
       let readFailed = false;
 
       // 1. Read local cache
-      let localRecords: any[] = [];
+      let localRecords: unknown[] = [];
       try {
         if (typeof localStorage !== 'undefined') {
           const raw = localStorage.getItem(storageKey);
@@ -143,7 +147,7 @@ export async function runDivergenceCheck(): Promise<DivergenceReport> {
       }
 
       // 2. Read PouchDB replica
-      let pouchRecords: any[] = [];
+      let pouchRecords: unknown[] = [];
       try {
         const fetched = await pouch.getAllDocs(type);
         if (Array.isArray(fetched)) {
@@ -162,16 +166,8 @@ export async function runDivergenceCheck(): Promise<DivergenceReport> {
       const localHash = hashRecords(localRecords);
       const pouchHash = hashRecords(pouchRecords);
 
-      const localIds = new Set(
-        localRecords
-          .map((r: any) => (r?.id !== undefined ? String(r.id) : r?._id !== undefined ? String(r._id) : ''))
-          .filter(Boolean)
-      );
-      const pouchIds = new Set(
-        pouchRecords
-          .map((p: any) => (p?.id !== undefined ? String(p.id) : p?._id !== undefined ? String(p._id) : ''))
-          .filter(Boolean)
-      );
+      const localIds = new Set(localRecords.map(extractRecordId).filter(Boolean));
+      const pouchIds = new Set(pouchRecords.map(extractRecordId).filter(Boolean));
 
       let missingInPouch = 0;
       for (const id of localIds) {
@@ -269,8 +265,11 @@ export function scheduleStartupDivergenceCheck(): void {
   };
 
   try {
-    if (typeof window !== 'undefined' && typeof (window as any).requestIdleCallback === 'function') {
-      (window as any).requestIdleCallback(execute, { timeout: 4000 });
+    const idleWin = typeof window !== 'undefined'
+      ? (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number })
+      : null;
+    if (idleWin && typeof idleWin.requestIdleCallback === 'function') {
+      idleWin.requestIdleCallback(execute, { timeout: 4000 });
     } else {
       setTimeout(execute, 4000);
     }

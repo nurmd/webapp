@@ -60,7 +60,7 @@ export class SettingsStorage extends StorageEngine {
     if (this.memoryCache.has(STORAGE_KEYS.SETTINGS)) {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.SETTINGS) : null;
       if (this.rawCache.get(STORAGE_KEYS.SETTINGS) === raw) {
-        return this.memoryCache.get(STORAGE_KEYS.SETTINGS);
+        return this.memoryCache.get(STORAGE_KEYS.SETTINGS) as SyncedSettings;
       }
     }
     const defaultSettings: SyncedSettings = {
@@ -97,7 +97,7 @@ export class SettingsStorage extends StorageEngine {
         return stored === 'true';
       }
       if (this.memoryCache.has(STORAGE_KEYS.SETTINGS)) {
-        const cached = this.memoryCache.get(STORAGE_KEYS.SETTINGS);
+        const cached = this.memoryCache.get(STORAGE_KEYS.SETTINGS) as Partial<SyncedSettings> | undefined;
         if (typeof cached?.allowNegativeStock === 'boolean') {
           return cached.allowNegativeStock;
         }
@@ -166,15 +166,25 @@ export class SettingsStorage extends StorageEngine {
     const current = this.getSettings();
     const prevCopy = JSON.parse(JSON.stringify(current));
     // Explicitly exclude and strip any printing settings & device-local privacy settings so they remain device-local
-    const { printingSettings, printerWidth, printerType, bluetoothPrinterAddress, showBuyPricesGlobally, ...syncable } = settings as any;
+    const {
+      printingSettings: _printingSettings,
+      printerWidth: _printerWidth,
+      printerType: _printerType,
+      bluetoothPrinterAddress: _bluetoothPrinterAddress,
+      showBuyPricesGlobally: _showBuyPricesGlobally,
+      ...syncableRaw
+    } = settings as Partial<SyncedSettings> & Record<string, unknown>;
+    const syncable = syncableRaw as Partial<SyncedSettings>;
     const merged: SyncedSettings = {
       ...current,
       ...syncable,
       company: syncable.company ? syncable.company : this.getCompany(),
       updatedAt: new Date().toISOString(),
     };
+    const currentRecord = current as unknown as Record<string, unknown>;
+    const mergedRecord = merged as unknown as Record<string, unknown>;
     const changedKeys = Object.keys(syncable).filter(
-      (k) => JSON.stringify((current as any)[k]) !== JSON.stringify((merged as any)[k])
+      (k) => JSON.stringify(currentRecord[k]) !== JSON.stringify(mergedRecord[k])
     );
     const summaryKeys = changedKeys.length > 0 ? changedKeys.join(', ') : 'settings';
     this.set(STORAGE_KEYS.SETTINGS, merged);

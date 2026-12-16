@@ -142,7 +142,7 @@ export function findBankAccountDeleteBlock(
   if (loanTxnCount > 0) reasons.push({ label: 'loan transactions', count: loanTxnCount });
 
   const loanCount = (collections.loans || []).filter(
-    (l) => (l as any).bankAccountId === id
+    (l) => (l as LoanAccount & { bankAccountId?: string }).bankAccountId === id
   ).length;
   if (loanCount > 0) reasons.push({ label: 'loans', count: loanCount });
 

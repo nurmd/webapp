@@ -66,7 +66,7 @@ export class SyncStorage extends BackupRestoreStorage {
     // Clears local cache only when switching databases, preserving legacy migration on initial default DB load:
     // (lastHydratedDb !== null && lastHydratedDb !== activeDb) || (lastHydratedDb === null && activeDb !== DEFAULT_LOCAL_DB_NAME)
     const activeDb =
-      typeof (pouch as any)?.getActiveDbName === 'function'
+      typeof pouch?.getActiveDbName === 'function'
         ? pouch.getActiveDbName()
         : DEFAULT_LOCAL_DB_NAME;
     const lastHydratedDb =
@@ -135,10 +135,10 @@ export class SyncStorage extends BackupRestoreStorage {
           const diagState = {
             time: new Date().toISOString(),
             error: event.message,
-            activeDb: typeof (pouch as any)?.getActiveDbName === 'function' ? pouch.getActiveDbName() : 'unknown',
+            activeDb: typeof pouch?.getActiveDbName === 'function' ? pouch.getActiveDbName() : 'unknown',
             lastHydratedDb: typeof localStorage !== 'undefined' ? localStorage.getItem(POUCH_PERSIST_KEYS.LAST_HYDRATED_DB) : 'unknown',
-            isRemoteActive: typeof (pouch as any)?.isRemoteDbActive === 'function' ? pouch.isRemoteDbActive() : false,
-            isDemoMode: typeof (pouch as any)?.isDemoMode === 'function' ? pouch.isDemoMode() : false,
+            isRemoteActive: typeof pouch?.isRemoteDbActive === 'function' ? pouch.isRemoteDbActive() : false,
+            isDemoMode: typeof pouch?.isDemoMode === 'function' ? pouch.isDemoMode() : false,
             bankAccountsCount: this.getBankAccounts().length,
             partiesCount: this.getParties().length,
           };
@@ -153,7 +153,7 @@ export class SyncStorage extends BackupRestoreStorage {
     // Perform initial PouchDB migration and setup live synchronization hooks
     setTimeout(async () => {
       // 1. If in Demo Mode and demo load is pending, populate the isolated demo DB
-      if (typeof (pouch as any)?.isDemoMode === 'function' && pouch.isDemoMode()) {
+      if (typeof pouch?.isDemoMode === 'function' && pouch.isDemoMode()) {
         const isPending =
           typeof localStorage !== 'undefined' &&
           localStorage.getItem(POUCH_PERSIST_KEYS.PENDING_DEMO_LOAD) === 'true';
@@ -185,7 +185,7 @@ export class SyncStorage extends BackupRestoreStorage {
       await this.syncAllFromPouch();
 
       // 3. Realtime continuous change listener
-      if (typeof (pouch as any)?.subscribeDataChange === 'function') {
+      if (typeof pouch?.subscribeDataChange === 'function') {
         pouch.subscribeDataChange((change) => {
           this.applyIncomingChange(change);
         });
@@ -197,7 +197,7 @@ export class SyncStorage extends BackupRestoreStorage {
     if (typeof localStorage === 'undefined') return;
 
     // Preserve device-local printing and privacy settings if embedded in settings
-    let localPrinting: any = null;
+    let localPrinting: Record<string, unknown> | null = null;
     try {
       const rawSettings = localStorage.getItem(STORAGE_KEYS.SETTINGS);
       if (rawSettings) {
@@ -252,7 +252,7 @@ export class SyncStorage extends BackupRestoreStorage {
     }
   }
 
-  public applyLocalEntityMutation(entity: string, action: 'save' | 'delete', id: string, data?: any): void {
+  public applyLocalEntityMutation(entity: string, action: 'save' | 'delete', id: string, data?: unknown): void {
     if (action === 'delete') {
       this.recordTombstone(entity, id);
       switch (entity) {
@@ -295,62 +295,65 @@ export class SyncStorage extends BackupRestoreStorage {
       this.removeTombstone(entity, id);
       switch (entity) {
         case 'invoice': {
+          const invData = data as Invoice;
           const list = [...this.getInvoices()];
           const idx = list.findIndex((i) => i.id === id);
-          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          if (idx >= 0) list[idx] = invData; else list.unshift(invData);
           this.set(STORAGE_KEYS.INVOICES, list);
           const pId =
-            data?.partyId ||
-            (data?.partyName
-              ? this.getParties().find((p) => p.name.trim().toLowerCase() === data.partyName.trim().toLowerCase())?.id
+            invData?.partyId ||
+            (invData?.partyName
+              ? this.getParties().find((p) => p.name.trim().toLowerCase() === invData.partyName.trim().toLowerCase())?.id
               : undefined);
           if (pId) this.recalculatePartyBalance(pId);
           break;
         }
         case 'purchase': {
+          const purData = data as PurchaseBill;
           const list = [...this.getPurchases()];
           const idx = list.findIndex((p) => p.id === id);
-          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          if (idx >= 0) list[idx] = purData; else list.unshift(purData);
           this.set(STORAGE_KEYS.PURCHASES, list);
           const sId =
-            data?.supplierId ||
-            (data?.supplierName
-              ? this.getParties().find((p) => p.name.trim().toLowerCase() === data.supplierName.trim().toLowerCase())?.id
+            purData?.supplierId ||
+            (purData?.supplierName
+              ? this.getParties().find((p) => p.name.trim().toLowerCase() === purData.supplierName.trim().toLowerCase())?.id
               : undefined);
           if (sId) this.recalculatePartyBalance(sId);
           break;
         }
         case 'party': {
+          const partyInput = data as Party;
           const list = [...this.getParties()];
           const idx = list.findIndex((p) => p.id === id);
           if (idx >= 0) {
             const existing = list[idx];
-            const isExplicitZero = data.openingBalance !== undefined && data.openingBalance === 0;
+            const isExplicitZero = partyInput.openingBalance !== undefined && partyInput.openingBalance === 0;
             list[idx] = {
-              ...data,
-              groupId: 'groupId' in data ? (data.groupId || undefined) : existing.groupId,
-              categoryId: 'categoryId' in data ? (data.categoryId || undefined) : existing.categoryId,
+              ...partyInput,
+              groupId: 'groupId' in partyInput ? (partyInput.groupId || undefined) : existing.groupId,
+              categoryId: 'categoryId' in partyInput ? (partyInput.categoryId || undefined) : existing.categoryId,
               openingBalance: isExplicitZero
                 ? undefined
-                : data.openingBalance !== undefined
-                ? data.openingBalance
+                : partyInput.openingBalance !== undefined
+                ? partyInput.openingBalance
                 : existing.openingBalance,
               openingBalanceType: isExplicitZero
                 ? undefined
-                : data.openingBalanceType !== undefined
-                ? data.openingBalanceType
+                : partyInput.openingBalanceType !== undefined
+                ? partyInput.openingBalanceType
                 : existing.openingBalanceType,
               openingBalanceDate: isExplicitZero
                 ? undefined
-                : data.openingBalanceDate !== undefined
-                ? data.openingBalanceDate
+                : partyInput.openingBalanceDate !== undefined
+                ? partyInput.openingBalanceDate
                 : existing.openingBalanceDate,
             };
           } else {
             const partyData =
-              data.openingBalance === 0
-                ? { ...data, openingBalance: undefined, openingBalanceType: undefined, openingBalanceDate: undefined }
-                : data;
+              partyInput.openingBalance === 0
+                ? { ...partyInput, openingBalance: undefined, openingBalanceType: undefined, openingBalanceDate: undefined }
+                : partyInput;
             list.push(partyData);
           }
           this.set(STORAGE_KEYS.PARTIES, list);
@@ -358,55 +361,62 @@ export class SyncStorage extends BackupRestoreStorage {
           break;
         }
         case 'item': {
+          const itemData = data as InventoryItem;
           const list = [...this.getItems()];
           const idx = list.findIndex((i) => i.id === id);
-          if (idx >= 0) list[idx] = data; else list.push(data);
+          if (idx >= 0) list[idx] = itemData; else list.push(itemData);
           this.set(STORAGE_KEYS.ITEMS, list);
           break;
         }
         case 'expense': {
+          const expData = data as Expense;
           const list = [...this.getExpenses()];
           const idx = list.findIndex((e) => e.id === id);
-          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          if (idx >= 0) list[idx] = expData; else list.unshift(expData);
           this.set(STORAGE_KEYS.EXPENSES, list);
           break;
         }
         case 'employee': {
+          const empData = data as Employee;
           const list = [...this.getEmployees()];
           const idx = list.findIndex((e) => e.id === id);
-          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          if (idx >= 0) list[idx] = empData; else list.unshift(empData);
           this.set(STORAGE_KEYS.EMPLOYEES, list);
           break;
         }
         case 'employee_attendance': {
+          const attData = data as AttendanceRecord;
           const list = [...this.getAttendance()];
           const idx = list.findIndex((a) => a.id === id);
-          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          if (idx >= 0) list[idx] = attData; else list.unshift(attData);
           this.set(STORAGE_KEYS.EMPLOYEE_ATTENDANCE, list);
           break;
         }
         case 'employee_ledger': {
+          const ledgerData = data as EmployeeLedgerEntry;
           const list = [...this.getEmployeeLedger()];
           const idx = list.findIndex((l) => l.id === id);
-          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          if (idx >= 0) list[idx] = ledgerData; else list.unshift(ledgerData);
           this.set(STORAGE_KEYS.EMPLOYEE_LEDGER, list);
           break;
         }
         case 'salary_payment': {
+          const salData = data as SalaryPayment;
           const list = [...this.getSalaryPayments()];
           const idx = list.findIndex((s) => s.id === id);
-          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          if (idx >= 0) list[idx] = salData; else list.unshift(salData);
           this.set(STORAGE_KEYS.SALARY_PAYMENTS, list);
           break;
         }
         case 'voucher': {
+          const voucherData = data as Voucher;
           const list = [...this.getVouchers()];
           const idx = list.findIndex((v) => v.id === id);
-          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          if (idx >= 0) list[idx] = voucherData; else list.unshift(voucherData);
           this.set(STORAGE_KEYS.VOUCHERS, list);
-          if (data?.entries && Array.isArray(data.entries)) {
+          if (voucherData?.entries && Array.isArray(voucherData.entries)) {
             const allParties = this.getParties();
-            data.entries.forEach((e: any) => {
+            voucherData.entries.forEach((e) => {
               const match = allParties.find(
                 (p) => p.id === e.accountId || (e.accountName && p.name.trim().toLowerCase() === e.accountName.trim().toLowerCase())
               );
@@ -416,58 +426,66 @@ export class SyncStorage extends BackupRestoreStorage {
           break;
         }
         case 'adjustment': {
+          const adjData = data as StockAdjustment;
           const list = [...this.getStockAdjustments()];
           const idx = list.findIndex((a) => a.id === id);
-          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          if (idx >= 0) list[idx] = adjData; else list.unshift(adjData);
           this.set(STORAGE_KEYS.ADJUSTMENTS, list);
           break;
         }
         case 'bank_account': {
+          const bankData = data as BankAccount;
           const list = [...this.getBankAccounts()];
           const idx = list.findIndex((b) => b.id === id);
-          if (idx >= 0) list[idx] = data; else list.push(data);
+          if (idx >= 0) list[idx] = bankData; else list.push(bankData);
           this.set(STORAGE_KEYS.BANK_ACCOUNTS, list);
           break;
         }
         case 'loan': {
+          const loanData = data as LoanAccount;
           const list = [...this.getLoans()];
           const idx = list.findIndex((l) => l.id === id);
-          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          if (idx >= 0) list[idx] = loanData; else list.unshift(loanData);
           this.set(STORAGE_KEYS.LOANS, list);
           break;
         }
         case 'loan_txn': {
+          const loanTxnData = data as LoanTransaction;
           const list = [...this.getLoanTransactions()];
           const idx = list.findIndex((t) => t.id === id);
-          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          if (idx >= 0) list[idx] = loanTxnData; else list.unshift(loanTxnData);
           this.set(STORAGE_KEYS.LOAN_TXNS, list);
           break;
         }
         case 'cash_bank_txn': {
+          const cbTxnData = data as CashBankTransaction;
           const list = [...this.getCashBankTransactions()];
           const idx = list.findIndex((t) => t.id === id);
-          if (idx >= 0) list[idx] = data; else list.unshift(data);
+          if (idx >= 0) list[idx] = cbTxnData; else list.unshift(cbTxnData);
           this.set(STORAGE_KEYS.CASH_BANK_TXNS, list);
           break;
         }
         case 'party_group': {
+          const groupData = data as PartyGroup;
           const list = [...this.getPartyGroups()];
           const idx = list.findIndex((g) => g.id === id);
-          if (idx >= 0) list[idx] = data; else list.push(data);
+          if (idx >= 0) list[idx] = groupData; else list.push(groupData);
           this.set(STORAGE_KEYS.PARTY_GROUPS, list);
           break;
         }
         case 'party_category': {
+          const catData = data as PartyCategory;
           const list = [...this.getPartyCategories()];
           const idx = list.findIndex((c) => c.id === id);
-          if (idx >= 0) list[idx] = data; else list.push(data);
+          if (idx >= 0) list[idx] = catData; else list.push(catData);
           this.set(STORAGE_KEYS.PARTY_CATEGORIES, list);
           break;
         }
         case 'unit': {
+          const unitData = data as UnitSetting;
           const list = [...this.getUnits()];
           const idx = list.findIndex((u) => u.code === id);
-          if (idx >= 0) list[idx] = data; else list.push(data);
+          if (idx >= 0) list[idx] = unitData; else list.push(unitData);
           this.setUnits(list);
           break;
         }
@@ -484,7 +502,7 @@ export class SyncStorage extends BackupRestoreStorage {
   ): Promise<void> {
     const parties = this.getParties();
     let hasChanges = false;
-    const writePromises: Promise<any>[] = [];
+    const writePromises: Promise<void>[] = [];
 
     const updatedParties = parties.map((p) => {
       let changed = false;
@@ -508,8 +526,8 @@ export class SyncStorage extends BackupRestoreStorage {
           categoryId: newCategoryId,
           updatedAt: new Date().toISOString(),
         };
-        if (persistToPouch && typeof (pouch as any)?.putDoc === 'function') {
-          writePromises.push((pouch as any).putDoc('party', updated));
+        if (persistToPouch && typeof pouch?.putDoc === 'function') {
+          writePromises.push(pouch.putDoc('party', updated));
         }
         return updated;
       }
@@ -653,12 +671,20 @@ export class SyncStorage extends BackupRestoreStorage {
     }
 
     const { _id, _rev, docType: _dt, syncedAt: _sa, ...cleanEntity } = doc;
-    const data = (doc as any).data || cleanEntity;
+    const wrappedDoc = doc as Record<string, unknown>;
+    const data: unknown = wrappedDoc.data && typeof wrappedDoc.data === 'object' ? wrappedDoc.data : cleanEntity;
     this.removeTombstone(docType, docId);
 
     switch (docType) {
       case 'settings': {
-        const { printingSettings, printerWidth, printerType, bluetoothPrinterAddress, ...syncable } = data as any;
+        const {
+          printingSettings: _p1,
+          printerWidth: _p2,
+          printerType: _p3,
+          bluetoothPrinterAddress: _p4,
+          ...syncableRaw
+        } = data as Record<string, unknown>;
+        const syncable = syncableRaw as Partial<SyncedSettings> & { allowNegativeStock?: boolean };
         const current = this.getSettings();
         this.set(STORAGE_KEYS.SETTINGS, { ...current, ...syncable });
         if (typeof syncable.allowNegativeStock === 'boolean') {
@@ -673,8 +699,9 @@ export class SyncStorage extends BackupRestoreStorage {
         break;
       }
       case 'company': {
-        if (data.businessName !== 'Apex Technologies Private Limited' && data.gstin !== '27AABCT3518Q1ZS') {
-          this.set(STORAGE_KEYS.COMPANY, data as CompanyProfile);
+        const compData = data as CompanyProfile;
+        if (compData.businessName !== 'Apex Technologies Private Limited' && compData.gstin !== '27AABCT3518Q1ZS') {
+          this.set(STORAGE_KEYS.COMPANY, compData);
         }
         break;
       }
@@ -812,14 +839,14 @@ export class SyncStorage extends BackupRestoreStorage {
       case 'loan': {
         const list = [...this.getLoans()];
         const idx = list.findIndex((l) => l.id === docId);
-        if (idx >= 0) list[idx] = data as any; else list.push(data as any);
+        if (idx >= 0) list[idx] = data as unknown as LoanAccount; else list.push(data as unknown as LoanAccount);
         this.set(STORAGE_KEYS.LOANS, list);
         break;
       }
       case 'loan_txn': {
         const list = [...this.getLoanTransactions()];
         const idx = list.findIndex((t) => t.id === docId);
-        if (idx >= 0) list[idx] = data as any; else list.unshift(data as any);
+        if (idx >= 0) list[idx] = data as unknown as LoanTransaction; else list.unshift(data as unknown as LoanTransaction);
         this.set(STORAGE_KEYS.LOAN_TXNS, list);
         break;
       }
@@ -848,24 +875,24 @@ export class SyncStorage extends BackupRestoreStorage {
     this.notifyListeners();
   }
 
-  private areEntitiesDivergent(a: any, b: any): boolean {
-    return isDocDivergent(a, b);
+  private areEntitiesDivergent(a: unknown, b: unknown): boolean {
+    return isDocDivergent(a as Record<string, unknown>, b as Record<string, unknown>);
   }
 
-  private hasOnlyDerivedDivergence(a: any, b: any): boolean {
-    return hasOnlyDerivedDivergence(a, b);
+  private hasOnlyDerivedDivergence(a: unknown, b: unknown): boolean {
+    return hasOnlyDerivedDivergence(a as Record<string, unknown>, b as Record<string, unknown>);
   }
 
   private reconcileCollection<T extends { id?: string; code?: string; updatedAt?: string; createdAt?: string }>(
     entityType: string,
     storageKey: string,
     localItems: T[],
-    remoteItems: any[]
+    remoteItems: Array<T & { _rev?: string }>
   ): T[] {
     const tombstones = this.getTombstones();
     const localMap = new Map<string, T>();
     (localItems || []).forEach((item) => {
-      const id = (item as any)?.id || (item as any)?.code;
+      const id = item?.id || item?.code;
       if (item && id) localMap.set(id, item);
     });
 
@@ -891,7 +918,7 @@ export class SyncStorage extends BackupRestoreStorage {
       const tombstone = tombstones[tombstoneKey];
 
       if (tombstone) {
-        const remoteItem = (remoteItems || []).find((r) => r && (((r as any).id === id) || ((r as any).code === id)));
+        const remoteItem = (remoteItems || []).find((r) => r && ((r.id === id) || (r.code === id)));
         const remoteTime = remoteItem?.updatedAt || remoteItem?.createdAt || '';
         if (remoteItem && remoteTime && remoteTime > tombstone.deletedAt) {
           this.removeTombstone(entityType, id);
@@ -900,7 +927,7 @@ export class SyncStorage extends BackupRestoreStorage {
           pouch.deleteDoc(entityType, id)?.catch?.(() => {});
         }
       } else {
-        const remoteItem = (remoteItems || []).find((r) => r && (((r as any).id === id) || ((r as any).code === id)));
+        const remoteItem = (remoteItems || []).find((r) => r && ((r.id === id) || (r.code === id)));
         if (!remoteItem) {
           // Local unsynced record: remote does not have it yet!
           // NEVER DELETE LOCAL UNSYNCED RECORDS
@@ -925,8 +952,8 @@ export class SyncStorage extends BackupRestoreStorage {
               conflictingDoc: localItem,
               detectedAt: new Date().toISOString(),
             };
-            if (typeof (pouch as any)?.addExplicitConflict === 'function') {
-              (pouch as any).addExplicitConflict(conflict);
+            if (typeof pouch?.addExplicitConflict === 'function') {
+              pouch.addExplicitConflict(conflict);
             }
             // Preserve the local record in place until operator resolves
             mergedMap.set(id, localItem);
@@ -972,16 +999,16 @@ export class SyncStorage extends BackupRestoreStorage {
 
     const mergedList = Array.from(mergedMap.values());
     if (storageKey === STORAGE_KEYS.UNITS) {
-      this.setUnits(mergedList as any);
+      this.setUnits(mergedList as unknown as UnitSetting[]);
     } else {
       this.set(storageKey, mergedList);
     }
 
-    if (unsyncedToPush.length > 0 && typeof (pouch as any)?.putDoc === 'function') {
+    if (unsyncedToPush.length > 0 && typeof pouch?.putDoc === 'function') {
       Promise.all(unsyncedToPush.map((item) => {
-        const id = (item as any).id || (item as any).code;
-        const doc = (item as any).id ? item : { ...item, id };
-        return pouch.putDoc(entityType, doc as any);
+        const id = item.id || item.code;
+        const doc = item.id ? item : { ...item, id };
+        return pouch.putDoc(entityType, doc);
       })).catch((err) => {
         console.warn(`Error pushing unsynced ${entityType} records to PouchDB:`, err);
       });
@@ -1035,8 +1062,8 @@ export class SyncStorage extends BackupRestoreStorage {
         pouch.getAllDocs<AttendanceRecord>('employee_attendance'),
         pouch.getAllDocs<EmployeeLedgerEntry>('employee_ledger'),
         pouch.getAllDocs<SalaryPayment>('salary_payment'),
-        typeof (pouch as any)?.getAllTombstones === 'function'
-          ? (pouch as any).getAllTombstones()
+        typeof pouch?.getAllTombstones === 'function'
+          ? pouch.getAllTombstones()
           : Promise.resolve([]),
       ]);
 
@@ -1055,7 +1082,14 @@ export class SyncStorage extends BackupRestoreStorage {
       }
 
       if (remoteSettings.length > 0) {
-        const { printingSettings, printerWidth, printerType, bluetoothPrinterAddress, ...syncable } = remoteSettings[0] as any;
+        const {
+          printingSettings: _p1,
+          printerWidth: _p2,
+          printerType: _p3,
+          bluetoothPrinterAddress: _p4,
+          ...syncableRaw
+        } = remoteSettings[0] as unknown as Record<string, unknown>;
+        const syncable = syncableRaw as Partial<SyncedSettings> & { allowNegativeStock?: boolean };
         const current = this.getSettings();
         this.set(STORAGE_KEYS.SETTINGS, { ...current, ...syncable });
         if (typeof syncable.allowNegativeStock === 'boolean') {
@@ -1187,8 +1221,8 @@ export class SyncStorage extends BackupRestoreStorage {
       );
       reloadUnitsFromStorage();
 
-      if (typeof (pouch as any)?.refreshConflicts === 'function') {
-        await (pouch as any).refreshConflicts();
+      if (typeof pouch?.refreshConflicts === 'function') {
+        await pouch.refreshConflicts();
       }
 
       this.syncAllPartyBalances();
@@ -1199,8 +1233,8 @@ export class SyncStorage extends BackupRestoreStorage {
   }
 
   public async getConflicts(): Promise<SyncConflict[]> {
-    if (typeof (pouch as any)?.getConflicts === 'function') {
-      return (pouch as any).getConflicts();
+    if (typeof pouch?.getConflicts === 'function') {
+      return pouch.getConflicts();
     }
     return [];
   }
@@ -1213,7 +1247,7 @@ export class SyncStorage extends BackupRestoreStorage {
     // Policy gate: manual, single-document resolution only.
     assertManualConflictResolution(conflictId, choice);
 
-    if (typeof (pouch as any)?.resolveConflict === 'function') {
+    if (typeof pouch?.resolveConflict === 'function') {
       const docId = options?.docId || conflictId.split('#')[0];
       const conflictingRev = options?.conflictingRev || conflictId.split('#')[1];
       assertManualConflictResolution(docId, choice);
@@ -1221,7 +1255,7 @@ export class SyncStorage extends BackupRestoreStorage {
       const conflicts = await this.getConflicts();
       const targetConflict = conflicts.find((c) => c.id === conflictId || c.docId === docId);
 
-      await (pouch as any).resolveConflict(docId, choice, {
+      await pouch.resolveConflict(docId, choice, {
         ...options,
         conflictingRev,
       });

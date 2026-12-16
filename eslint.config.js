@@ -59,4 +59,11 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'error',
     },
   },
+  // Sprint 5b (U16): ban `any` at the money & persistence boundary.
+  {
+    files: ['src/services/db/**/*.{ts,tsx}', 'src/core/accounting/**/*.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'error',
+    },
+  },
 );

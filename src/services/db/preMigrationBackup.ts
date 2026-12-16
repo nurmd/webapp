@@ -48,8 +48,9 @@ export function createAndVerifyPreMigrationBackup(migrationId: string): PreMigra
 
   try {
     localStorage.setItem(backupKey, serialized);
-  } catch (err: any) {
-    throw new Error(`Failed to write pre-migration backup to storage (storage quota exceeded?): ${err?.message || err}`);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Failed to write pre-migration backup to storage (storage quota exceeded?): ${msg}`);
   }
 
   // 4. Read back and perform round-trip cryptographic verification
@@ -61,9 +62,10 @@ export function createAndVerifyPreMigrationBackup(migrationId: string): PreMigra
   let readBackBundle: DatabaseBackupBundle;
   try {
     readBackBundle = JSON.parse(readBackRaw);
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
     try { localStorage.removeItem(backupKey); } catch {}
-    throw new Error(`Pre-migration verification failed: backup payload could not be parsed back as JSON: ${err?.message || err}`);
+    throw new Error(`Pre-migration verification failed: backup payload could not be parsed back as JSON: ${msg}`);
   }
 
   const readBackValidation = validateBackupBundle(readBackBundle);
