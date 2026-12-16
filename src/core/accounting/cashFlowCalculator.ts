@@ -64,31 +64,129 @@ export function computeCashFlowStatement(params: {
   const financingItems: CashFlowLineItem[] = [];
   const investingItems: CashFlowLineItem[] = [];
 
-  // Track party receipts from vouchers to avoid duplicate counting
-  const partyReceiptsHandled = new Set<string>();
+  // Build voucher-allocation suppression maps (matching cashBankCalculator.ts)
+  const chronological = <T extends { date?: string; createdAt?: string }>(a: T, b: T): number => {
+    const aKey = `${a.date || ''}|${a.createdAt || ''}`;
+    const bKey = `${b.date || ''}|${b.createdAt || ''}`;
+    return aKey.localeCompare(bKey);
+  };
 
-  // A. Operating Activities - Inflows from Sales
-  for (const inv of invoices) {
-    if (inv.isCancelled) continue;
+  const allocatedReceiptsByInvoice: Record<string, number> = {};
+  const legacyPartyVoucherReceipts: Record<string, number> = {};
+  const allocatedPaymentsByPurchase: Record<string, number> = {};
+  const legacySupplierVoucherPayments: Record<string, number> = {};
+
+  for (const v of vouchers) {
+    if (!v || v.isReversed || v.isCancelled) continue;
+    if (v.voucherType === 'RECEIPT') {
+      if (v.paymentAllocations && v.paymentAllocations.length > 0) {
+        for (const alloc of v.paymentAllocations) {
+          if (alloc && alloc.documentType === 'INVOICE' && alloc.documentId) {
+            allocatedReceiptsByInvoice[alloc.documentId] = addPaise(
+              allocatedReceiptsByInvoice[alloc.documentId] || 0,
+              toPaise(alloc.amount || 0)
+            );
+          }
+        }
+      } else if (v.sourceDocumentType === 'INVOICE' && v.sourceDocumentId) {
+        allocatedReceiptsByInvoice[v.sourceDocumentId] = addPaise(
+          allocatedReceiptsByInvoice[v.sourceDocumentId] || 0,
+          toPaise(v.totalAmount || 0)
+        );
+      } else {
+        const partyKeys = new Set<string>();
+        if (v.partyId) partyKeys.add(v.partyId.trim().toLowerCase());
+        if (v.partyName) partyKeys.add(v.partyName.trim().toLowerCase());
+        (v.entries || []).forEach((e) => {
+          if (!e) return;
+          if (e.accountId && e.accountId !== 'ACC_CASH' && e.accountId !== 'ACC_BANK' && !e.accountId.startsWith('BANK') && !e.accountId.startsWith('ACC_BANK')) {
+            partyKeys.add(e.accountId.trim().toLowerCase());
+          }
+          if (e.accountName) partyKeys.add(e.accountName.trim().toLowerCase());
+        });
+        const vTotalPaise = toPaise(v.totalAmount || 0);
+        partyKeys.forEach((key) => {
+          legacyPartyVoucherReceipts[key] = addPaise(legacyPartyVoucherReceipts[key] || 0, vTotalPaise);
+        });
+      }
+    } else if (v.voucherType === 'PAYMENT') {
+      if (v.paymentAllocations && v.paymentAllocations.length > 0) {
+        for (const alloc of v.paymentAllocations) {
+          if (alloc && alloc.documentType === 'PURCHASE' && alloc.documentId) {
+            allocatedPaymentsByPurchase[alloc.documentId] = addPaise(
+              allocatedPaymentsByPurchase[alloc.documentId] || 0,
+              toPaise(alloc.amount || 0)
+            );
+          }
+        }
+      } else if (v.sourceDocumentType === 'PURCHASE' && v.sourceDocumentId) {
+        allocatedPaymentsByPurchase[v.sourceDocumentId] = addPaise(
+          allocatedPaymentsByPurchase[v.sourceDocumentId] || 0,
+          toPaise(v.totalAmount || 0)
+        );
+      } else {
+        const supKeys = new Set<string>();
+        if (v.partyId) supKeys.add(v.partyId.trim().toLowerCase());
+        if (v.partyName) supKeys.add(v.partyName.trim().toLowerCase());
+        (v.entries || []).forEach((e) => {
+          if (!e) return;
+          if (e.accountId && e.accountId !== 'ACC_CASH' && e.accountId !== 'ACC_BANK' && !e.accountId.startsWith('BANK') && !e.accountId.startsWith('ACC_BANK')) {
+            supKeys.add(e.accountId.trim().toLowerCase());
+          }
+          if (e.accountName) supKeys.add(e.accountName.trim().toLowerCase());
+        });
+        const vTotalPaise = toPaise(v.totalAmount || 0);
+        supKeys.forEach((key) => {
+          legacySupplierVoucherPayments[key] = addPaise(legacySupplierVoucherPayments[key] || 0, vTotalPaise);
+        });
+      }
+    }
+  }
+
+  const remainingLegacyCredit = { ...legacyPartyVoucherReceipts };
+  const remainingLegacyDebit = { ...legacySupplierVoucherPayments };
+
+  // A. Operating Activities - Inflows from Sales (unvouchered upfront amounts only)
+  const orderedInvoices = [...invoices].sort(chronological);
+  for (const inv of orderedInvoices) {
+    if (!inv || inv.isCancelled) continue;
+    if (inv.invoiceType === 'ESTIMATE' || inv.invoiceType === 'SALES_ORDER' || inv.invoiceType === 'DELIVERY_CHALLAN') {
+      continue;
+    }
+    const isCreditNote = inv.invoiceType === 'CREDIT_NOTE';
     const paidPaise = typeof inv.paidAmount === 'number'
       ? readPaiseOr(inv, 'paidAmount')
       : (inv.paymentStatus === 'PAID' ? readPaiseOr(inv, 'grandTotal', 0) : 0);
 
     if (paidPaise > 0 && inv.paymentMode !== 'CREDIT') {
-      const amount = typeof inv.paidAmount === 'number'
-        ? readRupeeOr(inv, 'paidAmount', inv.paidAmount)
-        : (inv.paymentStatus === 'PAID' ? readRupeeOr(inv, 'grandTotal', inv.grandTotal) : 0);
-      operatingItems.push({
-        id: `op-sale-${inv.id}`,
-        date: inv.date,
-        title: `Sales Receipt (${inv.invoiceNumber})`,
-        category: 'OPERATING',
-        flow: 'INFLOW',
-        amount,
-        mode: inv.paymentMode || 'CASH',
-        counterparty: inv.partyName,
-        referenceNo: inv.invoiceNumber,
-      });
+      const directAllocPaise = allocatedReceiptsByInvoice[inv.id] || 0;
+      const coveredByDirectAllocPaise = paidPaise <= directAllocPaise ? paidPaise : directAllocPaise;
+      const remainingPaidToCoverPaise = subPaise(paidPaise, coveredByDirectAllocPaise);
+
+      const partyKey = (inv.partyId || inv.partyName || '').trim().toLowerCase();
+      const legacyAvailPaise = remainingLegacyCredit[partyKey] || 0;
+      const coveredByLegacyPaise = remainingPaidToCoverPaise <= legacyAvailPaise ? remainingPaidToCoverPaise : legacyAvailPaise;
+      if (partyKey && coveredByLegacyPaise > 0) {
+        remainingLegacyCredit[partyKey] = subPaise(remainingLegacyCredit[partyKey], coveredByLegacyPaise);
+      }
+
+      const coveredByVoucherPaise = addPaise(coveredByDirectAllocPaise, coveredByLegacyPaise);
+      const unvoucheredPaidPaise = subPaise(paidPaise, coveredByVoucherPaise);
+      if (unvoucheredPaidPaise > 0) {
+        operatingItems.push({
+          id: `op-sale-${inv.id}`,
+          date: inv.date,
+          title: isCreditNote
+            ? `Sales Return Refund (${inv.invoiceNumber})`
+            : `Sales Receipt (${inv.invoiceNumber})`,
+          category: 'OPERATING',
+          flow: isCreditNote ? 'OUTFLOW' : 'INFLOW',
+          amount: fromPaise(unvoucheredPaidPaise),
+          mode: inv.paymentMode || 'CASH',
+          counterparty: inv.partyName,
+          referenceNo: inv.invoiceNumber,
+        });
+      }
     }
   }
 
@@ -124,32 +222,48 @@ export function computeCashFlowStatement(params: {
     }
   }
 
-  // A. Operating Activities - Outflows from Purchases (Direct cash/bank payments)
-  for (const pur of purchases) {
-    if (pur.isCancelled) continue;
+  // A. Operating Activities - Outflows from Purchases (unvouchered upfront amounts only)
+  const orderedPurchases = [...purchases].sort(chronological);
+  for (const pur of orderedPurchases) {
+    if (!pur || pur.isCancelled) continue;
     // GRNs (purchase challans) and Purchase Orders are non-payable documents; their stored
     // payment amount must not surface as an operating cash outflow.
     const purType = (pur as unknown as { purchaseType?: string }).purchaseType;
     if (purType === 'CHALLAN' || purType === 'PO' || purType === 'PURCHASE_CHALLAN') continue;
+    const isPurchaseReturn = purType === 'RETURN' || pur.noteType === 'D';
     const paidPaise = typeof pur.paidAmount === 'number'
       ? readPaiseOr(pur, 'paidAmount')
       : (pur.paymentStatus === 'PAID' ? readPaiseOr(pur, 'grandTotal', 0) : 0);
 
-    if (paidPaise > 0) {
-      const amount = typeof pur.paidAmount === 'number'
-        ? readRupeeOr(pur, 'paidAmount', pur.paidAmount)
-        : (pur.paymentStatus === 'PAID' ? readRupeeOr(pur, 'grandTotal', pur.grandTotal) : 0);
-      operatingItems.push({
-        id: `op-pur-${pur.id}`,
-        date: pur.date,
-        title: `Purchase Payment (${pur.billNumber})`,
-        category: 'OPERATING',
-        flow: 'OUTFLOW',
-        amount,
-        mode: pur.paymentMode || 'BANK',
-        counterparty: pur.supplierName,
-        referenceNo: pur.billNumber,
-      });
+    if (paidPaise > 0 && pur.paymentMode !== 'CREDIT') {
+      const directAllocPaise = allocatedPaymentsByPurchase[pur.id] || 0;
+      const coveredByDirectAllocPaise = paidPaise <= directAllocPaise ? paidPaise : directAllocPaise;
+      const remainingPaidToCoverPaise = subPaise(paidPaise, coveredByDirectAllocPaise);
+
+      const supKey = (pur.supplierId || pur.supplierName || '').trim().toLowerCase();
+      const legacyAvailPaise = remainingLegacyDebit[supKey] || 0;
+      const coveredByLegacyPaise = remainingPaidToCoverPaise <= legacyAvailPaise ? remainingPaidToCoverPaise : legacyAvailPaise;
+      if (supKey && coveredByLegacyPaise > 0) {
+        remainingLegacyDebit[supKey] = subPaise(remainingLegacyDebit[supKey], coveredByLegacyPaise);
+      }
+
+      const coveredByVoucherPaise = addPaise(coveredByDirectAllocPaise, coveredByLegacyPaise);
+      const unvoucheredPaidPaise = subPaise(paidPaise, coveredByVoucherPaise);
+      if (unvoucheredPaidPaise > 0) {
+        operatingItems.push({
+          id: `op-pur-${pur.id}`,
+          date: pur.date,
+          title: isPurchaseReturn
+            ? `Purchase Return Refund (${pur.billNumber})`
+            : `Purchase Payment (${pur.billNumber})`,
+          category: 'OPERATING',
+          flow: isPurchaseReturn ? 'INFLOW' : 'OUTFLOW',
+          amount: fromPaise(unvoucheredPaidPaise),
+          mode: pur.paymentMode || 'BANK',
+          counterparty: pur.supplierName,
+          referenceNo: pur.billNumber,
+        });
+      }
     }
   }
 
@@ -192,19 +306,10 @@ export function computeCashFlowStatement(params: {
         mode: 'TRANSFER',
         referenceNo: txn.referenceNo || txn.txnNumber,
       });
-    } else if (txn.type === 'DEPOSIT' || txn.type === 'WITHDRAWAL' || txn.type === 'TRANSFER') {
-      // C. Investing / Contra Transfers
-      investingItems.push({
-        id: `inv-contra-${txn.id}`,
-        date: txn.date,
-        title: `Contra Transfer: ${txn.type} (${txn.description || 'Bank Transfer'})`,
-        category: 'INVESTING',
-        flow: txn.type === 'DEPOSIT' ? 'INFLOW' : 'OUTFLOW',
-        amount: readRupeeOr(txn, 'amount', txn.amount || 0),
-        mode: 'CONTRA',
-        referenceNo: txn.referenceNo || txn.txnNumber,
-      });
     }
+    // Internal contra transfers (DEPOSIT / WITHDRAWAL / TRANSFER) move funds between
+    // cash and bank accounts without changing total liquid cash, so they are excluded
+    // from totalInflows / totalOutflows / netCashFlow.
   }
 
   // B. Financing Activities - Loan Transactions

@@ -156,22 +156,42 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
       invoice.invoiceType === 'SALES_ORDER' ||
       invoice.invoiceType === 'DELIVERY_CHALLAN';
     const isCreditNote = invoice.invoiceType === 'CREDIT_NOTE';
+    const isCancelled = Boolean(invoice.isCancelled);
+    const wasCancelled = Boolean(prevInvoice?.isCancelled);
     if (!isNonSaleDoc) {
       const allowNegativeStock = this.getAllowNegativeStock();
       const currentItems = this.getItems();
-      let updatedItems: InventoryItem[];
+      let updatedItems: InventoryItem[] = currentItems;
       if (isCreditNote) {
         // Sales Return / Credit Note: restores returned goods to inventory
-        updatedItems = prevInvoice
-          ? revertInvoiceStockAdjustment(currentItems, invoice.items, prevInvoice.items, allowNegativeStock)
-          : restoreInvoiceStock(currentItems, invoice.items);
+        if (isCancelled && !wasCancelled) {
+          updatedItems = prevInvoice
+            ? applyInvoiceStockDecrement(currentItems, prevInvoice.items, allowNegativeStock)
+            : currentItems;
+        } else if (!isCancelled && wasCancelled) {
+          updatedItems = restoreInvoiceStock(currentItems, invoice.items);
+        } else if (!isCancelled) {
+          updatedItems = prevInvoice
+            ? revertInvoiceStockAdjustment(currentItems, invoice.items, prevInvoice.items, allowNegativeStock)
+            : restoreInvoiceStock(currentItems, invoice.items);
+        }
       } else {
-        updatedItems = prevInvoice
-          ? revertInvoiceStockAdjustment(currentItems, prevInvoice.items, invoice.items, allowNegativeStock)
-          : applyInvoiceStockDecrement(currentItems, invoice.items, allowNegativeStock);
+        if (isCancelled && !wasCancelled) {
+          updatedItems = prevInvoice
+            ? restoreInvoiceStock(currentItems, prevInvoice.items)
+            : currentItems;
+        } else if (!isCancelled && wasCancelled) {
+          updatedItems = applyInvoiceStockDecrement(currentItems, invoice.items, allowNegativeStock);
+        } else if (!isCancelled) {
+          updatedItems = prevInvoice
+            ? revertInvoiceStockAdjustment(currentItems, prevInvoice.items, invoice.items, allowNegativeStock)
+            : applyInvoiceStockDecrement(currentItems, invoice.items, allowNegativeStock);
+        }
       }
 
-      this.persistStockUpdates(currentItems, updatedItems);
+      if (updatedItems !== currentItems) {
+        this.persistStockUpdates(currentItems, updatedItems);
+      }
     }
 
     const targetPartyId =
@@ -451,9 +471,19 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
       let updatedItems: InventoryItem[] = currentItems;
       if (isReturn) {
         // Purchase Return / Debit Note: deducts returned items from inventory
-        updatedItems = prevBill
-          ? revertPurchaseStockAdjustment(currentItems, bill.items, prevBill.items, allowNegativeStock)
-          : applyPurchaseStockDecrement(currentItems, bill.items, allowNegativeStock);
+        const isCancelled = Boolean(bill.isCancelled);
+        const wasCancelled = Boolean(prevBill?.isCancelled);
+        if (isCancelled && !wasCancelled) {
+          updatedItems = prevBill
+            ? applyPurchaseStockIncrement(currentItems, prevBill.items)
+            : currentItems;
+        } else if (!isCancelled && wasCancelled) {
+          updatedItems = applyPurchaseStockDecrement(currentItems, bill.items, allowNegativeStock);
+        } else if (!isCancelled) {
+          updatedItems = prevBill
+            ? revertPurchaseStockAdjustment(currentItems, bill.items, prevBill.items, allowNegativeStock)
+            : applyPurchaseStockDecrement(currentItems, bill.items, allowNegativeStock);
+        }
       } else if (isChallan) {
         // Purchase Challan (GRN): increments physical inventory stock upon receipt!
         const isCancelled = Boolean(bill.isCancelled || bill.challanStatus === 'CANCELLED');
@@ -477,14 +507,24 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
         updatedItems = currentItems;
       } else {
         // Standard Purchase Bill: increments inventory stock
-        updatedItems = prevBill
-          ? revertPurchaseStockAdjustment(currentItems, prevBill.items, bill.items, allowNegativeStock)
-          : applyPurchaseStockIncrement(currentItems, bill.items);
+        const isCancelled = Boolean(bill.isCancelled);
+        const wasCancelled = Boolean(prevBill?.isCancelled);
+        if (isCancelled && !wasCancelled) {
+          updatedItems = prevBill
+            ? applyPurchaseStockDecrement(currentItems, prevBill.items, allowNegativeStock)
+            : currentItems;
+        } else if (!isCancelled && wasCancelled) {
+          updatedItems = applyPurchaseStockIncrement(currentItems, bill.items);
+        } else if (!isCancelled) {
+          updatedItems = prevBill
+            ? revertPurchaseStockAdjustment(currentItems, prevBill.items, bill.items, allowNegativeStock)
+            : applyPurchaseStockIncrement(currentItems, bill.items);
+        }
       }
 
       // Auto-register any brand new purchased items not yet in catalog (only for regular inward bills or active challans)
       const finalItems = [...updatedItems];
-      if (!isReturn && !(isChallan && (bill.isCancelled || bill.challanStatus === 'CANCELLED'))) {
+      if (!isReturn && !bill.isCancelled && !(isChallan && (bill.isCancelled || bill.challanStatus === 'CANCELLED'))) {
         for (const line of bill.items) {
           const exists = findMatchingItem(finalItems, line);
           if (!exists && line.name && line.name.trim()) {

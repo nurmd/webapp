@@ -207,9 +207,11 @@ export function buildPartyPassbook({
           : v.sourceDocumentNumber || '';
 
         if (v.voucherType === 'RECEIPT') {
-          if (v.paymentAllocations && v.paymentAllocations.length > 0) {
+          const hasAllocations = Array.isArray(v.paymentAllocations) && v.paymentAllocations.length > 0;
+          const isExplicitAdvance = v.allocationMode === 'UNALLOCATED';
+          if (hasAllocations || isExplicitAdvance) {
             let appliedToInvoicesPaise = 0;
-            for (const a of v.paymentAllocations) {
+            for (const a of v.paymentAllocations || []) {
               if (
                 (a.documentType === 'INVOICE' || a.documentType === 'CREDIT_NOTE') &&
                 !a.documentId?.startsWith('OPENING-BALANCE-')
@@ -245,9 +247,11 @@ export function buildPartyPassbook({
             rawVoucher: v,
           });
         } else if (v.voucherType === 'PAYMENT') {
-          if (v.paymentAllocations && v.paymentAllocations.length > 0) {
+          const hasAllocations = Array.isArray(v.paymentAllocations) && v.paymentAllocations.length > 0;
+          const isExplicitAdvance = v.allocationMode === 'UNALLOCATED';
+          if (hasAllocations || isExplicitAdvance) {
             let appliedToPurchasesPaise = 0;
-            for (const a of v.paymentAllocations) {
+            for (const a of v.paymentAllocations || []) {
               if (
                 (a.documentType === 'PURCHASE' || a.documentType === 'DEBIT_NOTE') &&
                 !a.documentId?.startsWith('OPENING-BALANCE-')

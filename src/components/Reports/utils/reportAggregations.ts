@@ -349,7 +349,13 @@ export function aggregateGstr3b(
 ): Gstr3bSummary {
   // 1. Outward Tax Supplies (Table 3.1)
   const regularSales = invoices.filter(
-    (i) => !i.isCancelled && i.invoiceType !== 'CREDIT_NOTE' && i.invoiceType !== 'DEBIT_NOTE'
+    (i) =>
+      !i.isCancelled &&
+      i.invoiceType !== 'CREDIT_NOTE' &&
+      i.invoiceType !== 'DEBIT_NOTE' &&
+      i.invoiceType !== 'ESTIMATE' &&
+      i.invoiceType !== 'SALES_ORDER' &&
+      i.invoiceType !== 'DELIVERY_CHALLAN'
   );
   const creditNotes = invoices.filter((i) => !i.isCancelled && i.invoiceType === 'CREDIT_NOTE');
   const debitNotes = invoices.filter((i) => !i.isCancelled && i.invoiceType === 'DEBIT_NOTE');
@@ -383,12 +389,29 @@ export function aggregateGstr3b(
 
   // 2. Eligible ITC (Table 4)
   const eligiblePurchases = purchases.filter(
-    (p) => !p.isCancelled && p.itcEligibility !== 'INELIGIBLE_17_5' && p.itcEligibility !== 'INELIGIBLE_OTHERS'
+    (p) =>
+      !p.isCancelled &&
+      p.purchaseType !== 'PO' &&
+      p.purchaseType !== 'CHALLAN' &&
+      p.itcEligibility !== 'INELIGIBLE_17_5' &&
+      p.itcEligibility !== 'INELIGIBLE_OTHERS'
   );
-  const purchaseCgst = eligiblePurchases.reduce((s, p) => s + (p.totalCgst || 0), 0);
-  const purchaseSgst = eligiblePurchases.reduce((s, p) => s + (p.totalSgst || p.totalUtgst || 0), 0);
-  const purchaseIgst = eligiblePurchases.reduce((s, p) => s + (p.totalIgst || 0), 0);
-  const purchaseCess = eligiblePurchases.reduce((s, p) => s + (p.totalCess || 0), 0);
+  const purchaseCgst = eligiblePurchases.reduce(
+    (s, p) => s + ((p.purchaseType === 'RETURN' || p.noteType === 'D' ? -1 : 1) * (p.totalCgst || 0)),
+    0
+  );
+  const purchaseSgst = eligiblePurchases.reduce(
+    (s, p) => s + ((p.purchaseType === 'RETURN' || p.noteType === 'D' ? -1 : 1) * (p.totalSgst || p.totalUtgst || 0)),
+    0
+  );
+  const purchaseIgst = eligiblePurchases.reduce(
+    (s, p) => s + ((p.purchaseType === 'RETURN' || p.noteType === 'D' ? -1 : 1) * (p.totalIgst || 0)),
+    0
+  );
+  const purchaseCess = eligiblePurchases.reduce(
+    (s, p) => s + ((p.purchaseType === 'RETURN' || p.noteType === 'D' ? -1 : 1) * (p.totalCess || 0)),
+    0
+  );
 
   const eligibleExpenses = expenses.filter((e) => e.itcEligible && (e.taxAmount || 0) > 0);
   const expenseCgst = eligibleExpenses.reduce((s, e) => s + (e.cgstAmount || 0), 0);

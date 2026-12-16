@@ -127,7 +127,11 @@ export function computeCashBankSummary(params: {
 
   const orderedInvoices = [...invoices].sort(chronological);
   orderedInvoices.forEach((inv) => {
-    if (!inv) return;
+    if (!inv || inv.isCancelled) return;
+    if (inv.invoiceType === 'ESTIMATE' || inv.invoiceType === 'SALES_ORDER' || inv.invoiceType === 'DELIVERY_CHALLAN') {
+      return;
+    }
+    const isCreditNote = inv.invoiceType === 'CREDIT_NOTE';
     const paidPaise = typeof inv.paidAmount === 'number'
       ? readPaiseOr(inv, 'paidAmount')
       : (inv.paymentStatus === 'PAID' ? readPaiseOr(inv, 'grandTotal', 0) : 0);
@@ -152,7 +156,7 @@ export function computeCashBankSummary(params: {
 
       if (comparePaise(unvoucheredPaidPaise, 0) > 0) {
         const splits = (inv.paymentSplits && inv.paymentSplits.length > 0)
-          ? inv.paymentSplits.filter((s) => s.mode !== 'CREDIT' && comparePaise(toPaise(s.amount), 0) > 0)
+          ? inv.paymentSplits.filter((s) => s.mode !== 'CREDIT' && s.mode !== 'CREDIT_NOTE' && comparePaise(toPaise(s.amount), 0) > 0)
           : [];
 
         if (splits.length > 0) {
@@ -167,11 +171,17 @@ export function computeCashBankSummary(params: {
               ? 'Cash in Hand'
               : (s.accountName || accounts.find((a) => a.id === targetAccId)?.accountName || inv.bankAccountName || defaultBank.accountName);
 
-            balancesPaise[targetAccId] = addPaise(balancesPaise[targetAccId] || 0, splitPaise);
+            balancesPaise[targetAccId] = isCreditNote
+              ? subPaise(balancesPaise[targetAccId] || 0, splitPaise)
+              : addPaise(balancesPaise[targetAccId] || 0, splitPaise);
 
             const dateStr = inv.date || inv.createdAt?.split('T')[0] || todayStr;
             if (dateStr === todayStr) {
-              todayInflowPaise = addPaise(todayInflowPaise, splitPaise);
+              if (isCreditNote) {
+                todayOutflowPaise = addPaise(todayOutflowPaise, splitPaise);
+              } else {
+                todayInflowPaise = addPaise(todayInflowPaise, splitPaise);
+              }
             }
 
             entries.push({
@@ -184,9 +194,11 @@ export function computeCashBankSummary(params: {
               counterpartyOrTitle: inv.partyName || 'Retail Customer',
               referenceNo: inv.invoiceNumber,
               mode: s.mode,
-              flow: 'IN',
+              flow: isCreditNote ? 'OUT' : 'IN',
               amount: fromPaise(splitPaise),
-              description: `Sale Receipt #${inv.invoiceNumber} (${s.mode})${comparePaise(coveredByVoucherPaise, 0) > 0 ? ' (Upfront)' : ''}`,
+              description: isCreditNote
+                ? `Sales Return Refund #${inv.invoiceNumber} (${s.mode})`
+                : `Sale Receipt #${inv.invoiceNumber} (${s.mode})${comparePaise(coveredByVoucherPaise, 0) > 0 ? ' (Upfront)' : ''}`,
               rawInvoiceId: inv.id,
             });
           });
@@ -197,11 +209,17 @@ export function computeCashBankSummary(params: {
             ? 'Cash in Hand'
             : (accounts.find((a) => a.id === targetAccId)?.accountName || inv.bankAccountName || defaultBank.accountName);
 
-          balancesPaise[targetAccId] = addPaise(balancesPaise[targetAccId] || 0, unvoucheredPaidPaise);
+          balancesPaise[targetAccId] = isCreditNote
+            ? subPaise(balancesPaise[targetAccId] || 0, unvoucheredPaidPaise)
+            : addPaise(balancesPaise[targetAccId] || 0, unvoucheredPaidPaise);
 
           const dateStr = inv.date || inv.createdAt?.split('T')[0] || todayStr;
           if (dateStr === todayStr) {
-            todayInflowPaise = addPaise(todayInflowPaise, unvoucheredPaidPaise);
+            if (isCreditNote) {
+              todayOutflowPaise = addPaise(todayOutflowPaise, unvoucheredPaidPaise);
+            } else {
+              todayInflowPaise = addPaise(todayInflowPaise, unvoucheredPaidPaise);
+            }
           }
 
           entries.push({
@@ -214,9 +232,11 @@ export function computeCashBankSummary(params: {
             counterpartyOrTitle: inv.partyName || 'Retail Customer',
             referenceNo: inv.invoiceNumber,
             mode: inv.paymentMode || (isCash ? 'CASH' : 'UPI'),
-            flow: 'IN',
+            flow: isCreditNote ? 'OUT' : 'IN',
             amount: fromPaise(unvoucheredPaidPaise),
-            description: `Sale Receipt #${inv.invoiceNumber}${comparePaise(coveredByVoucherPaise, 0) > 0 ? ' (Upfront)' : ''}`,
+            description: isCreditNote
+              ? `Sales Return Refund #${inv.invoiceNumber}`
+              : `Sale Receipt #${inv.invoiceNumber}${comparePaise(coveredByVoucherPaise, 0) > 0 ? ' (Upfront)' : ''}`,
             rawInvoiceId: inv.id,
           });
         }
@@ -276,13 +296,14 @@ export function computeCashBankSummary(params: {
 
   const orderedPurchases = [...purchases].sort(chronological);
   orderedPurchases.forEach((pur) => {
-    if (!pur) return;
+    if (!pur || pur.isCancelled) return;
     // Goods Receipt Notes (purchase challans) and Purchase Orders are not payable
     // documents. Any payment amount stored on them is not a real cash/bank movement, so
     // it must never produce a passbook entry or move the live balance. This keeps the
     // Cash & Bank ledger in sync with the party passbook, which already excludes these.
     const purType = (pur as unknown as { purchaseType?: string }).purchaseType;
     if (purType === 'CHALLAN' || purType === 'PO' || purType === 'PURCHASE_CHALLAN') return;
+    const isPurchaseReturn = purType === 'RETURN' || pur.noteType === 'D';
     const paidPaise = typeof pur.paidAmount === 'number'
       ? readPaiseOr(pur, 'paidAmount')
       : (pur.paymentStatus === 'PAID' ? readPaiseOr(pur, 'grandTotal', 0) : 0);
@@ -306,7 +327,7 @@ export function computeCashBankSummary(params: {
 
       if (comparePaise(unvoucheredPaidPaise, 0) > 0) {
         const splits = (pur.paymentSplits && pur.paymentSplits.length > 0)
-          ? pur.paymentSplits.filter((s) => s.mode !== 'CREDIT' && comparePaise(toPaise(s.amount), 0) > 0)
+          ? pur.paymentSplits.filter((s) => s.mode !== 'CREDIT' && s.mode !== 'CREDIT_NOTE' && comparePaise(toPaise(s.amount), 0) > 0)
           : [];
 
         if (splits.length > 0) {
@@ -321,11 +342,17 @@ export function computeCashBankSummary(params: {
               ? 'Cash in Hand'
               : (s.accountName || accounts.find((a) => a.id === targetAccId)?.accountName || pur.bankAccountName || defaultBank.accountName);
 
-            balancesPaise[targetAccId] = subPaise(balancesPaise[targetAccId] || 0, splitPaise);
+            balancesPaise[targetAccId] = isPurchaseReturn
+              ? addPaise(balancesPaise[targetAccId] || 0, splitPaise)
+              : subPaise(balancesPaise[targetAccId] || 0, splitPaise);
 
             const dateStr = pur.date || pur.createdAt?.split('T')[0] || todayStr;
             if (dateStr === todayStr) {
-              todayOutflowPaise = addPaise(todayOutflowPaise, splitPaise);
+              if (isPurchaseReturn) {
+                todayInflowPaise = addPaise(todayInflowPaise, splitPaise);
+              } else {
+                todayOutflowPaise = addPaise(todayOutflowPaise, splitPaise);
+              }
             }
 
             entries.push({
@@ -338,9 +365,11 @@ export function computeCashBankSummary(params: {
               counterpartyOrTitle: pur.supplierName || 'Vendor Payment',
               referenceNo: pur.billNumber,
               mode: s.mode,
-              flow: 'OUT',
+              flow: isPurchaseReturn ? 'IN' : 'OUT',
               amount: fromPaise(splitPaise),
-              description: `Purchase Payment #${pur.billNumber} (${s.mode})${comparePaise(coveredByVoucherPaise, 0) > 0 ? ' (Upfront)' : ''}`,
+              description: isPurchaseReturn
+                ? `Purchase Return Refund #${pur.billNumber} (${s.mode})`
+                : `Purchase Payment #${pur.billNumber} (${s.mode})${comparePaise(coveredByVoucherPaise, 0) > 0 ? ' (Upfront)' : ''}`,
               rawPurchaseId: pur.id,
             });
           });
@@ -351,11 +380,17 @@ export function computeCashBankSummary(params: {
             ? 'Cash in Hand'
             : (accounts.find((a) => a.id === targetAccId)?.accountName || pur.bankAccountName || defaultBank.accountName);
 
-          balancesPaise[targetAccId] = subPaise(balancesPaise[targetAccId] || 0, unvoucheredPaidPaise);
+          balancesPaise[targetAccId] = isPurchaseReturn
+            ? addPaise(balancesPaise[targetAccId] || 0, unvoucheredPaidPaise)
+            : subPaise(balancesPaise[targetAccId] || 0, unvoucheredPaidPaise);
 
           const dateStr = pur.date || pur.createdAt?.split('T')[0] || todayStr;
           if (dateStr === todayStr) {
-            todayOutflowPaise = addPaise(todayOutflowPaise, unvoucheredPaidPaise);
+            if (isPurchaseReturn) {
+              todayInflowPaise = addPaise(todayInflowPaise, unvoucheredPaidPaise);
+            } else {
+              todayOutflowPaise = addPaise(todayOutflowPaise, unvoucheredPaidPaise);
+            }
           }
 
           entries.push({
@@ -368,9 +403,11 @@ export function computeCashBankSummary(params: {
             counterpartyOrTitle: pur.supplierName || 'Vendor Payment',
             referenceNo: pur.billNumber,
             mode: pur.paymentMode || (isCash ? 'CASH' : 'NET_BANKING'),
-            flow: 'OUT',
+            flow: isPurchaseReturn ? 'IN' : 'OUT',
             amount: fromPaise(unvoucheredPaidPaise),
-            description: `Purchase Payment #${pur.billNumber}${comparePaise(coveredByVoucherPaise, 0) > 0 ? ' (Upfront)' : ''}`,
+            description: isPurchaseReturn
+              ? `Purchase Return Refund #${pur.billNumber}`
+              : `Purchase Payment #${pur.billNumber}${comparePaise(coveredByVoucherPaise, 0) > 0 ? ' (Upfront)' : ''}`,
             rawPurchaseId: pur.id,
           });
         }
