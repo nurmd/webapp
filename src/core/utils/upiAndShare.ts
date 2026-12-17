@@ -2,6 +2,7 @@ import { Invoice } from '../../models/invoice.ts';
 import { getAndroidBridge } from './androidBridge.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { Party } from '../../models/party.ts';
+import { computePartyBalance, PartyBalanceCollections } from '../accounting/partyBalance.ts';
 import {
   normalizeWhatsAppPhone,
   buildWhatsAppSendUrl,
@@ -35,8 +36,15 @@ export function cleanIndianPhoneNumber(rawPhone?: string): string {
  * - Supplier party: Math.max(0, -party.currentBalance) (negative balance = payable)
  * - Returns null if party is omitted or currentBalance is non-finite.
  */
-export function getPartyTotalBalanceDue(party?: Party | null): number | null {
-  if (!party || typeof party.currentBalance !== 'number' || !Number.isFinite(party.currentBalance)) {
+export function getPartyTotalBalanceDue(
+  party?: Party | null,
+  collections?: PartyBalanceCollections
+): number | null {
+  if (!party) return null;
+  if (collections) {
+    return computePartyBalance(party, collections).receivable;
+  }
+  if (typeof party.currentBalance !== 'number' || !Number.isFinite(party.currentBalance)) {
     return null;
   }
   const isSupplier = party.type === 'SUPPLIER';

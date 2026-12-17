@@ -2,6 +2,7 @@ import React from 'react';
 import { Party } from '../../../models/party.ts';
 import { Invoice, InvoiceType } from '../../../models/invoice.ts';
 import { formatINR } from '../../../core/utils/formatters.ts';
+import { usePartyBalance } from '../../../core/store/useDataStore.ts';
 import { suggestNextUniqueInvoiceNumber } from '../../../core/utils/invoiceNumber.ts';
 
 export interface InvoiceHeaderMetaProps {
@@ -147,6 +148,8 @@ export const InvoiceHeaderMeta: React.FC<InvoiceHeaderMetaProps> = ({
   onRestoreDraft,
   onDiscardDraft,
 }) => {
+  const partyBalance = usePartyBalance(selectedParty);
+  const livePartyNet = partyBalance ? partyBalance.net : (selectedParty?.currentBalance || 0);
   const isSalesOrder = invoiceType === 'SALES_ORDER';
   const isCreditNote = invoiceType === 'CREDIT_NOTE';
   const isDebitNote = invoiceType === 'DEBIT_NOTE';
@@ -368,9 +371,9 @@ export const InvoiceHeaderMeta: React.FC<InvoiceHeaderMetaProps> = ({
 
           {selectedParty && (
             <div className="flex items-center gap-1 shrink-0">
-              {(selectedParty.currentBalance || 0) > 0 ? (
+              {livePartyNet > 0 ? (
                 <span className="text-[10px] font-bold text-amber-800 bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 px-2 py-0.5 rounded-full border border-amber-300/60">
-                  Due: {formatINR(selectedParty.currentBalance || 0)}
+                  Due (all bills): {formatINR(livePartyNet)}
                 </span>
               ) : null}
               <button

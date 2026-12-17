@@ -33,6 +33,7 @@ import {
 } from '../../models/employee.ts';
 import { LoanAccount, LoanTransaction } from '../../models/loan.ts';
 import { computeWalkInVirtualBalance } from '../utils/systemParties.ts';
+import { computePartyBalance, PartyBalanceBreakdown } from '../accounting/partyBalance.ts';
 
 // ---------------------------------------------------------------------------
 // 1. Stable Subscription Function (Module-Level Singleton)
@@ -257,6 +258,21 @@ export function useWalkInVirtualBalance(): number {
     getWalkInVirtualBalanceSnapshot,
     getWalkInVirtualBalanceSnapshot
   );
+}
+
+/**
+ * Unified live party balance selector hook.
+ * Computes the party's live balance breakdown from store invoices, purchases, and vouchers.
+ */
+export function usePartyBalance(party?: Party | null): PartyBalanceBreakdown | null {
+  const invoices = useInvoices();
+  const purchases = usePurchases();
+  const vouchers = useVouchers();
+
+  return useMemo(() => {
+    if (!party) return null;
+    return computePartyBalance(party, { invoices, purchases, vouchers });
+  }, [party, invoices, purchases, vouchers]);
 }
 
 // ---------------------------------------------------------------------------

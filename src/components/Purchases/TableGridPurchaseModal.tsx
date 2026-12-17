@@ -1012,6 +1012,7 @@ export const TableGridPurchaseModal: React.FC<TableGridPurchaseModalProps> = ({
             isGstActive={isGstActive}
             isRcm={isRcm}
             onRcmChange={setIsRcm}
+            thisBillOutstanding={balanceDue}
             onSelectSupplierClick={() => setIsPartyModalOpen(true)}
             onAddSupplierClick={() => setIsAddPartyModalOpen(true)}
             onClearSupplier={() => setSelectedSupplier(null)}

@@ -2,6 +2,7 @@ import React from 'react';
 import { Party } from '../../../models/party.ts';
 import { ItcEligibility } from '../../../models/purchase.ts';
 import { formatINR } from '../../../core/utils/formatters.ts';
+import { usePartyBalance } from '../../../core/store/useDataStore.ts';
 
 export interface PurchaseHeaderMetaProps {
   onClose: () => void;
@@ -15,6 +16,7 @@ export interface PurchaseHeaderMetaProps {
   itcEligibility: ItcEligibility;
   isGstActive: boolean;
   isRcm?: boolean;
+  thisBillOutstanding?: number;
   onRcmChange?: (isRcm: boolean) => void;
   onSelectSupplierClick: () => void;
   onAddSupplierClick: () => void;
@@ -73,6 +75,7 @@ export const PurchaseHeaderMeta: React.FC<PurchaseHeaderMetaProps> = ({
   itcEligibility,
   isGstActive,
   isRcm,
+  thisBillOutstanding,
   onRcmChange,
   onSelectSupplierClick,
   onAddSupplierClick,
@@ -110,6 +113,9 @@ export const PurchaseHeaderMeta: React.FC<PurchaseHeaderMetaProps> = ({
   onRestoreDraft,
   onDiscardDraft,
 }) => {
+  const supplierBalance = usePartyBalance(selectedSupplier);
+  const liveSupplierNet = supplierBalance ? supplierBalance.net : (selectedSupplier?.currentBalance || 0);
+
   const isPo = purchaseType === 'PO';
   const isReturn = purchaseType === 'RETURN';
   const isChallan = purchaseType === 'CHALLAN';
@@ -316,15 +322,20 @@ export const PurchaseHeaderMeta: React.FC<PurchaseHeaderMetaProps> = ({
                   Composition Dealer — ITC Ineligible
                 </span>
               )}
-              {(selectedSupplier.currentBalance || 0) < 0 ? (
+              {liveSupplierNet < 0 ? (
                 <span className="text-[10px] font-bold text-amber-800 bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 px-2 py-0.5 rounded-full border border-amber-300/60">
-                  Payable: {formatINR(Math.abs(selectedSupplier.currentBalance || 0))}
+                  Payable (all bills): {formatINR(Math.abs(liveSupplierNet))}
                 </span>
-              ) : (selectedSupplier.currentBalance || 0) > 0 ? (
+              ) : liveSupplierNet > 0 ? (
                 <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-300/60">
-                  Advance: {formatINR(selectedSupplier.currentBalance || 0)}
+                  Advance (all bills): {formatINR(liveSupplierNet)}
                 </span>
               ) : null}
+              {typeof thisBillOutstanding === 'number' && thisBillOutstanding > 0 && (
+                <span className="text-[10px] font-bold text-slate-700 bg-slate-100 dark:bg-surface-container-high dark:text-on-surface-variant px-2 py-0.5 rounded-full border border-outline-variant/40">
+                  This bill: {formatINR(thisBillOutstanding)}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={(e) => {

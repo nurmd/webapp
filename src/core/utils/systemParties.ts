@@ -1,5 +1,6 @@
 import type { Party } from '../../models/party.ts';
 import type { Invoice } from '../../models/invoice.ts';
+import { computePartyBalance } from '../accounting/partyBalance.ts';
 
 export const SYSTEM_WALK_IN_PARTY_ID = 'CUSTOM_PARTY';
 export const SYSTEM_WALK_IN_PARTY_NAME = 'Walk-in Customer';
@@ -72,15 +73,18 @@ export function createWalkInCustomer(
  * active, unpaid, non-cancelled invoices.
  */
 export function computeWalkInVirtualBalance(invoices: Invoice[] = []): number {
-  let balance = 0;
-  for (const inv of invoices) {
-    if (inv && !inv.isCancelled && (inv.balanceAmount || 0) > 0) {
-      if (isWalkInInvoice(inv)) {
-        balance += inv.balanceAmount || 0;
-      }
-    }
-  }
-  return Math.round(balance * 100) / 100;
+  const walkInInvoices = invoices
+    .filter((inv) => inv && isWalkInInvoice(inv))
+    .map((inv) =>
+      inv.partyId === SYSTEM_WALK_IN_PARTY_ID
+        ? inv
+        : { ...inv, partyId: SYSTEM_WALK_IN_PARTY_ID }
+    );
+  return computePartyBalance(createWalkInCustomer('27', 0), {
+    invoices: walkInInvoices,
+    purchases: [],
+    vouchers: [],
+  }).net;
 }
 
 /**

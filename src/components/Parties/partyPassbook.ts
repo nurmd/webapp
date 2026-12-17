@@ -4,6 +4,7 @@ import { PurchaseBill } from '../../models/purchase.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { Voucher } from '../../core/accounting/voucherTypes.ts';
 import { toPaise, fromPaise } from '../../core/money.ts';
+import { computePartyBalance } from '../../core/accounting/partyBalance.ts';
 import {
   matchUnallocatedReceipts,
   matchUnallocatedPaymentsToPurchases,
@@ -446,29 +447,43 @@ export function formatRunningBalanceLabel(
 
 export function computePartyLiveBalance(
   party: Party,
-  company?: CompanyProfile,
+  _company?: CompanyProfile,
   invoices: Invoice[] = [],
   purchases: PurchaseBill[] = [],
   vouchers: Voucher[] = []
 ): number {
-  const isCustomer = party.type === 'CUSTOMER';
-  const passbook = buildPartyPassbook({ party, company, invoices, purchases, vouchers });
-  if (passbook.length === 0) {
-    if (typeof party.openingBalance === 'number' && party.openingBalance !== 0) {
-      const absAmt = Math.abs(party.openingBalance);
-      const opType =
-        party.openingBalanceType ||
-        (party.openingBalance > 0
-          ? isCustomer
-            ? 'TO_RECEIVE'
-            : 'TO_PAY'
-          : isCustomer
-          ? 'TO_PAY'
-          : 'TO_RECEIVE');
-      return opType === 'TO_RECEIVE' ? absAmt : -absAmt;
-    }
+  const result = computePartyBalance(party, { invoices, purchases, vouchers });
+  const hasOpening = typeof party.openingBalance === 'number' && party.openingBalance !== 0;
+  const partyNameNorm = (party.name || '').trim().toLowerCase();
+  const hasPartyActivity =
+    hasOpening ||
+    invoices.some(
+      (inv) =>
+        !inv.isCancelled &&
+        (inv.partyId === party.id ||
+          (inv.partyName && inv.partyName.trim().toLowerCase() === partyNameNorm))
+    ) ||
+    purchases.some(
+      (pur) =>
+        !pur.isCancelled &&
+        (pur.supplierId === party.id ||
+          (pur.supplierName && pur.supplierName.trim().toLowerCase() === partyNameNorm))
+    ) ||
+    vouchers.some(
+      (v) =>
+        !v.isCancelled &&
+        !v.isReversed &&
+        (v.partyId === party.id ||
+          (v.partyName && v.partyName.trim().toLowerCase() === partyNameNorm) ||
+          v.entries.some(
+            (e) =>
+              e.accountId === party.id ||
+              (e.accountName && e.accountName.toLowerCase() === partyNameNorm)
+          ))
+    );
+
+  if (!hasPartyActivity) {
     return party.currentBalance || 0;
   }
-  const lastRunning = passbook[passbook.length - 1].runningBalance;
-  return isCustomer ? lastRunning : -lastRunning;
+  return result.net;
 }
