@@ -2,7 +2,7 @@ import { db } from '../db.ts';
 import type { PaymentSplit } from '../../models/invoice.ts';
 import type { CashBankTransaction } from '../../models/bankAccount.ts';
 
-export const ACCOUNT_ATTRIBUTION_MARKER_KEY = 'gst_account_attribution_v1';
+export const ACCOUNT_ATTRIBUTION_MARKER_KEY = 'gst_account_attribution_v2';
 
 export interface AccountAttributionMigrationReport {
   skipped: boolean;
@@ -10,6 +10,7 @@ export interface AccountAttributionMigrationReport {
   purchases: number;
   vouchers: number;
   transactions: number;
+  expenses: number;
 }
 
 function fillMissingSplitsAccount(
@@ -58,7 +59,7 @@ export function runAccountAttributionMigration(): AccountAttributionMigrationRep
     typeof localStorage !== 'undefined' &&
     Boolean(localStorage.getItem(ACCOUNT_ATTRIBUTION_MARKER_KEY));
   if (hasMarker) {
-    return { skipped: true, invoices: 0, purchases: 0, vouchers: 0, transactions: 0 };
+    return { skipped: true, invoices: 0, purchases: 0, vouchers: 0, transactions: 0, expenses: 0 };
   }
 
   const bankAccounts = db.getBankAccounts().filter((a) => a && a.accountType === 'BANK');
@@ -68,6 +69,7 @@ export function runAccountAttributionMigration(): AccountAttributionMigrationRep
   let purchasesUpdated = 0;
   let vouchersUpdated = 0;
   let transactionsUpdated = 0;
+  let expensesUpdated = 0;
 
   // 1. Invoices
   for (const inv of db.getInvoices()) {
@@ -210,12 +212,34 @@ export function runAccountAttributionMigration(): AccountAttributionMigrationRep
     }
   }
 
+  // 5. Expenses
+  for (const exp of db.getExpenses()) {
+    if (exp.paymentMode === 'CASH') {
+      if (!exp.cashAccountId || exp.cashAccountId.trim() === '') {
+        db.saveExpense({
+          ...exp,
+          cashAccountId: 'ACC_CASH',
+          cashAccountName: exp.cashAccountName || 'Cash-in-hand',
+        });
+        expensesUpdated++;
+      }
+    } else if ((!exp.bankAccountId || exp.bankAccountId.trim() === '') && defaultBank) {
+      db.saveExpense({
+        ...exp,
+        bankAccountId: defaultBank.id,
+        bankAccountName: exp.bankAccountName || defaultBank.accountName,
+      });
+      expensesUpdated++;
+    }
+  }
+
   const report: AccountAttributionMigrationReport = {
     skipped: false,
     invoices: invoicesUpdated,
     purchases: purchasesUpdated,
     vouchers: vouchersUpdated,
     transactions: transactionsUpdated,
+    expenses: expensesUpdated,
   };
 
   console.info('[AccountAttributionMigration]', report);
@@ -225,4 +249,42 @@ export function runAccountAttributionMigration(): AccountAttributionMigrationRep
   }
 
   return report;
+}
+
+export interface PrimaryBankSelfHealResult {
+  updated: boolean;
+  accountId?: string;
+}
+
+/**
+ * Startup self-heal for the primary bank account:
+ * If at least one BANK account exists and none has `isDefault: true`,
+ * persists the first BANK account with `isDefault: true` via `db.saveBankAccount`.
+ * Never runs while the attribution migration is still pending.
+ */
+export function ensurePrimaryBankDefault(): PrimaryBankSelfHealResult {
+  const migrationDone =
+    typeof localStorage === 'undefined' ||
+    Boolean(localStorage.getItem(ACCOUNT_ATTRIBUTION_MARKER_KEY));
+  if (!migrationDone) {
+    return { updated: false };
+  }
+
+  const bankAccounts = db.getBankAccounts().filter((a) => a && a.accountType === 'BANK');
+  if (bankAccounts.length === 0) {
+    return { updated: false };
+  }
+
+  if (bankAccounts.some((a) => a.isDefault === true)) {
+    return { updated: false };
+  }
+
+  const firstBank = bankAccounts[0];
+  db.saveBankAccount({
+    ...firstBank,
+    isDefault: true,
+    updatedAt: new Date().toISOString(),
+  });
+
+  return { updated: true, accountId: firstBank.id };
 }

@@ -69,7 +69,11 @@ vi.mock('../services/pouchdb.ts', () => ({
 }));
 
 import { db } from '../services/db.ts';
-import { runAccountAttributionMigration } from '../services/db/accountAttributionMigration.ts';
+import {
+  runAccountAttributionMigration,
+  ensurePrimaryBankDefault,
+  ACCOUNT_ATTRIBUTION_MARKER_KEY,
+} from '../services/db/accountAttributionMigration.ts';
 import {
   computeCashBankSummary,
   LEGACY_BANK_ACCOUNT_ID,
@@ -79,6 +83,7 @@ import { BankAccount, CashBankTransaction } from '../models/bankAccount.ts';
 import { CompanyProfile } from '../models/company.ts';
 import { Invoice } from '../models/invoice.ts';
 import { PurchaseBill } from '../models/purchase.ts';
+import { Expense } from '../models/expense.ts';
 import { Voucher } from '../core/accounting/voucherTypes.ts';
 import { CashBankTransactionDetailModal } from '../components/CashBank/CashBankTransactionDetailModal.tsx';
 import { PaymentTransactionsView } from '../components/Payments/PaymentTransactionsView.tsx';
@@ -340,11 +345,52 @@ describe('Account Authority & History Freeze (Phases 1–3)', () => {
     data.vouchers.forEach((v) => db.saveVoucher(v));
     data.transactions.forEach((t) => db.saveCashBankTransaction(t));
 
+    const expUpiMissing: Expense = {
+      id: 'EXP-MIG-1',
+      category: 'General Operational',
+      title: 'Office Supplies',
+      amount: 1200,
+      taxableAmount: 1200,
+      gstRate: 0,
+      taxAmount: 0,
+      cgstAmount: 0,
+      sgstAmount: 0,
+      igstAmount: 0,
+      date: '2026-10-14',
+      paymentMode: 'UPI',
+      itcEligible: false,
+      createdAt: '2026-10-14T10:00:00.000Z',
+    };
+    const expCashMissing: Expense = {
+      ...expUpiMissing,
+      id: 'EXP-MIG-2',
+      title: 'Tea',
+      amount: 150,
+      taxableAmount: 150,
+      paymentMode: 'CASH',
+    };
+    const expUpiExplicit: Expense = {
+      ...expUpiMissing,
+      id: 'EXP-MIG-3',
+      title: 'SBI Internet',
+      amount: 500,
+      taxableAmount: 500,
+      paymentMode: 'UPI',
+      bankAccountId: sbi.id,
+      bankAccountName: sbi.accountName,
+    };
+    db.saveExpense(expUpiMissing);
+    db.saveExpense(expCashMissing);
+    db.saveExpense(expUpiExplicit);
+
+    // Simulate a device that already ran v1
+    localStorage.setItem('gst_account_attribution_v1', '2026-10-01T00:00:00.000Z');
+
     const before = computeCashBankSummary({
       accounts: db.getBankAccounts(),
       invoices: db.getInvoices(),
       purchases: db.getPurchases(),
-      expenses: [],
+      expenses: db.getExpenses(),
       vouchers: db.getVouchers(),
       transactions: db.getCashBankTransactions(),
     });
@@ -356,13 +402,14 @@ describe('Account Authority & History Freeze (Phases 1–3)', () => {
       purchases: 1,
       vouchers: 1,
       transactions: 1,
+      expenses: 2,
     });
 
     const after = computeCashBankSummary({
       accounts: db.getBankAccounts(),
       invoices: db.getInvoices(),
       purchases: db.getPurchases(),
-      expenses: [],
+      expenses: db.getExpenses(),
       vouchers: db.getVouchers(),
       transactions: db.getCashBankTransactions(),
     });
@@ -376,15 +423,21 @@ describe('Account Authority & History Freeze (Phases 1–3)', () => {
     expect(invExplicitAfter.paymentSplits![0].accountId).toBe(sbi.id);
     const vchExplicitAfter = db.getVouchers().find((v) => v.id === 'VCH-MIG-2')!;
     expect(vchExplicitAfter.entries[0].accountId).toBe(sbi.id);
+    const expExplicitAfter = db.getExpenses().find((e) => e.id === 'EXP-MIG-3')!;
+    expect(expExplicitAfter.bankAccountId).toBe(sbi.id);
 
     // Missing rows were frozen to defaultBank (hdfc) / ACC_CASH
     const invMissingAfter = db.getInvoices().find((i) => i.id === 'INV-MIG-1')!;
     expect(invMissingAfter.paymentSplits![0].accountId).toBe('ACC_CASH');
     expect(invMissingAfter.paymentSplits![1].accountId).toBe(hdfc.id);
+    const expUpiAfter = db.getExpenses().find((e) => e.id === 'EXP-MIG-1')!;
+    expect(expUpiAfter.bankAccountId).toBe(hdfc.id);
+    const expCashAfter = db.getExpenses().find((e) => e.id === 'EXP-MIG-2')!;
+    expect(expCashAfter.cashAccountId).toBe('ACC_CASH');
 
-    // Device-local marker persisted in localStorage (not SyncedSettings)
-    expect(localStorage.getItem('gst_account_attribution_v1')).toBeTruthy();
-    expect((db.getSettings() as unknown as Record<string, unknown>).gst_account_attribution_v1).toBeUndefined();
+    // Device-local v2 marker persisted in localStorage (not SyncedSettings)
+    expect(localStorage.getItem('gst_account_attribution_v2')).toBeTruthy();
+    expect((db.getSettings() as unknown as Record<string, unknown>).gst_account_attribution_v2).toBeUndefined();
 
     // Second run is skipped and changes nothing
     const report2 = runAccountAttributionMigration();
@@ -394,6 +447,7 @@ describe('Account Authority & History Freeze (Phases 1–3)', () => {
       purchases: 0,
       vouchers: 0,
       transactions: 0,
+      expenses: 0,
     });
   });
 
@@ -446,5 +500,54 @@ describe('Account Authority & History Freeze (Phases 1–3)', () => {
     // After filtering to SBI, Cash row is filtered out and SBI row remains
     const filteredText = container!.textContent || '';
     expect(filteredText).toContain('600');
+  });
+
+  it('Startup self-heal: promotes first BANK to isDefault once when none is default, respects pending migration, existing default, and cash-only store', () => {
+    const cashOnly: BankAccount = {
+      id: 'ACC_CASH',
+      accountName: 'Cash in Hand',
+      accountType: 'CASH',
+      openingBalance: 1000,
+      createdAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+    };
+
+    // 1. Attribution migration still pending -> must not run
+    db.saveBankAccount({ ...hdfc, isDefault: false });
+    db.saveBankAccount({ ...sbi, isDefault: false });
+    const saveSpy = vi.spyOn(db, 'saveBankAccount');
+    expect(ensurePrimaryBankDefault()).toEqual({ updated: false });
+    expect(saveSpy).not.toHaveBeenCalled();
+
+    // 2. Cash-only store (after migration) -> untouched
+    testStorage.clear();
+    inMemoryDocs.clear();
+    localStorage.setItem(ACCOUNT_ATTRIBUTION_MARKER_KEY, '2026-10-15T00:00:00.000Z');
+    db.saveBankAccount(cashOnly);
+    saveSpy.mockClear();
+    expect(ensurePrimaryBankDefault()).toEqual({ updated: false });
+    expect(saveSpy).not.toHaveBeenCalled();
+
+    // 3. Two BANK accounts with none default -> first bank becomes default exactly once
+    db.saveBankAccount({ ...hdfc, isDefault: false });
+    db.saveBankAccount({ ...sbi, isDefault: false });
+    saveSpy.mockClear();
+    expect(ensurePrimaryBankDefault()).toEqual({ updated: true, accountId: hdfc.id });
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(db.getBankAccounts().find((a) => a.id === hdfc.id)?.isDefault).toBe(true);
+    expect(db.getBankAccounts().find((a) => a.id === sbi.id)?.isDefault).toBe(false);
+
+    // Second call is idempotent no-op
+    saveSpy.mockClear();
+    expect(ensurePrimaryBankDefault()).toEqual({ updated: false });
+    expect(saveSpy).not.toHaveBeenCalled();
+
+    // 4. Existing default on second bank -> untouched
+    db.saveBankAccount({ ...hdfc, isDefault: false });
+    db.saveBankAccount({ ...sbi, isDefault: true });
+    saveSpy.mockClear();
+    expect(ensurePrimaryBankDefault()).toEqual({ updated: false });
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(db.getBankAccounts().find((a) => a.id === sbi.id)?.isDefault).toBe(true);
   });
 });
