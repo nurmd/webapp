@@ -1,15 +1,15 @@
 {
-  "version": "1.2.107",
+  "version": "1.2.108",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-16T15:35:44.602Z",
+  "buildTime": "2026-12-17T05:18:15.209Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
+    "bank statement must use the stored vouchers",
+    "reconcile the passbook and label its running balance",
+    "propagate payment edits on an invoice to its linked Payment In/Out voucher",
+    "make the bank account selectable for UPI and simplify the Payment In preview",
     "make money readable and controls tappable at phone width",
-    "stop double-counting an unallocated receipt against the invoice it paid",
-    "ban explicit any at the money and persistence boundary",
-    "coalesce conflict sweeps into one scan and gate on coverage",
-    "cover money registers and use local calendar dates",
-    "block deleting parties and bank accounts that are referenced"
+    "stop double-counting an unallocated receipt against the invoice it paid"
   ]
 }
