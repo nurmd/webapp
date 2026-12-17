@@ -74,6 +74,46 @@ interface TableGridInvoiceModalProps {
   onPartyCreated?: (party: Party) => void;
 }
 
+export function hasInvoicePaymentChanged(prev: Invoice, next: Invoice): boolean {
+  if (Number((prev.paidAmount || 0).toFixed(2)) !== Number((next.paidAmount || 0).toFixed(2))) {
+    return true;
+  }
+  if ((prev.paymentMode || '') !== (next.paymentMode || '')) {
+    return true;
+  }
+  if (prev.date !== next.date) {
+    return true;
+  }
+
+  const normalizeSplits = (splits?: PaymentSplit[]) =>
+    (splits || []).map((s) => ({
+      mode: s.mode || '',
+      amount: Number((Number(s.amount) || 0).toFixed(2)),
+      accountId: s.accountId || '',
+      accountName: s.accountName || '',
+    }));
+
+  const prevSplitsSource =
+    prev.paymentSplits && prev.paymentSplits.length > 0
+      ? prev.paymentSplits
+      : parseSplitsFromInvoice(prev, prev.grandTotal);
+  const prevSplits = normalizeSplits(prevSplitsSource);
+  const nextSplits = normalizeSplits(next.paymentSplits);
+
+  if (prevSplits.length !== nextSplits.length) {
+    return true;
+  }
+  return prevSplits.some((p, idx) => {
+    const n = nextSplits[idx];
+    return (
+      p.mode !== n.mode ||
+      p.amount !== n.amount ||
+      p.accountId !== n.accountId ||
+      p.accountName !== n.accountName
+    );
+  });
+}
+
 export const TableGridInvoiceModal: React.FC<TableGridInvoiceModalProps> = ({
   company,
   parties,
@@ -1270,7 +1310,10 @@ export const TableGridInvoiceModal: React.FC<TableGridInvoiceModalProps> = ({
     if (!initialInvoice) {
       draftService.clearInvoiceDraft(effectiveInvoiceType);
     }
-    onSave(savedInvoice);
+    const paymentChanged = Boolean(
+      initialInvoice && hasInvoicePaymentChanged(initialInvoice, savedInvoice)
+    );
+    onSave(savedInvoice, paymentChanged ? { paymentChanged: true } : undefined);
   }, [validateInvoice, isSpecialDoc, constructInvoiceObject, buildPaymentOverride, onSave, initialInvoice, effectiveInvoiceType]);
 
   // "Pay & Save" from Action Dock: opens Payment Modal (special docs only)

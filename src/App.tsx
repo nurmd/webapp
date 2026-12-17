@@ -247,6 +247,90 @@ const ModalLoadingFallback: React.FC<{ title?: string }> = ({ title = 'Loading..
   </div>
 );
 
+export function reconcileInvoiceSourceVoucher(params: {
+  newInvoice: Invoice;
+  existingSourceVoucher: Voucher;
+  otherActiveLinked: Voucher[];
+  otherAllocatedTotal: number;
+  isSpecialDocument: boolean;
+  isUnpaidOrCancelled: boolean;
+}): void {
+  const {
+    newInvoice,
+    existingSourceVoucher,
+    otherActiveLinked,
+    otherAllocatedTotal,
+    isSpecialDocument,
+    isUnpaidOrCancelled,
+  } = params;
+
+  if (!isSpecialDocument && existingSourceVoucher && otherActiveLinked.length === 0) {
+    const newSourceAmount = Number(((newInvoice.paidAmount || 0) - otherAllocatedTotal).toFixed(2));
+    if (isUnpaidOrCancelled || newSourceAmount <= 0) {
+      const rev = createReversalVoucher({
+        originalVoucher: existingSourceVoucher,
+        reason: `Reversal of source receipt #${existingSourceVoucher.voucherNumber} for invoice #${newInvoice.invoiceNumber}`,
+      });
+      db.saveVoucher(rev);
+      db.saveVoucher({
+        ...existingSourceVoucher,
+        isReversed: true,
+        reversalVoucherId: rev.id,
+      });
+    } else {
+      const { paymentSplits: sourceSplits, paymentMode: sourceMode } = resolveSourceVoucherSplits(
+        newSourceAmount,
+        newInvoice.paymentSplits,
+        newInvoice.paymentMode
+      );
+
+      const updatedSourceVoucher = createPaymentReceiptVoucher({
+        voucherId: existingSourceVoucher.id,
+        receiptNumber: existingSourceVoucher.voucherNumber.replace(/^VCH-RCPT-/, ''),
+        date: newInvoice.date,
+        customerName: newInvoice.partyName,
+        customerId: newInvoice.partyId || 'ACC_CASH',
+        amount: newSourceAmount,
+        paymentMode: sourceMode,
+        paymentSplits: sourceSplits,
+        narration: `Upfront payment received for Invoice #${newInvoice.invoiceNumber}`,
+      });
+
+      const entriesSignature = (entries: Voucher['entries']) =>
+        entries
+          .filter((e) => e.debit > 0 && e.accountId !== 'ACC_EXPENSE_DISCOUNT')
+          .map((e) => `${e.accountId}|${Number(e.debit).toFixed(2)}|${e.narration || ''}`)
+          .join(';');
+
+      const paymentDetailsChanged =
+        newSourceAmount !== existingSourceVoucher.totalAmount ||
+        newInvoice.date !== existingSourceVoucher.date ||
+        newInvoice.partyId !== existingSourceVoucher.partyId ||
+        entriesSignature(updatedSourceVoucher.entries) !== entriesSignature(existingSourceVoucher.entries);
+
+      if (paymentDetailsChanged) {
+        updatedSourceVoucher.partyId = newInvoice.partyId;
+        updatedSourceVoucher.partyName = newInvoice.partyName;
+        updatedSourceVoucher.sourceDocumentType = 'INVOICE';
+        updatedSourceVoucher.sourceDocumentId = newInvoice.id;
+        updatedSourceVoucher.sourceDocumentNumber = newInvoice.invoiceNumber;
+        updatedSourceVoucher.allocationMode = 'SOURCE_DOCUMENT';
+        updatedSourceVoucher.paymentAllocations = [
+          {
+            documentType: 'INVOICE',
+            documentId: newInvoice.id,
+            documentNumber: newInvoice.invoiceNumber,
+            amount: newSourceAmount,
+            date: newInvoice.date,
+          },
+        ];
+
+        db.savePaymentVoucher(updatedSourceVoucher, { skipDocumentUpdate: true });
+      }
+    }
+  }
+}
+
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [activeUser, setActiveUser] = useState<UserProfile>(rbac.getActiveUser());
@@ -778,56 +862,15 @@ export const App: React.FC = () => {
         }
       } else if (options?.paymentChanged) {
         // Only reconcile/create/update/reverse source vouchers when paymentChanged is true
-        if (!isSpecialDocument && existingSourceVoucher && otherActiveLinked.length === 0) {
-          const newSourceAmount = Number(((newInvoice.paidAmount || 0) - otherAllocatedTotal).toFixed(2));
-          if (isUnpaidOrCancelled || newSourceAmount <= 0) {
-            const rev = createReversalVoucher({
-              originalVoucher: existingSourceVoucher,
-              reason: `Reversal of source receipt #${existingSourceVoucher.voucherNumber} for invoice #${newInvoice.invoiceNumber}`,
-            });
-            db.saveVoucher(rev);
-            db.saveVoucher({
-              ...existingSourceVoucher,
-              isReversed: true,
-              reversalVoucherId: rev.id,
-            });
-          } else if (newSourceAmount !== existingSourceVoucher.totalAmount || newInvoice.date !== existingSourceVoucher.date || newInvoice.partyId !== existingSourceVoucher.partyId) {
-            const { paymentSplits: sourceSplits, paymentMode: sourceMode } = resolveSourceVoucherSplits(
-              newSourceAmount,
-              newInvoice.paymentSplits,
-              newInvoice.paymentMode
-            );
-
-            const updatedSourceVoucher = createPaymentReceiptVoucher({
-              voucherId: existingSourceVoucher.id,
-              receiptNumber: existingSourceVoucher.voucherNumber.replace(/^VCH-RCPT-/, ''),
-              date: newInvoice.date,
-              customerName: newInvoice.partyName,
-              customerId: newInvoice.partyId || 'ACC_CASH',
-              amount: newSourceAmount,
-              paymentMode: sourceMode,
-              paymentSplits: sourceSplits,
-              narration: `Upfront payment received for Invoice #${newInvoice.invoiceNumber}`,
-            });
-
-            updatedSourceVoucher.partyId = newInvoice.partyId;
-            updatedSourceVoucher.partyName = newInvoice.partyName;
-            updatedSourceVoucher.sourceDocumentType = 'INVOICE';
-            updatedSourceVoucher.sourceDocumentId = newInvoice.id;
-            updatedSourceVoucher.sourceDocumentNumber = newInvoice.invoiceNumber;
-            updatedSourceVoucher.allocationMode = 'SOURCE_DOCUMENT';
-            updatedSourceVoucher.paymentAllocations = [
-              {
-                documentType: 'INVOICE',
-                documentId: newInvoice.id,
-                documentNumber: newInvoice.invoiceNumber,
-                amount: newSourceAmount,
-                date: newInvoice.date,
-              },
-            ];
-
-            db.savePaymentVoucher(updatedSourceVoucher, { skipDocumentUpdate: true });
-          }
+        if (existingSourceVoucher) {
+          reconcileInvoiceSourceVoucher({
+            newInvoice,
+            existingSourceVoucher,
+            otherActiveLinked,
+            otherAllocatedTotal,
+            isSpecialDocument,
+            isUnpaidOrCancelled,
+          });
         }
       }
       // If !options?.paymentChanged and not cancelled/order: plain save leaves linked vouchers untouched
