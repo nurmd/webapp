@@ -722,19 +722,13 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
                     : 'bg-gradient-to-b from-rose-500/10 via-rose-500/5 to-transparent border-rose-500/25'
                 }`}
               >
-                <div className="flex items-center justify-between w-full mb-1">
+                <div className="flex items-center justify-center w-full mb-1">
                   <span
                     className={`text-[10px] font-black uppercase tracking-wider ${
                       isReceipt ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                     }`}
                   >
                     {isReceipt ? 'Amount Received' : 'Amount Paid'}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-surface-container-high/80 text-on-surface-variant">
-                    <span className="material-symbols-outlined text-[13px] text-emerald-600 dark:text-emerald-400">
-                      check_circle
-                    </span>
-                    <span>Recorded</span>
                   </span>
                 </div>
 
@@ -753,11 +747,24 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
                     <span className="material-symbols-outlined text-[13px]">calendar_today</span>
                     <span>{formatDate(editDate || editingLedgerEntry.date)}</span>
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-medium flex items-center gap-1 whitespace-nowrap shrink-0">
+                  <span
+                    data-testid="voucher-method-chip"
+                    className="px-2.5 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-medium flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
                     <span className="material-symbols-outlined text-[13px]">
                       {editMode === 'CASH' ? 'payments' : editMode === 'BANK' ? 'account_balance' : editMode === 'SPLIT' ? 'call_split' : 'qr_code_2'}
                     </span>
-                    <span>{editMode === 'BANK' ? `Bank (${selectedBankName})` : editMode}</span>
+                    <span>
+                      {editMode === 'CASH'
+                        ? 'Cash'
+                        : editMode === 'SPLIT'
+                        ? 'Split'
+                        : editMode === 'BANK'
+                        ? `Bank · ${selectedBankName}`
+                        : editMode === 'UPI'
+                        ? `UPI · ${selectedBankName}`
+                        : editMode}
+                    </span>
                   </span>
                 </div>
 
@@ -778,20 +785,6 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
 
               {/* Party & Balance Card */}
               <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/30 flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
-                    Party Details
-                  </span>
-                  {party.phone && (
-                    <a
-                      href={`tel:${party.phone}`}
-                      className="text-[11px] font-bold text-secondary flex items-center gap-1 hover:underline cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[13px]">call</span>
-                      <span>{party.phone}</span>
-                    </a>
-                  )}
-                </div>
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-8 h-8 rounded-full bg-secondary/15 text-secondary flex items-center justify-center font-black text-xs flex-shrink-0">
@@ -801,9 +794,20 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
                       <span className="font-bold text-sm text-on-surface block truncate">
                         {party.name}
                       </span>
-                      <span className="text-[10px] font-medium text-on-surface-variant">
-                        {party.type === 'CUSTOMER' ? 'Customer' : 'Supplier'}
-                      </span>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[10px] font-medium text-on-surface-variant">
+                          {party.type === 'CUSTOMER' ? 'Customer' : 'Supplier'}
+                        </span>
+                        {party.phone && (
+                          <a
+                            href={`tel:${party.phone}`}
+                            className="text-[11px] font-bold text-secondary flex items-center gap-1 hover:underline cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[13px]">call</span>
+                            <span>{party.phone}</span>
+                          </a>
+                        )}
+                      </div>
                     </div>
                   </div>
                   {partyTotalDue !== null && !isNaN(partyTotalDue) && (
@@ -826,53 +830,46 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
               </div>
 
               {/* Payment Details & Notes Card */}
-              <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/30 flex flex-col gap-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
-                    Payment Method
-                  </span>
-                  <span className="font-bold text-on-surface">
-                    {editMode === 'BANK' ? `Bank (${selectedBankName})` : editMode}
-                  </span>
-                </div>
-
-                {editMode === 'SPLIT' && (
-                  <div className="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 flex flex-col gap-1.5">
-                    <span className="text-[10px] font-bold text-on-surface-variant flex items-center gap-1">
-                      <span className="material-symbols-outlined text-[13px] text-secondary">call_split</span>
-                      <span>Split Tender Breakdown</span>
-                    </span>
-                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar text-xs py-0.5">
-                      {parseFloat(editSplitCash) > 0 && (
-                        <span className="px-2 py-0.5 rounded-lg bg-surface border border-outline-variant/25 font-bold text-on-surface whitespace-nowrap shrink-0">
-                          Cash: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitCash))}</span>
-                        </span>
-                      )}
-                      {parseFloat(editSplitUPI) > 0 && (
-                        <span className="px-2 py-0.5 rounded-lg bg-surface border border-outline-variant/25 font-bold text-on-surface whitespace-nowrap shrink-0">
-                          UPI: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitUPI))}</span>
-                        </span>
-                      )}
-                      {parseFloat(editSplitBank) > 0 && (
-                        <span className="px-2 py-0.5 rounded-lg bg-surface border border-outline-variant/25 font-bold text-on-surface whitespace-nowrap shrink-0">
-                          Bank: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitBank))}</span>
-                        </span>
-                      )}
+              {(editMode === 'SPLIT' || Boolean(editNotes || editingLedgerEntry.description || editingLedgerEntry.rawVoucher?.narration)) && (
+                <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/30 flex flex-col gap-2 text-xs">
+                  {editMode === 'SPLIT' && (
+                    <div className="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 flex flex-col gap-1.5">
+                      <span className="text-[10px] font-bold text-on-surface-variant flex items-center gap-1">
+                        <span className="material-symbols-outlined text-[13px] text-secondary">call_split</span>
+                        <span>Split Tender Breakdown</span>
+                      </span>
+                      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar text-xs py-0.5">
+                        {parseFloat(editSplitCash) > 0 && (
+                          <span className="px-2 py-0.5 rounded-lg bg-surface border border-outline-variant/25 font-bold text-on-surface whitespace-nowrap shrink-0">
+                            Cash: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitCash))}</span>
+                          </span>
+                        )}
+                        {parseFloat(editSplitUPI) > 0 && (
+                          <span className="px-2 py-0.5 rounded-lg bg-surface border border-outline-variant/25 font-bold text-on-surface whitespace-nowrap shrink-0">
+                            UPI: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitUPI))}</span>
+                          </span>
+                        )}
+                        {parseFloat(editSplitBank) > 0 && (
+                          <span className="px-2 py-0.5 rounded-lg bg-surface border border-outline-variant/25 font-bold text-on-surface whitespace-nowrap shrink-0">
+                            Bank: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitBank))}</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {(editNotes || editingLedgerEntry.description || editingLedgerEntry.rawVoucher?.narration) && (
-                  <div className="pt-2 border-t border-outline-variant/15 flex flex-col gap-0.5">
-                    <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
-                      Notes / Remarks
-                    </span>
-                    <p className="text-xs text-on-surface italic bg-surface-container/50 p-2.5 rounded-xl border border-outline-variant/15 leading-relaxed">
-                      "{editNotes || editingLedgerEntry.description || editingLedgerEntry.rawVoucher?.narration}"
-                    </p>
-                  </div>
-                )}
-              </div>
+                  {(editNotes || editingLedgerEntry.description || editingLedgerEntry.rawVoucher?.narration) && (
+                    <div className={`${editMode === 'SPLIT' ? 'pt-2 border-t border-outline-variant/15 ' : ''}flex flex-col gap-0.5`}>
+                      <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
+                        Notes / Remarks
+                      </span>
+                      <p className="text-xs text-on-surface italic bg-surface-container/50 p-2.5 rounded-xl border border-outline-variant/15 leading-relaxed">
+                        "{editNotes || editingLedgerEntry.description || editingLedgerEntry.rawVoucher?.narration}"
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Linked Documents (Invoice / Purchase / Allocations) */}
               {renderLinkedDocs()}
@@ -881,9 +878,9 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
             {/* Read-Only Actions Footer */}
             <div className="flex items-center justify-between gap-2 p-3.5 border-t border-outline-variant/20 bg-surface-container-lowest/90 backdrop-blur-xs flex-shrink-0">
               {(editingLedgerEntry.rawVoucher || editingLedgerEntry.id.startsWith('pay-inv-') || editingLedgerEntry.id.startsWith('pay-pur-') || editingLedgerEntry.isOpening) ? (
-                <button type="button" onClick={handleDeleteLedgerItem} className="px-3 py-2 rounded-xl bg-error/10 hover:bg-error/20 text-error font-bold text-xs flex items-center gap-1 active:scale-95 transition-all cursor-pointer" title="Delete transaction">
+                <button type="button" onClick={handleDeleteLedgerItem} className="px-2.5 sm:px-3 py-2 rounded-xl bg-error/10 hover:bg-error/20 text-error font-bold text-xs flex items-center gap-1 active:scale-95 transition-all cursor-pointer shrink-0" title="Delete transaction" aria-label="Delete transaction">
                   <span className="material-symbols-outlined text-[16px]">delete</span>
-                  <span>Delete</span>
+                  <span className="hidden sm:inline">Delete</span>
                 </button>
               ) : <div />}
 
@@ -961,7 +958,7 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
               {/* Payment Mode & Bank Account */}
               {(editingLedgerEntry.rawVoucher || editingLedgerEntry.paymentMode) && (
                 <div className="flex flex-col gap-2.5">
-                  <div className={`grid gap-2.5 ${editMode === 'BANK' ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                  <div className={`grid gap-2.5 ${editMode === 'UPI' || editMode === 'BANK' ? 'grid-cols-2' : 'grid-cols-1'}`}>
                     <div className="flex flex-col gap-1">
                       <label htmlFor="voucher-edit-mode-select" className="text-[11px] font-bold text-on-surface-variant">
                         Payment Mode
@@ -990,10 +987,10 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
                       </select>
                     </div>
 
-                    {editMode === 'BANK' && (
+                    {(editMode === 'UPI' || editMode === 'BANK') && (
                       <div className="flex flex-col gap-1 animate-in fade-in">
                         <label htmlFor="voucher-bank-select" className="text-[11px] font-bold text-on-surface-variant truncate">
-                          {editType === 'IN' ? 'Deposit to Bank' : 'Pay from Bank'}
+                          {editType === 'IN' ? 'Received in' : 'Paid from'}
                         </label>
                         <select
                           id="voucher-bank-select"
