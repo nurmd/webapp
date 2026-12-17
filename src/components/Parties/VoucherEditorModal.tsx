@@ -104,6 +104,7 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
     editBankAccountId,
     setEditBankAccountId,
     selectedBankName,
+    previewBankName,
     partyTotalDue,
     populateForm,
     totalSettled,
@@ -258,16 +259,19 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
         const u = parseFloat(editSplitUPI) || 0;
         const b = parseFloat(editSplitBank) || 0;
         const bankSum = Number((u + b).toFixed(2));
+        const selectedBank = availableBankAccounts.find((a) => a.id === editBankAccountId) || availableBankAccounts[0];
+        const bankAccId = selectedBank?.id || 'ACC_BANK';
+        const bankAccName = selectedBank?.accountName || 'Bank Account';
 
         if (editType === 'IN') {
           if (c > 0) entries.push({ accountId: 'ACC_CASH', accountName: 'Cash-in-hand', debit: c, credit: 0, narration: 'Payment received via CASH' });
-          if (bankSum > 0) entries.push({ accountId: 'ACC_BANK', accountName: 'Bank Account', debit: bankSum, credit: 0, narration: 'Payment received via BANK/UPI' });
+          if (bankSum > 0) entries.push({ accountId: bankAccId, accountName: bankAccName, debit: bankSum, credit: 0, narration: 'Payment received via BANK/UPI' });
           if (disc > 0) entries.push({ accountId: 'ACC_EXPENSE_DISCOUNT', accountName: 'Discount Allowed', debit: disc, credit: 0, narration: 'Cash discount allowed' });
           entries.push({ accountId: party.id, accountName: party.name, debit: 0, credit: totalSettled, narration: editNotes || v.narration });
         } else {
           entries.push({ accountId: party.id, accountName: party.name, debit: totalSettled, credit: 0, narration: editNotes || v.narration });
           if (c > 0) entries.push({ accountId: 'ACC_CASH', accountName: 'Cash-in-hand', debit: 0, credit: c, narration: 'Paid via CASH' });
-          if (bankSum > 0) entries.push({ accountId: 'ACC_BANK', accountName: 'Bank Account', debit: 0, credit: bankSum, narration: 'Paid via BANK/UPI' });
+          if (bankSum > 0) entries.push({ accountId: bankAccId, accountName: bankAccName, debit: 0, credit: bankSum, narration: 'Paid via BANK/UPI' });
           if (disc > 0) entries.push({ accountId: 'ACC_INCOME_DISCOUNT', accountName: 'Discount Received', debit: 0, credit: disc, narration: 'Cash discount received' });
         }
       } else {
@@ -760,9 +764,9 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
                         : editMode === 'SPLIT'
                         ? 'Split'
                         : editMode === 'BANK'
-                        ? `Bank · ${selectedBankName}`
+                        ? `Bank · ${previewBankName}`
                         : editMode === 'UPI'
-                        ? `UPI · ${selectedBankName}`
+                        ? `UPI · ${previewBankName}`
                         : editMode}
                     </span>
                   </span>
@@ -841,17 +845,17 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
                       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar text-xs py-0.5">
                         {parseFloat(editSplitCash) > 0 && (
                           <span className="px-2 py-0.5 rounded-lg bg-surface border border-outline-variant/25 font-bold text-on-surface whitespace-nowrap shrink-0">
-                            Cash: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitCash))}</span>
+                            Cash · Cash in Hand: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitCash))}</span>
                           </span>
                         )}
                         {parseFloat(editSplitUPI) > 0 && (
                           <span className="px-2 py-0.5 rounded-lg bg-surface border border-outline-variant/25 font-bold text-on-surface whitespace-nowrap shrink-0">
-                            UPI: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitUPI))}</span>
+                            UPI · {previewBankName}: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitUPI))}</span>
                           </span>
                         )}
                         {parseFloat(editSplitBank) > 0 && (
                           <span className="px-2 py-0.5 rounded-lg bg-surface border border-outline-variant/25 font-bold text-on-surface whitespace-nowrap shrink-0">
-                            Bank: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitBank))}</span>
+                            Bank · {previewBankName}: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitBank))}</span>
                           </span>
                         )}
                       </div>

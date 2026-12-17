@@ -12,11 +12,24 @@ import { toPaise, fromPaise, addPaise, subPaise, comparePaise } from '../money.t
 import { readPaiseOr } from './paisePersistence.ts';
 import { todayLocalISODate } from '../utils/localDate.ts';
 
+export const LEGACY_BANK_ACCOUNT_ID = 'ACC_BANK_LEGACY';
+export const LEGACY_BANK_ACCOUNT_NAME = 'Legacy Bank (unassigned)';
+
+export const LEGACY_BANK_VIRTUAL_ACCOUNT: BankAccount = {
+  id: LEGACY_BANK_ACCOUNT_ID,
+  accountName: LEGACY_BANK_ACCOUNT_NAME,
+  accountType: 'BANK',
+  openingBalance: 0,
+  createdAt: '',
+  updatedAt: '',
+};
+
 export interface CashBankFinancialSummary {
   totalLiquidBalance: number;
   totalCashBalance: number;
   totalBankBalance: number;
   accountBalances: Record<string, number>;
+  virtualAccounts?: BankAccount[];
   todayInflow: number;
   todayOutflow: number;
   ledgerEntries: UnifiedLedgerEntry[];
@@ -36,17 +49,6 @@ export function computeCashBankSummary(params: {
   const expenses = params.expenses || [];
   const vouchers = params.vouchers || [];
   const transactions = params.transactions || [];
-
-  // Identify primary / default bank account
-  const defaultBank = accounts.find((a) => a && a.accountType === 'BANK' && a.isDefault) ||
-    accounts.find((a) => a && a.accountType === 'BANK') || {
-      id: 'ACC_BANK_DEFAULT',
-      accountName: 'Primary Bank Account',
-      accountType: 'BANK' as const,
-      openingBalance: 0,
-      createdAt: '',
-      updatedAt: '',
-    };
 
   // 1. Initialize balances with opening balances (in paise)
   const balancesPaise: Record<string, number> = {};
@@ -167,10 +169,10 @@ export function computeCashBankSummary(params: {
             const splitPaise = Math.round((toPaise(s.amount) * unvoucheredPaidPaise) / totalSplitsPaise);
             if (comparePaise(splitPaise, 0) <= 0) return;
             const isCash = s.mode === 'CASH';
-            const targetAccId = isCash ? 'ACC_CASH' : (s.accountId || inv.bankAccountId || defaultBank.id);
+            const targetAccId = isCash ? 'ACC_CASH' : (s.accountId || inv.bankAccountId || LEGACY_BANK_ACCOUNT_ID);
             const targetAccName = isCash
               ? 'Cash in Hand'
-              : (s.accountName || accounts.find((a) => a.id === targetAccId)?.accountName || inv.bankAccountName || defaultBank.accountName);
+              : (s.accountName || accounts.find((a) => a.id === targetAccId)?.accountName || inv.bankAccountName || LEGACY_BANK_ACCOUNT_NAME);
 
             balancesPaise[targetAccId] = isCreditNote
               ? subPaise(balancesPaise[targetAccId] || 0, splitPaise)
@@ -205,10 +207,10 @@ export function computeCashBankSummary(params: {
           });
         } else {
           const isCash = inv.paymentMode === 'CASH';
-          const targetAccId = isCash ? 'ACC_CASH' : (inv.bankAccountId || defaultBank.id);
+          const targetAccId = isCash ? 'ACC_CASH' : (inv.bankAccountId || LEGACY_BANK_ACCOUNT_ID);
           const targetAccName = isCash
             ? 'Cash in Hand'
-            : (accounts.find((a) => a.id === targetAccId)?.accountName || inv.bankAccountName || defaultBank.accountName);
+            : (accounts.find((a) => a.id === targetAccId)?.accountName || inv.bankAccountName || LEGACY_BANK_ACCOUNT_NAME);
 
           balancesPaise[targetAccId] = isCreditNote
             ? subPaise(balancesPaise[targetAccId] || 0, unvoucheredPaidPaise)
@@ -338,10 +340,10 @@ export function computeCashBankSummary(params: {
             const splitPaise = Math.round((toPaise(s.amount) * unvoucheredPaidPaise) / totalSplitsPaise);
             if (comparePaise(splitPaise, 0) <= 0) return;
             const isCash = s.mode === 'CASH';
-            const targetAccId = isCash ? 'ACC_CASH' : (s.accountId || pur.bankAccountId || defaultBank.id);
+            const targetAccId = isCash ? 'ACC_CASH' : (s.accountId || pur.bankAccountId || LEGACY_BANK_ACCOUNT_ID);
             const targetAccName = isCash
               ? 'Cash in Hand'
-              : (s.accountName || accounts.find((a) => a.id === targetAccId)?.accountName || pur.bankAccountName || defaultBank.accountName);
+              : (s.accountName || accounts.find((a) => a.id === targetAccId)?.accountName || pur.bankAccountName || LEGACY_BANK_ACCOUNT_NAME);
 
             balancesPaise[targetAccId] = isPurchaseReturn
               ? addPaise(balancesPaise[targetAccId] || 0, splitPaise)
@@ -376,10 +378,10 @@ export function computeCashBankSummary(params: {
           });
         } else {
           const isCash = pur.paymentMode === 'CASH';
-          const targetAccId = isCash ? 'ACC_CASH' : (pur.bankAccountId || defaultBank.id);
+          const targetAccId = isCash ? 'ACC_CASH' : (pur.bankAccountId || LEGACY_BANK_ACCOUNT_ID);
           const targetAccName = isCash
             ? 'Cash in Hand'
-            : (accounts.find((a) => a.id === targetAccId)?.accountName || pur.bankAccountName || defaultBank.accountName);
+            : (accounts.find((a) => a.id === targetAccId)?.accountName || pur.bankAccountName || LEGACY_BANK_ACCOUNT_NAME);
 
           balancesPaise[targetAccId] = isPurchaseReturn
             ? addPaise(balancesPaise[targetAccId] || 0, unvoucheredPaidPaise)
@@ -422,10 +424,10 @@ export function computeCashBankSummary(params: {
     const expPaise = readPaiseOr(exp, 'amount', 0);
     if (comparePaise(expPaise, 0) > 0) {
       const isCash = exp.paymentMode === 'CASH';
-      const targetAccId = isCash ? 'ACC_CASH' : (exp.bankAccountId || defaultBank.id);
+      const targetAccId = isCash ? 'ACC_CASH' : (exp.bankAccountId || LEGACY_BANK_ACCOUNT_ID);
       const targetAccName = isCash
         ? 'Cash in Hand'
-        : (accounts.find((a) => a && a.id === targetAccId)?.accountName || exp.bankAccountName || defaultBank.accountName);
+        : (accounts.find((a) => a && a.id === targetAccId)?.accountName || exp.bankAccountName || LEGACY_BANK_ACCOUNT_NAME);
 
       balancesPaise[targetAccId] = subPaise(balancesPaise[targetAccId] || 0, expPaise);
 
@@ -469,8 +471,11 @@ export function computeCashBankSummary(params: {
       cashOrBankEntries.forEach((entry, idx) => {
         const isCash = entry.accountId === 'ACC_CASH';
         const matchedAcc = accounts.find((a) => a && a.id === entry.accountId);
-        const targetAccId = isCash ? 'ACC_CASH' : (matchedAcc?.id || (entry.accountId && entry.accountId !== 'ACC_BANK' ? entry.accountId : defaultBank.id));
-        const targetAccName = isCash ? 'Cash in Hand' : (matchedAcc?.accountName || entry.accountName || defaultBank.accountName);
+        const isGenericBank = !entry.accountId || entry.accountId === 'ACC_BANK' || entry.accountId === 'ACC_BANK_DEFAULT';
+        const targetAccId = isCash ? 'ACC_CASH' : (matchedAcc?.id || (!isGenericBank ? entry.accountId : LEGACY_BANK_ACCOUNT_ID));
+        const targetAccName = isCash
+          ? 'Cash in Hand'
+          : (matchedAcc?.accountName || (targetAccId === LEGACY_BANK_ACCOUNT_ID ? LEGACY_BANK_ACCOUNT_NAME : entry.accountName) || LEGACY_BANK_ACCOUNT_NAME);
         const amtPaise = readPaiseOr(entry, 'debit', 0);
 
         balancesPaise[targetAccId] = addPaise(balancesPaise[targetAccId] || 0, amtPaise);
@@ -506,8 +511,11 @@ export function computeCashBankSummary(params: {
       cashOrBankEntries.forEach((entry, idx) => {
         const isCash = entry.accountId === 'ACC_CASH';
         const matchedAcc = accounts.find((a) => a && a.id === entry.accountId);
-        const targetAccId = isCash ? 'ACC_CASH' : (matchedAcc?.id || (entry.accountId && entry.accountId !== 'ACC_BANK' ? entry.accountId : defaultBank.id));
-        const targetAccName = isCash ? 'Cash in Hand' : (matchedAcc?.accountName || entry.accountName || defaultBank.accountName);
+        const isGenericBank = !entry.accountId || entry.accountId === 'ACC_BANK' || entry.accountId === 'ACC_BANK_DEFAULT';
+        const targetAccId = isCash ? 'ACC_CASH' : (matchedAcc?.id || (!isGenericBank ? entry.accountId : LEGACY_BANK_ACCOUNT_ID));
+        const targetAccName = isCash
+          ? 'Cash in Hand'
+          : (matchedAcc?.accountName || (targetAccId === LEGACY_BANK_ACCOUNT_ID ? LEGACY_BANK_ACCOUNT_NAME : entry.accountName) || LEGACY_BANK_ACCOUNT_NAME);
         const amtPaise = readPaiseOr(entry, 'credit', 0);
 
         balancesPaise[targetAccId] = subPaise(balancesPaise[targetAccId] || 0, amtPaise);
@@ -535,12 +543,17 @@ export function computeCashBankSummary(params: {
       const creditEntry = vEntries.find((e) => e && comparePaise(readPaiseOr(e, 'credit', 0), 0) > 0);
       const debitEntry = vEntries.find((e) => e && comparePaise(readPaiseOr(e, 'debit', 0), 0) > 0);
       if (creditEntry && debitEntry) {
-        const fromAccId = creditEntry.accountId || 'ACC_CASH';
-        const toAccId = debitEntry.accountId || defaultBank.id;
-        const fromAcc = accounts.find((a) => a.id === fromAccId);
+        const rawFromId = creditEntry.accountId || 'ACC_CASH';
+        const fromAcc = accounts.find((a) => a.id === rawFromId);
+        const fromAccId = (rawFromId === 'ACC_BANK' || rawFromId === 'ACC_BANK_DEFAULT') && !fromAcc ? LEGACY_BANK_ACCOUNT_ID : rawFromId;
+        const rawToId = debitEntry.accountId;
+        const toAccDirect = accounts.find((a) => a.id === rawToId);
+        const toAccId = !rawToId || ((rawToId === 'ACC_BANK' || rawToId === 'ACC_BANK_DEFAULT') && !toAccDirect)
+          ? LEGACY_BANK_ACCOUNT_ID
+          : rawToId;
         const toAcc = accounts.find((a) => a.id === toAccId);
-        const fromName = fromAcc?.accountName || creditEntry.accountName || (fromAccId === 'ACC_CASH' ? 'Cash in Hand' : 'Cash');
-        const toName = toAcc?.accountName || debitEntry.accountName || defaultBank.accountName;
+        const fromName = fromAcc?.accountName || (fromAccId === LEGACY_BANK_ACCOUNT_ID ? LEGACY_BANK_ACCOUNT_NAME : creditEntry.accountName) || (fromAccId === 'ACC_CASH' ? 'Cash in Hand' : 'Cash');
+        const toName = toAcc?.accountName || (toAccId === LEGACY_BANK_ACCOUNT_ID ? LEGACY_BANK_ACCOUNT_NAME : debitEntry.accountName) || LEGACY_BANK_ACCOUNT_NAME;
         const amtPaise = readPaiseOr(debitEntry, 'debit', 0) || readPaiseOr(creditEntry, 'credit', 0) || toPaise(v.totalAmount || 0);
         const dateStr = v.date || todayStr;
 
@@ -605,7 +618,7 @@ export function computeCashBankSummary(params: {
     if (txn.type === 'DEPOSIT') {
       // Cash -> Bank
       const fromId = txn.fromAccountId || 'ACC_CASH';
-      const toId = txn.toAccountId || defaultBank.id;
+      const toId = txn.toAccountId || LEGACY_BANK_ACCOUNT_ID;
 
       balancesPaise[fromId] = subPaise(balancesPaise[fromId] || 0, amtPaise);
       balancesPaise[toId] = addPaise(balancesPaise[toId] || 0, amtPaise);
@@ -613,7 +626,7 @@ export function computeCashBankSummary(params: {
       const fromAcc = accounts.find((a) => a.id === fromId);
       const toAcc = accounts.find((a) => a.id === toId);
       const fromName = fromAcc?.accountName || (fromId === 'ACC_CASH' ? 'Cash in Hand' : 'Cash');
-      const toName = toAcc?.accountName || defaultBank.accountName;
+      const toName = toAcc?.accountName || LEGACY_BANK_ACCOUNT_NAME;
 
       entries.push({
         id: `LEDGER-TXN-OUT-${txn.id}`,
@@ -658,7 +671,7 @@ export function computeCashBankSummary(params: {
       });
     } else if (txn.type === 'WITHDRAWAL') {
       // Bank -> Cash
-      const fromId = txn.fromAccountId || defaultBank.id;
+      const fromId = txn.fromAccountId || LEGACY_BANK_ACCOUNT_ID;
       const toId = txn.toAccountId || 'ACC_CASH';
 
       balancesPaise[fromId] = subPaise(balancesPaise[fromId] || 0, amtPaise);
@@ -666,7 +679,7 @@ export function computeCashBankSummary(params: {
 
       const fromAcc = accounts.find((a) => a.id === fromId);
       const toAcc = accounts.find((a) => a.id === toId);
-      const fromName = fromAcc?.accountName || defaultBank.accountName;
+      const fromName = fromAcc?.accountName || LEGACY_BANK_ACCOUNT_NAME;
       const toName = toAcc?.accountName || (toId === 'ACC_CASH' ? 'Cash in Hand' : 'Cash');
 
       entries.push({
@@ -712,16 +725,16 @@ export function computeCashBankSummary(params: {
       });
     } else if (txn.type === 'TRANSFER') {
       // Bank A -> Bank B
-      const fromId = txn.fromAccountId || defaultBank.id;
-      const toId = txn.toAccountId || defaultBank.id;
+      const fromId = txn.fromAccountId || LEGACY_BANK_ACCOUNT_ID;
+      const toId = txn.toAccountId || LEGACY_BANK_ACCOUNT_ID;
 
       balancesPaise[fromId] = subPaise(balancesPaise[fromId] || 0, amtPaise);
       balancesPaise[toId] = addPaise(balancesPaise[toId] || 0, amtPaise);
 
       const fromAcc = accounts.find((a) => a.id === fromId);
       const toAcc = accounts.find((a) => a.id === toId);
-      const fromName = fromAcc?.accountName || 'Bank Account';
-      const toName = toAcc?.accountName || 'Bank Account';
+      const fromName = fromAcc?.accountName || LEGACY_BANK_ACCOUNT_NAME;
+      const toName = toAcc?.accountName || LEGACY_BANK_ACCOUNT_NAME;
 
       entries.push({
         id: `LEDGER-TXN-OUT-${txn.id}`,
@@ -833,6 +846,9 @@ export function computeCashBankSummary(params: {
 
   const totalLiquidBalancePaise = addPaise(totalCashBalancePaise, totalBankBalancePaise);
 
+  const virtualAccounts =
+    balancesPaise[LEGACY_BANK_ACCOUNT_ID] !== undefined ? [LEGACY_BANK_VIRTUAL_ACCOUNT] : [];
+
   return {
     totalLiquidBalance: fromPaise(totalLiquidBalancePaise),
     totalCashBalance: fromPaise(totalCashBalancePaise),
@@ -840,6 +856,7 @@ export function computeCashBankSummary(params: {
     accountBalances: Object.fromEntries(
       Object.entries(balancesPaise).map(([id, p]) => [id, fromPaise(p)])
     ),
+    virtualAccounts,
     todayInflow: fromPaise(todayInflowPaise),
     todayOutflow: fromPaise(todayOutflowPaise),
     ledgerEntries: entries,

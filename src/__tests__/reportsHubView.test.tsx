@@ -585,8 +585,9 @@ describe('Reports Hub & Dedicated Pages Redesign Integration Suite (reportsHubVi
     expect(container.textContent).toContain('₹ 1,00,000.00'); // SBI opening balance
 
     // Verify transactions and sequential running balance
+    // Unassigned bank rows route to ACC_BANK_LEGACY until migration, so SBI reflects only its explicit ₹5,000 deposit
     expect(container.textContent).toContain('Cash Deposit Received');
-    expect(container.textContent).toContain('₹ 77,100.00'); // Closing running balance
+    expect(container.textContent).toContain('₹ 1,05,000.00'); // Closing running balance
 
     // Verify Contra transfer From -> To visual route cues
     expect(container.textContent).toContain('CONTRA');
@@ -596,8 +597,8 @@ describe('Reports Hub & Dedicated Pages Redesign Integration Suite (reportsHubVi
 
     // Verify Summary Footer row
     expect(container.textContent).toContain('Total Withdrawals, Deposits & Closing Balance');
-    expect(container.textContent).toContain('-₹ 34,700.00');
-    expect(container.textContent).toContain('+₹ 11,800.00');
+    expect(container.textContent).toContain('-₹ 0.00');
+    expect(container.textContent).toContain('+₹ 5,000.00');
 
     // Verify Sort Order buttons exist and toggle works
     const newestFirstBtn = Array.from(container.querySelectorAll('button')).find((b) =>

@@ -8,7 +8,7 @@ import type { Voucher, PaymentAllocation, PaymentAllocationDocumentType } from '
 import type { Party } from '../../models/party.ts';
 import type { AppTab } from '../Shell/Drawer.tsx';
 import { formatINR, formatDate } from '../../core/utils/formatters.ts';
-import { computeCashBankSummary } from '../../core/accounting/cashBankCalculator.ts';
+import { computeCashBankSummary, LEGACY_BANK_ACCOUNT_ID, LEGACY_BANK_ACCOUNT_NAME } from '../../core/accounting/cashBankCalculator.ts';
 import { DatePreset, getDateFilterBounds, isDateInRange } from '../../core/utils/dateFilters.ts';
 import { DateFilterModal } from '../Common/DateFilterModal.tsx';
 import { DirectCashBankModal } from '../CashBank/DirectCashBankModal.tsx';
@@ -250,6 +250,27 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
     });
   }, [accounts, invoices, purchases, expenses, vouchers, transactions]);
 
+  const accountById = useMemo(() => {
+    const map = new Map<string, BankAccount>();
+    accounts.forEach((a) => {
+      if (a?.id) map.set(a.id, a);
+    });
+    return map;
+  }, [accounts]);
+
+  const resolveAccountNameById = React.useCallback(
+    (accountId?: string, fallbackName?: string): string => {
+      if (accountId === 'ACC_CASH') return 'Cash in Hand';
+      if (accountId === LEGACY_BANK_ACCOUNT_ID) return LEGACY_BANK_ACCOUNT_NAME;
+      if (accountId) {
+        const found = accountById.get(accountId);
+        if (found) return found.accountName;
+      }
+      return fallbackName || 'Unassigned';
+    },
+    [accountById]
+  );
+
   // Filtered ledger entries (Strictly excludes CONTRA rows)
   const filteredEntries = useMemo(() => {
     return summary.ledgerEntries.filter((entry) => {
@@ -282,7 +303,8 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
         const matchRef = (entry.referenceNo || '').toLowerCase().includes(query);
         const matchDesc = (entry.description || '').toLowerCase().includes(query);
         const matchMode = (entry.mode || '').toLowerCase().includes(query);
-        const matchAccount = (entry.accountName || '').toLowerCase().includes(query);
+        const resolvedAccName = resolveAccountNameById(entry.accountId, entry.accountName);
+        const matchAccount = resolvedAccName.toLowerCase().includes(query);
         const matchAmount = entry.amount.toString().includes(query);
 
         let matchLinkedDocs = false;
@@ -720,7 +742,7 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
                         <span className="material-symbols-outlined text-[13px]">
                           {entry.category === 'CASH' ? 'payments' : 'account_balance'}
                         </span>
-                        <span>{entry.accountName}</span>
+                        <span>{resolveAccountNameById(entry.accountId, entry.accountName)}</span>
                       </span>
                       {entry.mode && (
                         <>
@@ -735,6 +757,77 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
                         </>
                       )}
                     </div>
+
+                    {/* Split Tender Account Pills (tap to filter by account) */}
+                    {(() => {
+                      const rawInv = entry.rawInvoiceId ? invoices.find((i) => i.id === entry.rawInvoiceId) : undefined;
+                      const rawPur = entry.rawPurchaseId ? purchases.find((p) => p.id === entry.rawPurchaseId) : undefined;
+                      const splitItems: Array<{ key: string; mode: string; amount: number; accountId: string; accountName: string }> = [];
+
+                      const docSplits = rawInv?.paymentSplits || rawPur?.paymentSplits;
+                      if (docSplits && docSplits.length > 1) {
+                        docSplits
+                          .filter((s) => s.mode !== 'CREDIT' && s.mode !== 'CREDIT_NOTE' && (Number(s.amount) || 0) > 0)
+                          .forEach((s, idx) => {
+                            const accId = s.mode === 'CASH' ? 'ACC_CASH' : (s.accountId || LEGACY_BANK_ACCOUNT_ID);
+                            splitItems.push({
+                              key: `${s.id || idx}`,
+                              mode: s.mode,
+                              amount: Number(s.amount) || 0,
+                              accountId: accId,
+                              accountName: resolveAccountNameById(accId, s.accountName),
+                            });
+                          });
+                      } else if (linkedVoucher) {
+                        const cashBankEntries = (linkedVoucher.entries || []).filter(
+                          (e) =>
+                            e &&
+                            e.accountId !== linkedVoucher.partyId &&
+                            e.accountId !== 'ACC_EXPENSE_DISCOUNT' &&
+                            e.accountId !== 'ACC_INCOME_DISCOUNT' &&
+                            ((e.debit || 0) > 0 || (e.credit || 0) > 0)
+                        );
+                        if (cashBankEntries.length > 1) {
+                          cashBankEntries.forEach((e, idx) => {
+                            const accId =
+                              e.accountId === 'ACC_CASH'
+                                ? 'ACC_CASH'
+                                : e.accountId === 'ACC_BANK' || e.accountId === 'ACC_BANK_DEFAULT' || !e.accountId
+                                ? LEGACY_BANK_ACCOUNT_ID
+                                : e.accountId;
+                            splitItems.push({
+                              key: `vch-split-${idx}`,
+                              mode: accId === 'ACC_CASH' ? 'CASH' : (e.narration?.toUpperCase().includes('UPI') ? 'UPI' : 'BANK'),
+                              amount: (e.debit || 0) > 0 ? e.debit : e.credit,
+                              accountId: accId,
+                              accountName: resolveAccountNameById(accId, e.accountName),
+                            });
+                          });
+                        }
+                      }
+
+                      if (splitItems.length <= 1) return null;
+                      return (
+                        <div className="flex items-center gap-1.5 mt-1 overflow-x-auto no-scrollbar py-0.5">
+                          {splitItems.map((sp) => (
+                            <button
+                              key={sp.key}
+                              type="button"
+                              data-testid="split-account-pill"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setAccountFilter(sp.accountId);
+                              }}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-surface-container-high hover:bg-secondary/15 text-on-surface border border-outline-variant/30 text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                              title={`Filter by ${sp.accountName}`}
+                            >
+                              <span>{sp.mode} · {sp.accountName}:</span>
+                              <span className="font-tabular-data font-bold text-secondary">{formatINR(sp.amount)}</span>
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
 
                     {/* Linked Document Badges for Payment Vouchers */}
                     {(() => {

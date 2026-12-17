@@ -390,6 +390,10 @@ The `StorageService` class (`db`) is the unified database facade composing focus
   - Never trusts caller-supplied `CASH` mode if payment is unpaid.
   - Clamps overpayment so `paidAmount <= grandTotal` and deducts excess from cash splits to prevent business cash inflation by returned customer change.
   - Preserves tender breakdown in `paymentSplits` and audit notes.
+- **Account Attribution Is Frozen, Never Re-derived**:
+  - The bank/cash accounts table (`gst_bank_accounts`, cash included as `ACC_CASH`) is the single authority. Existing documents resolve as `explicit accountId -> document bankAccountId -> ACC_BANK_LEGACY` ("Legacy Bank (unassigned)"); the **current default bank is never used for an existing entry**, so changing the default cannot move historical money between accounts.
+  - `runAccountAttributionMigration()` fills missing ids exactly once per device (marker `gst_account_attribution_v1` in device-local storage, never synced), using the migration-time default bank for legacy bank rows and `ACC_CASH` for cash rows. It never overwrites a non-empty id, is per-record idempotent, persists through the normal `db.save*` paths, and its invariant is that total cash and bank balances are identical before and after.
+  - Payment In/Out rows and split-tender pills resolve account names **by id** from that table (no name matching, no default fallback for existing entries).
 
 ### E. Idempotent Legacy Payment Split Migration (`migrateLegacySplits.ts`)
 - **Safe & Gated Migration**:

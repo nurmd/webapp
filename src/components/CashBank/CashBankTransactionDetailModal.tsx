@@ -192,15 +192,15 @@ export const CashBankTransactionDetailModal: React.FC<CashBankTransactionDetailM
         setEditType(rawTransaction.type);
         setEditDate(rawTransaction.date || todayLocalISODate());
         setEditAmount(rawTransaction.amount ? rawTransaction.amount.toString() : '');
-        setEditFromAccountId(rawTransaction.fromAccountId || (rawTransaction.type === 'DEPOSIT' ? 'ACC_CASH' : (defaultBank?.id || '')));
-        setEditToAccountId(rawTransaction.toAccountId || (rawTransaction.type === 'WITHDRAWAL' ? 'ACC_CASH' : (defaultBank?.id || '')));
+        setEditFromAccountId(rawTransaction.fromAccountId || (rawTransaction.type === 'DEPOSIT' ? 'ACC_CASH' : ''));
+        setEditToAccountId(rawTransaction.toAccountId || (rawTransaction.type === 'WITHDRAWAL' ? 'ACC_CASH' : ''));
         setEditReferenceNo(rawTransaction.referenceNo || '');
         setEditDescription(rawTransaction.description || '');
       } else if (entry) {
         setEditDate(entry.date || todayLocalISODate());
         setEditAmount(entry.amount ? entry.amount.toString() : '');
         setEditFromAccountId(entry.fromAccountId || (entry.flow === 'OUT' ? entry.accountId : 'ACC_CASH'));
-        setEditToAccountId(entry.toAccountId || (entry.flow === 'IN' ? entry.accountId : (defaultBank?.id || '')));
+        setEditToAccountId(entry.toAccountId || (entry.flow === 'IN' ? entry.accountId : ''));
         setEditReferenceNo(entry.referenceNo || '');
         setEditDescription(entry.description || '');
       }
@@ -280,12 +280,12 @@ export const CashBankTransactionDetailModal: React.FC<CashBankTransactionDetailM
   const resolvedFromName =
     fromAcc?.accountName ||
     entry?.fromAccountName ||
-    (entry?.flow === 'OUT' ? entry.accountName : 'Cash in Hand');
+    (entry?.flow === 'OUT' ? entry.accountName : rawTransaction?.type === 'DEPOSIT' ? 'Cash in Hand' : 'Unassigned');
 
   const resolvedToName =
     toAcc?.accountName ||
     entry?.toAccountName ||
-    (entry?.flow === 'IN' ? entry.accountName : (defaultBank?.accountName || 'Bank Account'));
+    (entry?.flow === 'IN' ? entry.accountName : rawTransaction?.type === 'WITHDRAWAL' ? 'Cash in Hand' : 'Unassigned');
 
   const handleShareWhatsApp = () => {
     setIsWhatsAppShareOpen(true);
@@ -975,6 +975,7 @@ export const CashBankTransactionDetailModal: React.FC<CashBankTransactionDetailM
                         onChange={(e) => setEditFromAccountId(e.target.value)}
                         className="w-full px-3 py-2 text-sm bg-surface-container-lowest border border-outline-variant/40 rounded-xl focus:border-primary focus:outline-none"
                       >
+                        <option value="">Unassigned</option>
                         {bankAccounts.map((b) => (
                           <option key={b.id} value={b.id}>
                             {b.accountName} ({b.accountNumber ? `...${b.accountNumber.slice(-4)}` : 'Bank'})
@@ -999,6 +1000,7 @@ export const CashBankTransactionDetailModal: React.FC<CashBankTransactionDetailM
                         onChange={(e) => setEditToAccountId(e.target.value)}
                         className="w-full px-3 py-2 text-sm bg-surface-container-lowest border border-outline-variant/40 rounded-xl focus:border-primary focus:outline-none"
                       >
+                        <option value="">Unassigned</option>
                         {bankAccounts.map((b) => (
                           <option key={b.id} value={b.id}>
                             {b.accountName} ({b.accountNumber ? `...${b.accountNumber.slice(-4)}` : 'Bank'})

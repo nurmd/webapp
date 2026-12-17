@@ -78,6 +78,45 @@ export function useVoucherEditorForm({
     return found?.accountName || 'Bank Account';
   }, [availableBankAccounts, editBankAccountId]);
 
+  const resolveBankNameById = useCallback(
+    (accountId?: string, fallbackName?: string): string => {
+      if (!accountId || accountId === 'ACC_BANK' || accountId === 'ACC_BANK_DEFAULT') {
+        const direct = accountId ? availableBankAccounts.find((a) => a.id === accountId) : undefined;
+        return direct?.accountName || 'Legacy Bank (unassigned)';
+      }
+      if (accountId === 'ACC_BANK_LEGACY') return 'Legacy Bank (unassigned)';
+      const found = availableBankAccounts.find((a) => a.id === accountId);
+      return found?.accountName || fallbackName || 'Unassigned';
+    },
+    [availableBankAccounts]
+  );
+
+  const previewBankName = useMemo(() => {
+    if (!editingLedgerEntry) return selectedBankName;
+    if (editingLedgerEntry.rawVoucher) {
+      const v = editingLedgerEntry.rawVoucher;
+      const bankEntry = v.entries.find(
+        (e) =>
+          e.accountId !== 'ACC_CASH' &&
+          e.accountId !== party.id &&
+          e.accountId !== 'ACC_EXPENSE_DISCOUNT' &&
+          e.accountId !== 'ACC_INCOME_DISCOUNT'
+      );
+      return resolveBankNameById(bankEntry?.accountId, bankEntry?.accountName);
+    }
+    if (editingLedgerEntry.rawInvoice) {
+      const inv = editingLedgerEntry.rawInvoice;
+      const bankSplit = inv.paymentSplits?.find((s) => s.mode !== 'CASH' && s.mode !== 'CREDIT' && s.mode !== 'CREDIT_NOTE');
+      return resolveBankNameById(bankSplit?.accountId || inv.bankAccountId, bankSplit?.accountName || inv.bankAccountName);
+    }
+    if (editingLedgerEntry.rawPurchase) {
+      const pur = editingLedgerEntry.rawPurchase;
+      const bankSplit = pur.paymentSplits?.find((s) => s.mode !== 'CASH' && s.mode !== 'CREDIT' && s.mode !== 'CREDIT_NOTE');
+      return resolveBankNameById(bankSplit?.accountId || pur.bankAccountId, bankSplit?.accountName || pur.bankAccountName);
+    }
+    return selectedBankName;
+  }, [editingLedgerEntry, party.id, resolveBankNameById, selectedBankName]);
+
   const partyTotalDue = useMemo(() => {
     return party ? getPartyTotalBalanceDue(party) : null;
   }, [party]);
@@ -213,6 +252,7 @@ export function useVoucherEditorForm({
     editBankAccountId,
     setEditBankAccountId,
     selectedBankName,
+    previewBankName,
     partyTotalDue,
     populateForm,
     totalSettled,

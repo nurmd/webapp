@@ -47,6 +47,7 @@ import { DashboardView } from './components/Dashboard/DashboardView.tsx';
 import { findConflictingInvoice, getDocumentSeriesConfig, formatDocumentNumberPreview } from './core/utils/invoiceNumber.ts';
 import { BankAccount, CashBankTransaction } from './models/bankAccount.ts';
 import { rbac, UserProfile } from './services/rbac.ts';
+import { runAccountAttributionMigration } from './services/db/accountAttributionMigration.ts';
 import { updateService, AppReleaseInfo, CURRENT_APP_VERSION } from './services/updateService.ts';
 import {
   shouldAutoPromptOta,
@@ -418,6 +419,11 @@ export const App: React.FC = () => {
     rbac.migrateLegacyPins().catch((err) => {
       console.error('Failed to migrate legacy PINs:', err);
     });
+    try {
+      runAccountAttributionMigration();
+    } catch (err) {
+      console.warn('Failed to run account attribution migration on startup:', err);
+    }
     if (!hasSyncedPartyBalances.current) {
       hasSyncedPartyBalances.current = true;
       try {
