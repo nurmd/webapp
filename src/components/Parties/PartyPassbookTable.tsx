@@ -2,6 +2,7 @@ import React from 'react';
 import { formatINR } from '../../core/utils/formatters.ts';
 import { useProgressiveWindow } from '../../core/utils/useProgressiveWindow.ts';
 import { PassbookEntry, TxnFilterType, TxnSortOrderType } from './usePartyPassbook.ts';
+import { formatRunningBalanceLabel } from './partyPassbook.ts';
 
 /**
  * Extracts an HH:mm clock label for a passbook entry.
@@ -31,6 +32,7 @@ function getEntryTimeLabel(entry: PassbookEntry): string {
 
 export interface PartyPassbookTableProps {
   filteredPassbook: PassbookEntry[];
+  partyType?: 'CUSTOMER' | 'SUPPLIER';
   txnFilter: TxnFilterType;
   setTxnFilter: (filter: TxnFilterType) => void;
   txnSortOrder: TxnSortOrderType;
@@ -42,6 +44,7 @@ export interface PartyPassbookTableProps {
 
 export const PartyPassbookTable: React.FC<PartyPassbookTableProps> = ({
   filteredPassbook,
+  partyType = 'CUSTOMER',
   txnFilter,
   setTxnFilter,
   txnSortOrder,
@@ -407,7 +410,7 @@ export const PartyPassbookTable: React.FC<PartyPassbookTableProps> = ({
                         : '₹0'}
                     </span>
                     <span className="text-[10px] leading-none font-mono text-slate-500 block whitespace-nowrap">
-                      Bal: {formatINR(Math.abs(entry.runningBalance))}
+                      Bal: {formatRunningBalanceLabel(entry.runningBalance, partyType, formatINR)}
                     </span>
                   </div>
 

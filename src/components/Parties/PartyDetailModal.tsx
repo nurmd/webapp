@@ -890,6 +890,7 @@ export const PartyDetailModal: React.FC<PartyDetailModalProps> = ({
             {activeTab === 'TRANSACTIONS' || isCustomer ? (
               <PartyPassbookTable
                 filteredPassbook={filteredPassbook}
+                partyType={party.type}
                 txnFilter={txnFilter}
                 setTxnFilter={setTxnFilter}
                 txnSortOrder={txnSortOrder}

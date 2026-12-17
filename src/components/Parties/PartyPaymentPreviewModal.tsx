@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { PassbookEntry } from './usePartyPassbook.ts';
+import { formatRunningBalanceLabel } from './partyPassbook.ts';
 import { Party } from '../../models/party.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { InvoiceDocumentModal } from '../Invoicing/InvoiceDocumentModal.tsx';
@@ -357,7 +358,7 @@ const PartyPaymentPreviewModalContent: React.FC<PartyPaymentPreviewModalContentP
             </span>
           </div>
           <span className="font-extrabold text-xs text-slate-900 dark:text-on-surface whitespace-nowrap tabular-nums">
-            {formatINR(Math.abs(entry.runningBalance))} {entry.runningBalance > 0 ? (party.type === 'SUPPLIER' ? 'Payable' : 'Receivable') : entry.runningBalance < 0 ? (party.type === 'SUPPLIER' ? 'Advance' : 'Credit') : 'Settled'}
+            {formatRunningBalanceLabel(entry.runningBalance, party.type, formatINR)}
           </span>
         </div>
       </InvoiceDocumentModal>

@@ -178,8 +178,8 @@ export function buildPartyPassbook({
   });
 
   // Accounting Vouchers (Receipts / Payments)
-  let totalVoucherReceipts = 0;
-  let totalVoucherPayments = 0;
+  const voucherReceiptContributions = new Map<string, number>();
+  const voucherPaymentContributions = new Map<string, number>();
   const partyVouchers: Voucher[] = [];
 
   vouchers.forEach((v) => {
@@ -225,14 +225,14 @@ export function buildPartyPassbook({
                 appliedToInvoicesPaise += toPaise(Number(a.amount) || 0);
               }
             }
-            totalVoucherReceipts += fromPaise(appliedToInvoicesPaise);
+            voucherReceiptContributions.set(v.id, (voucherReceiptContributions.get(v.id) || 0) + fromPaise(appliedToInvoicesPaise));
           } else if (v.sourceDocumentType === 'INVOICE' && v.sourceDocumentId && !v.sourceDocumentId.startsWith('OPENING-BALANCE-')) {
-            totalVoucherReceipts += Number(v.totalAmount) || 0;
+            voucherReceiptContributions.set(v.id, (voucherReceiptContributions.get(v.id) || 0) + (Number(v.totalAmount) || 0));
           } else {
             const isOpening = (v.sourceDocumentId && v.sourceDocumentId.startsWith('OPENING-BALANCE-')) ||
               (v.sourceDocumentNumber === 'Opening Balance');
             if (!isOpening) {
-              totalVoucherReceipts += Number(v.totalAmount) || 0;
+              voucherReceiptContributions.set(v.id, (voucherReceiptContributions.get(v.id) || 0) + (Number(v.totalAmount) || 0));
             }
           }
           const desc = linkedDocsText
@@ -265,14 +265,14 @@ export function buildPartyPassbook({
                 appliedToPurchasesPaise += toPaise(Number(a.amount) || 0);
               }
             }
-            totalVoucherPayments += fromPaise(appliedToPurchasesPaise);
+            voucherPaymentContributions.set(v.id, (voucherPaymentContributions.get(v.id) || 0) + fromPaise(appliedToPurchasesPaise));
           } else if (v.sourceDocumentType === 'PURCHASE' && v.sourceDocumentId && !v.sourceDocumentId.startsWith('OPENING-BALANCE-')) {
-            totalVoucherPayments += Number(v.totalAmount) || 0;
+            voucherPaymentContributions.set(v.id, (voucherPaymentContributions.get(v.id) || 0) + (Number(v.totalAmount) || 0));
           } else {
             const isOpening = (v.sourceDocumentId && v.sourceDocumentId.startsWith('OPENING-BALANCE-')) ||
               (v.sourceDocumentNumber === 'Opening Balance');
             if (!isOpening) {
-              totalVoucherPayments += Number(v.totalAmount) || 0;
+              voucherPaymentContributions.set(v.id, (voucherPaymentContributions.get(v.id) || 0) + (Number(v.totalAmount) || 0));
             }
           }
           const desc = linkedDocsText
@@ -299,11 +299,17 @@ export function buildPartyPassbook({
 
   // Account for upfront payments made directly on invoices/bills without separate vouchers
   if (isCustomer) {
-    const { matchedInvoiceIds } = matchUnallocatedReceipts(partyInvoices, partyVouchers);
+    const { matchedInvoiceIds, matchedReceiptIds } = matchUnallocatedReceipts(partyInvoices, partyVouchers);
+    let totalVoucherReceipts = 0;
+    for (const [vId, amt] of voucherReceiptContributions) {
+      if (!matchedReceiptIds.has(vId)) {
+        totalVoucherReceipts += amt;
+      }
+    }
     const totalPaidOnInvoices = partyInvoices
       .filter((inv) => inv.invoiceType !== 'CREDIT_NOTE' && !matchedInvoiceIds.has(inv.id))
       .reduce((s, inv) => s + getNonCreditNotePaid(inv), 0);
-    let unvoucheredPaid = Math.max(0, totalPaidOnInvoices - totalVoucherReceipts);
+    let unvoucheredPaid = fromPaise(Math.max(0, toPaise(totalPaidOnInvoices) - toPaise(totalVoucherReceipts)));
 
     if (unvoucheredPaid > 0) {
       const sortedInvs = [...partyInvoices]
@@ -337,15 +343,21 @@ export function buildPartyPassbook({
           paymentMode: invMode,
           rawInvoice: inv,
         });
-        unvoucheredPaid -= amt;
+        unvoucheredPaid = fromPaise(Math.max(0, toPaise(unvoucheredPaid) - toPaise(amt)));
       }
     }
   } else {
-    const { matchedPurchaseIds } = matchUnallocatedPaymentsToPurchases(partyPurchases, partyVouchers);
+    const { matchedPurchaseIds, matchedPaymentIds } = matchUnallocatedPaymentsToPurchases(partyPurchases, partyVouchers);
+    let totalVoucherPayments = 0;
+    for (const [vId, amt] of voucherPaymentContributions) {
+      if (!matchedPaymentIds.has(vId)) {
+        totalVoucherPayments += amt;
+      }
+    }
     const totalPaidOnPurchases = partyPurchases
       .filter((pur) => pur.purchaseType !== 'RETURN' && pur.noteType !== 'D' && !matchedPurchaseIds.has(pur.id))
       .reduce((s, pur) => s + (pur.paidAmount || 0), 0);
-    let unvoucheredPaid = Math.max(0, totalPaidOnPurchases - totalVoucherPayments);
+    let unvoucheredPaid = fromPaise(Math.max(0, toPaise(totalPaidOnPurchases) - toPaise(totalVoucherPayments)));
 
     if (unvoucheredPaid > 0) {
       const sortedPurs = [...partyPurchases]
@@ -373,7 +385,7 @@ export function buildPartyPassbook({
           paymentMode: purMode,
           rawPurchase: pur,
         });
-        unvoucheredPaid -= amt;
+        unvoucheredPaid = fromPaise(Math.max(0, toPaise(unvoucheredPaid) - toPaise(amt)));
       }
     }
   }
@@ -412,6 +424,24 @@ export function buildPartyPassbook({
     }
     return { ...entry, runningBalance: Math.round(running * 100) / 100 };
   });
+}
+
+export function formatRunningBalanceLabel(
+  runningBalance: number,
+  partyType: Party['type'],
+  formatAmount: (val: number) => string
+): string {
+  const rounded = Math.round(runningBalance * 100) / 100;
+  if (rounded === 0) return 'Settled';
+  const suffix =
+    rounded > 0
+      ? partyType === 'SUPPLIER'
+        ? 'Payable'
+        : 'Receivable'
+      : partyType === 'SUPPLIER'
+      ? 'Advance'
+      : 'Credit';
+  return `${formatAmount(Math.abs(rounded))} ${suffix}`;
 }
 
 export function computePartyLiveBalance(

@@ -7,6 +7,9 @@ import {
   type PassbookEntry,
   type UsePartyPassbookParams,
 } from '../components/Parties/usePartyPassbook.ts';
+import { formatRunningBalanceLabel } from '../components/Parties/partyPassbook.ts';
+import { PartyPassbookTable } from '../components/Parties/PartyPassbookTable.tsx';
+import { formatINR } from '../core/utils/formatters.ts';
 import type { Party } from '../models/party.ts';
 import type { CompanyProfile } from '../models/company.ts';
 import type { Voucher } from '../core/accounting/voucherTypes.ts';
@@ -184,5 +187,84 @@ describe('usePartyPassbook closing balance and total paid', () => {
 
     const chronologicalIds = result.passbook.map((e) => e.id);
     expect(newest.map((e) => e.id)).toEqual([...chronologicalIds].reverse());
+  });
+});
+
+describe('formatRunningBalanceLabel & PartyPassbookTable running balance sign', () => {
+  it('formats customer and supplier running balances with Receivable/Credit, Payable/Advance, and Settled', () => {
+    expect(formatRunningBalanceLabel(500, 'CUSTOMER', formatINR)).toBe(`${formatINR(500)} Receivable`);
+    expect(formatRunningBalanceLabel(-500, 'CUSTOMER', formatINR)).toBe(`${formatINR(500)} Credit`);
+    expect(formatRunningBalanceLabel(0, 'CUSTOMER', formatINR)).toBe('Settled');
+
+    expect(formatRunningBalanceLabel(500, 'SUPPLIER', formatINR)).toBe(`${formatINR(500)} Payable`);
+    expect(formatRunningBalanceLabel(-500, 'SUPPLIER', formatINR)).toBe(`${formatINR(500)} Advance`);
+    expect(formatRunningBalanceLabel(0, 'SUPPLIER', formatINR)).toBe('Settled');
+  });
+
+  it('renders Bal: with Credit, Settled, and Receivable in PartyPassbookTable for a customer', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const entries: PassbookEntry[] = [
+      {
+        id: 'e-neg',
+        date: '2026-11-01',
+        docNumber: 'RCPT-1',
+        type: 'PAYMENT_IN',
+        description: 'Advance',
+        debit: 0,
+        credit: 500,
+        runningBalance: -500,
+      },
+      {
+        id: 'e-zero',
+        date: '2026-11-02',
+        docNumber: 'INV-1',
+        type: 'SALE',
+        description: 'Settled sale',
+        debit: 500,
+        credit: 0,
+        runningBalance: 0,
+      },
+      {
+        id: 'e-pos',
+        date: '2026-11-03',
+        docNumber: 'INV-2',
+        type: 'SALE',
+        description: 'Due sale',
+        debit: 300,
+        credit: 0,
+        runningBalance: 300,
+      },
+    ];
+
+    try {
+      act(() => {
+        root.render(
+          <PartyPassbookTable
+            filteredPassbook={entries}
+            partyType="CUSTOMER"
+            txnFilter="ALL"
+            setTxnFilter={() => {}}
+            txnSortOrder="NEWEST"
+            setTxnSortOrder={() => {}}
+            searchTxn=""
+            setSearchTxn={() => {}}
+            onTransactionClick={() => {}}
+          />
+        );
+      });
+
+      const text = container.textContent || '';
+      expect(text).toContain(`Bal: ${formatINR(500)} Credit`);
+      expect(text).toContain('Bal: Settled');
+      expect(text).toContain(`Bal: ${formatINR(300)} Receivable`);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    }
   });
 });

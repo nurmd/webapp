@@ -83,6 +83,7 @@ import { PurchaseBill } from '../models/purchase.ts';
 import { Voucher } from '../core/accounting/voucherTypes.ts';
 import { CompanyProfile } from '../models/company.ts';
 import { usePartyPassbook, type UsePartyPassbookParams } from '../components/Parties/usePartyPassbook.ts';
+import { buildPartyPassbook, computePartyLiveBalance } from '../components/Parties/partyPassbook.ts';
 import { matchUnallocatedReceipts } from '../core/accounting/receiptInvoiceMatching.ts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -978,5 +979,181 @@ describe('Party Balance and Passbook Parity Suite (Abu Imran & Nitai Bauri fixtu
     const { matchedReceiptIds, matchedInvoiceIds } = matchUnallocatedReceipts([inv], [allocatedRcpt]);
     expect(matchedReceiptIds.size).toBe(0);
     expect(matchedInvoiceIds.size).toBe(0);
+  });
+
+  it('reconciles Walk-in Customer passbook runningBalance to 0 when all invoices are fully paid (no 480 double-subtraction)', () => {
+    const walkIn = makeParty({
+      id: 'CUST-WALKIN-480',
+      name: 'Walk-in Customer',
+      type: 'CUSTOMER',
+      openingBalance: 0,
+      currentBalance: 0,
+    });
+
+    // 1. Fully paid invoice with SOURCE_DOCUMENT receipt (with splits)
+    const invSource = makeInvoice({
+      id: 'INV-WI-1',
+      invoiceNumber: 'INV-WI-1',
+      date: '2026-10-01',
+      partyId: walkIn.id,
+      partyName: walkIn.name,
+      grandTotal: 1500,
+      paidAmount: 1500,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+      paymentMode: 'SPLIT',
+      paymentSplits: [
+        { id: 's1', mode: 'CASH', amount: 500, accountId: 'ACC_CASH' },
+        { id: 's2', mode: 'UPI', amount: 1000, accountId: 'ACC_BANK' },
+      ],
+    });
+    const rcptSource = makeVoucher({
+      id: 'VCH-WI-SRC-1',
+      voucherNumber: 'VCH-RCPT-WI-1',
+      voucherType: 'RECEIPT',
+      date: '2026-10-01',
+      totalAmount: 1500,
+      partyId: walkIn.id,
+      partyName: walkIn.name,
+      allocationMode: 'SOURCE_DOCUMENT',
+      sourceDocumentType: 'INVOICE',
+      sourceDocumentId: invSource.id,
+      sourceDocumentNumber: invSource.invoiceNumber,
+      paymentAllocations: [
+        { documentType: 'INVOICE', documentId: invSource.id, documentNumber: invSource.invoiceNumber, amount: 1500 },
+      ],
+      entries: [
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 500, credit: 0 },
+        { accountId: 'ACC_BANK', accountName: 'Bank', debit: 1000, credit: 0 },
+        { accountId: walkIn.id, accountName: walkIn.name, debit: 0, credit: 1500 },
+      ],
+    });
+
+    // 2. Fully paid invoice (480) matched by an unallocated receipt (no paymentAllocations, allocationMode undefined)
+    const invMatched480 = makeInvoice({
+      id: 'INV-WI-2',
+      invoiceNumber: 'INV-WI-2',
+      date: '2026-10-02',
+      partyId: walkIn.id,
+      partyName: walkIn.name,
+      grandTotal: 480,
+      paidAmount: 480,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+      paymentMode: 'CASH',
+    });
+    const rcptUnallocated480 = makeVoucher({
+      id: 'VCH-WI-480',
+      voucherNumber: 'VCH-RCPT-WI-480',
+      voucherType: 'RECEIPT',
+      date: '2026-10-02',
+      totalAmount: 480,
+      partyId: walkIn.id,
+      partyName: walkIn.name,
+      paymentAllocations: [],
+      entries: [
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 480, credit: 0 },
+        { accountId: walkIn.id, accountName: walkIn.name, debit: 0, credit: 480 },
+      ],
+    });
+
+    // 3. Fully paid invoice with NO separate receipt voucher (unvouchered direct payment)
+    const invDirect = makeInvoice({
+      id: 'INV-WI-3',
+      invoiceNumber: 'INV-WI-3',
+      date: '2026-10-03',
+      partyId: walkIn.id,
+      partyName: walkIn.name,
+      grandTotal: 1000,
+      paidAmount: 1000,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+      paymentMode: 'UPI',
+    });
+
+    // 4. Reversed receipt + reversal JOURNAL
+    const reversedRcpt = makeVoucher({
+      id: 'VCH-WI-REV-SRC',
+      voucherNumber: 'VCH-RCPT-REV',
+      voucherType: 'RECEIPT',
+      date: '2026-10-04',
+      totalAmount: 300,
+      partyId: walkIn.id,
+      partyName: walkIn.name,
+      isReversed: true,
+      reversalVoucherId: 'VCH-REV-1',
+      entries: [
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 300, credit: 0 },
+        { accountId: walkIn.id, accountName: walkIn.name, debit: 0, credit: 300 },
+      ],
+    });
+    const reversalJournal = makeVoucher({
+      id: 'VCH-REV-1',
+      voucherNumber: 'VCH-REV-1',
+      voucherType: 'JOURNAL',
+      date: '2026-10-04',
+      totalAmount: 300,
+      partyId: walkIn.id,
+      partyName: walkIn.name,
+      entries: [
+        { accountId: walkIn.id, accountName: walkIn.name, debit: 300, credit: 0 },
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 0, credit: 300 },
+      ],
+    });
+
+    // 5. Credit Note (120) + linked PAYMENT_OUT refund (120)
+    const cn120 = makeInvoice({
+      id: 'CN-WI-120',
+      invoiceNumber: 'CN-WI-120',
+      invoiceType: 'CREDIT_NOTE',
+      date: '2026-10-05',
+      partyId: walkIn.id,
+      partyName: walkIn.name,
+      grandTotal: 120,
+      paidAmount: 120,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+      paymentMode: 'CASH',
+    });
+    const refund120 = makeVoucher({
+      id: 'VCH-WI-PAY-120',
+      voucherNumber: 'VCH-PAY-120',
+      voucherType: 'PAYMENT',
+      date: '2026-10-05',
+      totalAmount: 120,
+      partyId: walkIn.id,
+      partyName: walkIn.name,
+      allocationMode: 'SOURCE_DOCUMENT',
+      sourceDocumentType: 'CREDIT_NOTE',
+      sourceDocumentId: cn120.id,
+      sourceDocumentNumber: cn120.invoiceNumber,
+      paymentAllocations: [
+        { documentType: 'CREDIT_NOTE', documentId: cn120.id, documentNumber: cn120.invoiceNumber, amount: 120 },
+      ],
+      entries: [
+        { accountId: walkIn.id, accountName: walkIn.name, debit: 120, credit: 0 },
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 0, credit: 120 },
+      ],
+    });
+
+    const invoices = [invSource, invMatched480, invDirect, cn120];
+    const vouchers = [rcptSource, rcptUnallocated480, reversedRcpt, reversalJournal, refund120];
+
+    const passbook = buildPartyPassbook({
+      party: walkIn,
+      company: dummyCompany,
+      invoices,
+      purchases: [],
+      vouchers,
+    });
+
+    const totalPaymentInCredits = passbook
+      .filter((e) => e.type === 'PAYMENT_IN')
+      .reduce((s, e) => s + e.credit, 0);
+    const totalSalesPaid = [invSource, invMatched480, invDirect].reduce((s, i) => s + i.paidAmount, 0);
+
+    expect(totalPaymentInCredits).toBe(totalSalesPaid);
+    expect(Math.abs(passbook[passbook.length - 1].runningBalance)).toBeLessThanOrEqual(0.01);
+    expect(computePartyLiveBalance(walkIn, dummyCompany, invoices, [], vouchers)).toBe(0);
   });
 });
