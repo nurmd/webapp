@@ -418,11 +418,7 @@ export function buildPartyPassbook({
 
   let running = 0;
   return rawEntries.map((entry) => {
-    if (isCustomer) {
-      running += entry.debit - entry.credit;
-    } else {
-      running += entry.credit - entry.debit;
-    }
+    running += entry.debit - entry.credit;
     return { ...entry, runningBalance: Math.round(running * 100) / 100 };
   });
 }
@@ -437,10 +433,10 @@ export function formatRunningBalanceLabel(
   const suffix =
     rounded > 0
       ? partyType === 'SUPPLIER'
-        ? 'Payable'
+        ? 'Advance'
         : 'Receivable'
       : partyType === 'SUPPLIER'
-      ? 'Advance'
+      ? 'Payable'
       : 'Credit';
   return `${formatAmount(Math.abs(rounded))} ${suffix}`;
 }

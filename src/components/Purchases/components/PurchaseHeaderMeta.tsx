@@ -328,7 +328,7 @@ export const PurchaseHeaderMeta: React.FC<PurchaseHeaderMetaProps> = ({
                 </span>
               ) : liveSupplierNet > 0 ? (
                 <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-300/60">
-                  Advance (all bills): {formatINR(liveSupplierNet)}
+                  {selectedSupplier.type === 'CUSTOMER' ? 'Due (all bills)' : 'Advance (all bills)'}: {formatINR(liveSupplierNet)}
                 </span>
               ) : null}
               {typeof thisBillOutstanding === 'number' && thisBillOutstanding > 0 && (

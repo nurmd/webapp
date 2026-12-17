@@ -484,7 +484,7 @@ export class PartyStorage extends SettingsStorage {
       if (!supplier && pur.supplierName) {
         supplier = partyByName.get(pur.supplierName.trim().toLowerCase());
       }
-      if (!supplier || supplier.type === 'CUSTOMER') continue;
+      if (!supplier) continue;
 
       const acc = accMap.get(supplier.id);
       if (!acc) continue;
@@ -528,9 +528,9 @@ export class PartyStorage extends SettingsStorage {
         const acc = accMap.get(pId);
         if (!acc) continue;
 
-        if (isReceipt && party.type === 'CUSTOMER') {
+        if (isReceipt) {
           acc.receipts.push(v);
-        } else if (isPayment && party.type !== 'CUSTOMER') {
+        } else if (isPayment) {
           acc.payments.push(v);
         }
       }
@@ -546,7 +546,7 @@ export class PartyStorage extends SettingsStorage {
       const netBalance = computePartyBalance(party, {
         invoices: acc.invoices,
         purchases: acc.purchases,
-        vouchers: party.type === 'CUSTOMER' ? acc.receipts : acc.payments,
+        vouchers: [...acc.receipts, ...acc.payments],
       }).net;
 
       if (party.currentBalance !== netBalance) {

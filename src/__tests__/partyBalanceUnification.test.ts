@@ -45,7 +45,7 @@ vi.mock('../services/pouchdb.ts', () => ({
 
 import { db } from '../services/db.ts';
 import { computePartyBalance } from '../core/accounting/partyBalance.ts';
-import { computePartyLiveBalance } from '../components/Parties/partyPassbook.ts';
+import { computePartyLiveBalance, buildPartyPassbook } from '../components/Parties/partyPassbook.ts';
 import { getPartyTotalBalanceDue } from '../core/utils/upiAndShare.ts';
 import {
   computeWalkInVirtualBalance,
@@ -326,5 +326,139 @@ describe('Party Balance Unification Parity Matrix', () => {
     expect(db.getParties().find((p) => p.id === abu.id)?.currentBalance).toBe(3000);
     expect(db.getParties().find((p) => p.id === supplier.id)?.currentBalance).toBe(-1200);
     expect(db.getParties().find((p) => p.id === advCust.id)?.currentBalance).toBe(-1100);
+  });
+
+  it('computes true two-sided net regardless of party.type and keeps passbook final runningBalance === engine.net', () => {
+    // 1. Customer with 1 unpaid sale (1000), 1 unpaid purchase (400), 1 unallocated receipt (300), 1 unallocated payment (100)
+    // Net = +1000 - 400 - 300 + 100 = 400
+    const cust = makeParty({ id: 'PTY-MIX-C', name: 'Mixed Customer', type: 'CUSTOMER' });
+    const custSale = makeInvoice({
+      id: 'INV-MIX-1',
+      partyId: cust.id,
+      partyName: cust.name,
+      grandTotal: 1000,
+      balanceAmount: 1000,
+    });
+    const custPur = makePurchase({
+      id: 'PUR-MIX-1',
+      supplierId: cust.id,
+      supplierName: cust.name,
+      grandTotal: 400,
+      balanceAmount: 400,
+    });
+    const custRcpt = {
+      id: 'VCH-MIX-R1',
+      voucherNumber: 'VCH-RCPT-M1',
+      voucherType: 'RECEIPT',
+      date: '2026-10-15',
+      totalAmount: 300,
+      narration: 'Receipt',
+      partyId: cust.id,
+      partyName: cust.name,
+      allocationMode: 'UNALLOCATED',
+      entries: [
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 300, credit: 0 },
+        { accountId: cust.id, accountName: cust.name, debit: 0, credit: 300 },
+      ],
+      createdAt: '2026-10-15T10:00:00.000Z',
+    } as Voucher;
+    const custPay = {
+      id: 'VCH-MIX-P1',
+      voucherNumber: 'VCH-PAY-M1',
+      voucherType: 'PAYMENT',
+      date: '2026-10-16',
+      totalAmount: 100,
+      narration: 'Payment',
+      partyId: cust.id,
+      partyName: cust.name,
+      allocationMode: 'UNALLOCATED',
+      entries: [
+        { accountId: cust.id, accountName: cust.name, debit: 100, credit: 0 },
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 0, credit: 100 },
+      ],
+      createdAt: '2026-10-16T10:00:00.000Z',
+    } as Voucher;
+
+    const custCol = { invoices: [custSale], purchases: [custPur], vouchers: [custRcpt, custPay] };
+    const custRes = computePartyBalance(cust, custCol);
+    expect(custRes.net).toBe(400);
+    expect(custRes.receivable).toBe(400);
+    expect(custRes.payable).toBe(0);
+
+    // Flipping CUSTOMER -> SUPPLIER produces the exact same net & passbook final runningBalance
+    const custAsSupplier: Party = { ...cust, type: 'SUPPLIER' };
+    expect(computePartyBalance(custAsSupplier, custCol).net).toBe(400);
+    const pbCust = buildPartyPassbook({ party: cust, ...custCol });
+    const pbCustAsSup = buildPartyPassbook({ party: custAsSupplier, ...custCol });
+    expect(pbCust[pbCust.length - 1].runningBalance).toBe(400);
+    expect(pbCustAsSup[pbCustAsSup.length - 1].runningBalance).toBe(400);
+    expect(computePartyLiveBalance(cust, undefined, custCol.invoices, custCol.purchases, custCol.vouchers)).toBe(400);
+    expect(computePartyLiveBalance(custAsSupplier, undefined, custCol.invoices, custCol.purchases, custCol.vouchers)).toBe(400);
+
+    // 2. Supplier with 1 unpaid purchase (700), 1 unpaid sale (200), 1 unallocated payment (300), 1 unallocated receipt (50)
+    // Net = -700 + 200 + 300 - 50 = -250
+    const sup = makeParty({ id: 'PTY-MIX-S', name: 'Mixed Supplier', type: 'SUPPLIER' });
+    const supPur = makePurchase({
+      id: 'PUR-MIX-2',
+      supplierId: sup.id,
+      supplierName: sup.name,
+      grandTotal: 700,
+      balanceAmount: 700,
+    });
+    const supSale = makeInvoice({
+      id: 'INV-MIX-2',
+      partyId: sup.id,
+      partyName: sup.name,
+      grandTotal: 200,
+      balanceAmount: 200,
+    });
+    const supPay = {
+      id: 'VCH-MIX-P2',
+      voucherNumber: 'VCH-PAY-M2',
+      voucherType: 'PAYMENT',
+      date: '2026-10-15',
+      totalAmount: 300,
+      narration: 'Payment out',
+      partyId: sup.id,
+      partyName: sup.name,
+      allocationMode: 'UNALLOCATED',
+      entries: [
+        { accountId: sup.id, accountName: sup.name, debit: 300, credit: 0 },
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 0, credit: 300 },
+      ],
+      createdAt: '2026-10-15T10:00:00.000Z',
+    } as Voucher;
+    const supRcpt = {
+      id: 'VCH-MIX-R2',
+      voucherNumber: 'VCH-RCPT-M2',
+      voucherType: 'RECEIPT',
+      date: '2026-10-16',
+      totalAmount: 50,
+      narration: 'Receipt in',
+      partyId: sup.id,
+      partyName: sup.name,
+      allocationMode: 'UNALLOCATED',
+      entries: [
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 50, credit: 0 },
+        { accountId: sup.id, accountName: sup.name, debit: 0, credit: 50 },
+      ],
+      createdAt: '2026-10-16T10:00:00.000Z',
+    } as Voucher;
+
+    const supCol = { invoices: [supSale], purchases: [supPur], vouchers: [supPay, supRcpt] };
+    const supRes = computePartyBalance(sup, supCol);
+    expect(supRes.net).toBe(-250);
+    expect(supRes.receivable).toBe(0);
+    expect(supRes.payable).toBe(250);
+
+    // Flipping SUPPLIER -> CUSTOMER produces the exact same net & passbook final runningBalance
+    const supAsCust: Party = { ...sup, type: 'CUSTOMER' };
+    expect(computePartyBalance(supAsCust, supCol).net).toBe(-250);
+    const pbSup = buildPartyPassbook({ party: sup, ...supCol });
+    const pbSupAsCust = buildPartyPassbook({ party: supAsCust, ...supCol });
+    expect(pbSup[pbSup.length - 1].runningBalance).toBe(-250);
+    expect(pbSupAsCust[pbSupAsCust.length - 1].runningBalance).toBe(-250);
+    expect(computePartyLiveBalance(sup, undefined, supCol.invoices, supCol.purchases, supCol.vouchers)).toBe(-250);
+    expect(computePartyLiveBalance(supAsCust, undefined, supCol.invoices, supCol.purchases, supCol.vouchers)).toBe(-250);
   });
 });

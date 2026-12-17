@@ -42,7 +42,8 @@ export function getPartyTotalBalanceDue(
 ): number | null {
   if (!party) return null;
   if (collections) {
-    return computePartyBalance(party, collections).receivable;
+    const b = computePartyBalance(party, collections);
+    return party.type === 'SUPPLIER' ? b.payable : b.receivable;
   }
   if (typeof party.currentBalance !== 'number' || !Number.isFinite(party.currentBalance)) {
     return null;

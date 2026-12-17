@@ -375,6 +375,10 @@ export const InvoiceHeaderMeta: React.FC<InvoiceHeaderMetaProps> = ({
                 <span className="text-[10px] font-bold text-amber-800 bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 px-2 py-0.5 rounded-full border border-amber-300/60">
                   Due (all bills): {formatINR(livePartyNet)}
                 </span>
+              ) : livePartyNet < 0 ? (
+                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-300/60">
+                  {selectedParty.type === 'SUPPLIER' ? 'Payable (all bills)' : 'Credit (all bills)'}: {formatINR(Math.abs(livePartyNet))}
+                </span>
               ) : null}
               <button
                 type="button"

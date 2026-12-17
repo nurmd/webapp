@@ -171,9 +171,8 @@ describe('usePartyPassbook closing balance and total paid', () => {
     expect(result.totalPaid).toBe(2850);
     expect(result.totalBilled).toBe(0);
     expect(result.passbook).toHaveLength(4);
-    // Supplier sign convention: payments out make the running balance negative,
-    // so the closing net position is the negated last running balance (advance paid).
-    expect(result.passbook[result.passbook.length - 1].runningBalance).toBe(-2850);
+    // Unified sign convention: debit - credit (+ = advance/receivable, - = payable/credit)
+    expect(result.passbook[result.passbook.length - 1].runningBalance).toBe(2850);
     expect(result.liveNetBalance).toBe(2850);
 
     // NEWEST view must be the exact reverse of the chronological order, so the top row
@@ -181,9 +180,9 @@ describe('usePartyPassbook closing balance and total paid', () => {
     const newest = result.filteredPassbook;
     expect(newest).toHaveLength(4);
     expect(newest[0].id).toBe('vchr-v4');
-    expect(newest[0].runningBalance).toBe(-2850);
+    expect(newest[0].runningBalance).toBe(2850);
     expect(newest[newest.length - 1].id).toBe('vchr-v1');
-    expect(newest[newest.length - 1].runningBalance).toBe(-150);
+    expect(newest[newest.length - 1].runningBalance).toBe(150);
 
     const chronologicalIds = result.passbook.map((e) => e.id);
     expect(newest.map((e) => e.id)).toEqual([...chronologicalIds].reverse());
@@ -196,8 +195,8 @@ describe('formatRunningBalanceLabel & PartyPassbookTable running balance sign', 
     expect(formatRunningBalanceLabel(-500, 'CUSTOMER', formatINR)).toBe(`${formatINR(500)} Credit`);
     expect(formatRunningBalanceLabel(0, 'CUSTOMER', formatINR)).toBe('Settled');
 
-    expect(formatRunningBalanceLabel(500, 'SUPPLIER', formatINR)).toBe(`${formatINR(500)} Payable`);
-    expect(formatRunningBalanceLabel(-500, 'SUPPLIER', formatINR)).toBe(`${formatINR(500)} Advance`);
+    expect(formatRunningBalanceLabel(500, 'SUPPLIER', formatINR)).toBe(`${formatINR(500)} Advance`);
+    expect(formatRunningBalanceLabel(-500, 'SUPPLIER', formatINR)).toBe(`${formatINR(500)} Payable`);
     expect(formatRunningBalanceLabel(0, 'SUPPLIER', formatINR)).toBe('Settled');
   });
 
