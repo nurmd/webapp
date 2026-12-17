@@ -11,6 +11,11 @@ import { InventoryItem } from '../models/item.ts';
 import { Party } from '../models/party.ts';
 import { BankAccount, CashBankTransaction } from '../models/bankAccount.ts';
 import { LoanAccount, LoanTransaction } from '../models/loan.ts';
+import { db } from '../services/db.ts';
+import { computeCashBankSummary } from '../core/accounting/cashBankCalculator.ts';
+import { BankStatementCategory } from '../components/Reports/categories/BankStatementCategory.tsx';
+import { formatINR } from '../core/utils/formatters.ts';
+import { Voucher } from '../core/accounting/voucherTypes.ts';
 
 // Mock pouchdb
 vi.mock('../services/pouchdb.ts', () => ({
@@ -793,5 +798,79 @@ describe('Reports Hub & Dedicated Pages Redesign Integration Suite (reportsHubVi
     expect(xLabels.length).toBeGreaterThanOrEqual(2);
     expect(xLabels).not.toContain('Start');
     expect(xLabels).not.toContain('Total');
+  });
+
+  it('12. BankStatementCategory receives store vouchers when BusinessReportsView omits vouchers prop and matches Cash & Bank balance', async () => {
+    const bankAcc: BankAccount = {
+      id: 'bank-sbi-sync',
+      accountName: 'SBI Current',
+      accountType: 'BANK',
+      openingBalance: 10000,
+      isDefault: true,
+      createdAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+    };
+    const rcptVoucher: Voucher = {
+      id: 'VCH-BS-01',
+      voucherNumber: 'VCH-RCPT-BS-1',
+      voucherType: 'RECEIPT',
+      date: '2026-10-15',
+      totalAmount: 2500,
+      narration: 'UPI receipt into SBI',
+      partyId: 'party-1',
+      partyName: 'Sharma Customer',
+      entries: [
+        { accountId: bankAcc.id, accountName: bankAcc.accountName, debit: 2500, credit: 0, narration: 'Payment received via UPI' },
+        { accountId: 'party-1', accountName: 'Sharma Customer', debit: 0, credit: 2500, narration: 'Receipt' },
+      ],
+      createdAt: '2026-10-15T10:00:00.000Z',
+    };
+
+    db.saveBankAccount(bankAcc);
+    db.saveVoucher(rcptVoucher);
+
+    const expectedSummary = computeCashBankSummary({
+      accounts: db.getBankAccounts(),
+      invoices: db.getInvoices(),
+      purchases: db.getPurchases(),
+      expenses: db.getExpenses(),
+      vouchers: db.getVouchers(),
+      transactions: db.getCashBankTransactions(),
+    });
+    const expectedBalance = expectedSummary.accountBalances[bankAcc.id];
+    expect(expectedBalance).toBe(12500);
+
+    await act(async () => {
+      root.render(
+        <BusinessReportsView
+          company={mockCompany}
+          initialReportPage="bank_statement"
+          initialAccountId={bankAcc.id}
+          initialDatePreset="ALL_TIME"
+        />
+      );
+    });
+
+    const text = container.textContent || '';
+    expect(text).toContain('UPI receipt into SBI');
+    expect(text).toContain(formatINR(expectedBalance));
+
+    // Guard: passing an explicit empty vouchers=[] while store has vouchers must fail loudly
+    expect(() => {
+      act(() => {
+        root.render(
+          <BankStatementCategory
+            company={mockCompany}
+            accounts={[bankAcc]}
+            transactions={[]}
+            invoices={[]}
+            purchases={[]}
+            expenses={[]}
+            vouchers={[]}
+            dateRangeLabel="All Time"
+          />
+        );
+      });
+    }).toThrow(/empty vouchers/i);
   });
 });

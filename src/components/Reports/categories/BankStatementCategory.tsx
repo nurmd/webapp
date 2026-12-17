@@ -19,6 +19,7 @@ import type { Expense } from '../../../models/expense.ts';
 import type { Voucher } from '../../../core/accounting/voucherTypes.ts';
 import { formatINR } from '../../../core/utils/formatters.ts';
 import { computeCashBankSummary } from '../../../core/accounting/cashBankCalculator.ts';
+import { useVouchers } from '../../../core/store/useDataStore.ts';
 import { exportReportToCsv, printReportDocument } from '../utils/reportExportUtils.ts';
 import type { AppTab } from '../../Shell/Drawer.tsx';
 
@@ -116,8 +117,15 @@ export const BankStatementCategory: React.FC<BankStatementCategoryProps> = ({
     return accounts.find((a) => a.id === selectedAccountId) || defaultAccount;
   }, [accounts, selectedAccountId, defaultAccount]);
 
+  const storeVouchers = useVouchers();
+
   // Generate unified ledger transactions
   const financialSummary = useMemo(() => {
+    if (vouchers.length === 0 && storeVouchers.length > 0) {
+      throw new Error(
+        `BankStatementCategory received empty vouchers while ${storeVouchers.length} vouchers exist in store.`
+      );
+    }
     return computeCashBankSummary({
       accounts,
       invoices,
@@ -126,7 +134,7 @@ export const BankStatementCategory: React.FC<BankStatementCategoryProps> = ({
       vouchers,
       transactions,
     });
-  }, [accounts, invoices, purchases, expenses, vouchers, transactions]);
+  }, [accounts, invoices, purchases, expenses, vouchers, transactions, storeVouchers.length]);
 
   // Filter entries for the selected bank account and compute running balance
   const accountEntries = useMemo(() => {

@@ -189,7 +189,7 @@ const BusinessReportsViewComponent: React.FC<BusinessReportsViewProps> = ({
   expenses,
   items,
   parties,
-  vouchers = [],
+  vouchers,
   bankAccounts,
   cashBankTxns,
   loans,
@@ -400,7 +400,7 @@ const BusinessReportsViewComponent: React.FC<BusinessReportsViewProps> = ({
       liquidBalance: formatINR(cashBankFinancial.totalLiquidBalance),
       activeBankCount: resolvedBankAccounts.filter((a) => a.accountType === 'BANK').length,
       activeLoanCount: localLoans.filter((l) => l.status === 'ACTIVE').length,
-      voucherCount: vouchers.length,
+      voucherCount: resolvedVouchers.length,
     };
   }, [
     periodInvoices,
@@ -412,7 +412,7 @@ const BusinessReportsViewComponent: React.FC<BusinessReportsViewProps> = ({
     cashBankFinancial,
     resolvedBankAccounts,
     localLoans,
-    vouchers,
+    resolvedVouchers,
   ]);
 
   // -------------------------------------------------------------
