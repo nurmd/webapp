@@ -1,15 +1,15 @@
 {
-  "version": "1.2.108",
+  "version": "1.2.109",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-17T05:18:15.209Z",
+  "buildTime": "2026-12-17T12:13:00.037Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
+    "migrate expense attribution and self-heal the primary bank",
+    "freeze bank/cash attribution so the default bank cannot rewrite history",
     "bank statement must use the stored vouchers",
     "reconcile the passbook and label its running balance",
     "propagate payment edits on an invoice to its linked Payment In/Out voucher",
-    "make the bank account selectable for UPI and simplify the Payment In preview",
-    "make money readable and controls tappable at phone width",
-    "stop double-counting an unallocated receipt against the invoice it paid"
+    "make the bank account selectable for UPI and simplify the Payment In preview"
   ]
 }
