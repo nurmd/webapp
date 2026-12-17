@@ -10,4 +10,5 @@ export * from './preMigrationBackup.ts';
 export * from './reconcileAndRepair.ts';
 export * from './migrateLegacySplits.ts';
 export * from './accountAttributionMigration.ts';
+export * from './allocationBalanceRepair.ts';
 export * from './unitSettings.ts';

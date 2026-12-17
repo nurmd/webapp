@@ -48,6 +48,7 @@ import { findConflictingInvoice, getDocumentSeriesConfig, formatDocumentNumberPr
 import { BankAccount, CashBankTransaction } from './models/bankAccount.ts';
 import { rbac, UserProfile } from './services/rbac.ts';
 import { runAccountAttributionMigration, ensurePrimaryBankDefault } from './services/db/accountAttributionMigration.ts';
+import { runAllocationBalanceRepair } from './services/db/allocationBalanceRepair.ts';
 import { updateService, AppReleaseInfo, CURRENT_APP_VERSION } from './services/updateService.ts';
 import {
   shouldAutoPromptOta,
@@ -422,6 +423,7 @@ export const App: React.FC = () => {
     try {
       runAccountAttributionMigration();
       ensurePrimaryBankDefault();
+      runAllocationBalanceRepair();
     } catch (err) {
       console.warn('Failed to run account attribution migration on startup:', err);
     }
