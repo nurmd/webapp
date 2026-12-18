@@ -84,7 +84,12 @@ import { Voucher } from '../core/accounting/voucherTypes.ts';
 import { CompanyProfile } from '../models/company.ts';
 import { usePartyPassbook, type UsePartyPassbookParams } from '../components/Parties/usePartyPassbook.ts';
 import { buildPartyPassbook, computePartyLiveBalance } from '../components/Parties/partyPassbook.ts';
-import { matchUnallocatedReceipts } from '../core/accounting/receiptInvoiceMatching.ts';
+import {
+  matchUnallocatedReceipts,
+  matchUnallocatedPaymentsToCreditNotes,
+  matchUnallocatedReceiptsToDebitNotes,
+} from '../core/accounting/receiptInvoiceMatching.ts';
+import { computePartyBalance } from '../core/accounting/partyBalance.ts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -1155,5 +1160,244 @@ describe('Party Balance and Passbook Parity Suite (Abu Imran & Nitai Bauri fixtu
     expect(totalPaymentInCredits).toBe(totalSalesPaid);
     expect(Math.abs(passbook[passbook.length - 1].runningBalance)).toBeLessThanOrEqual(0.01);
     expect(computePartyLiveBalance(walkIn, dummyCompany, invoices, [], vouchers)).toBe(0);
+  });
+
+  it('reconciles Walk-in Customer settled CN (120) + unallocated PAYMENT (120) on same date to net 0 and passbook 0', () => {
+    const walkIn = makeParty({
+      id: 'CUST-WALKIN-CN-120',
+      name: 'Walk-in Customer',
+      type: 'CUSTOMER',
+      openingBalance: 0,
+      currentBalance: 120,
+    });
+    db.saveParty(walkIn);
+
+    const cn = makeInvoice({
+      id: 'CN-2026-0002',
+      invoiceNumber: 'CN-2026-0002',
+      invoiceType: 'CREDIT_NOTE',
+      date: '2026-11-06',
+      partyId: walkIn.id,
+      partyName: walkIn.name,
+      grandTotal: 120,
+      paidAmount: 120,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+      paymentMode: 'CASH',
+    });
+    db.saveInvoice(cn);
+
+    const refund = makeVoucher({
+      id: 'VCH-PYMT-PYMT-741612',
+      voucherNumber: 'PYMT-741612',
+      voucherType: 'PAYMENT',
+      date: '2026-11-06',
+      totalAmount: 120,
+      partyId: walkIn.id,
+      partyName: walkIn.name,
+      allocationMode: 'UNALLOCATED',
+      paymentAllocations: [],
+      entries: [
+        { accountId: walkIn.id, accountName: walkIn.name, debit: 120, credit: 0 },
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 0, credit: 120 },
+      ],
+    });
+    db.savePaymentVoucher(refund);
+
+    expect(db.recalculatePartyBalance(walkIn.id)).toBe(0);
+    db.syncAllPartyBalances();
+    const updated = db.getParties().find((p) => p.id === walkIn.id);
+    expect(updated?.currentBalance).toBe(0);
+
+    const passbook = buildPartyPassbook({
+      party: walkIn,
+      company: dummyCompany,
+      invoices: db.getInvoices(),
+      purchases: db.getPurchases(),
+      vouchers: db.getVouchers(),
+    });
+    expect(passbook[passbook.length - 1].runningBalance).toBe(0);
+
+    const hook = renderPassbookHook({
+      party: walkIn,
+      company: dummyCompany,
+      invoices: db.getInvoices(),
+      purchases: db.getPurchases(),
+      vouchers: db.getVouchers(),
+    });
+    try {
+      expect(hook.result().liveNetBalance).toBe(0);
+    } finally {
+      hook.unmount();
+    }
+  });
+
+  it('still counts a genuine unallocated payment with no matching credit note as an advance', () => {
+    const cust = makeParty({
+      id: 'CUST-GENUINE-ADV-OUT',
+      name: 'Advance Out Customer',
+      type: 'CUSTOMER',
+      openingBalance: 0,
+    });
+    const payment = makeVoucher({
+      id: 'VCH-PAY-ADV-1',
+      voucherType: 'PAYMENT',
+      date: '2026-11-06',
+      totalAmount: 120,
+      partyId: cust.id,
+      partyName: cust.name,
+      allocationMode: 'UNALLOCATED',
+      paymentAllocations: [],
+    });
+
+    const result = computePartyBalance(cust, { invoices: [], purchases: [], vouchers: [payment] });
+    expect(result.net).toBe(120);
+  });
+
+  it('does not match an unallocated payment when amount or date differs from the credit note', () => {
+    const cn = makeInvoice({
+      id: 'CN-DIFF-1',
+      invoiceType: 'CREDIT_NOTE',
+      date: '2026-11-06',
+      grandTotal: 120,
+      paidAmount: 120,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+    });
+    const diffAmountPay = makeVoucher({
+      id: 'VCH-DIFF-AMT',
+      voucherType: 'PAYMENT',
+      date: '2026-11-06',
+      totalAmount: 100,
+      allocationMode: 'UNALLOCATED',
+      paymentAllocations: [],
+    });
+    const diffDatePay = makeVoucher({
+      id: 'VCH-DIFF-DATE',
+      voucherType: 'PAYMENT',
+      date: '2026-11-07',
+      totalAmount: 120,
+      allocationMode: 'UNALLOCATED',
+      paymentAllocations: [],
+    });
+
+    const { matchedPaymentIds, matchedCreditNoteIds } = matchUnallocatedPaymentsToCreditNotes(
+      [cn],
+      [diffAmountPay, diffDatePay]
+    );
+    expect(matchedPaymentIds.size).toBe(0);
+    expect(matchedCreditNoteIds.size).toBe(0);
+  });
+
+  it('leaves allocated payments untouched by matchUnallocatedPaymentsToCreditNotes', () => {
+    const cn = makeInvoice({
+      id: 'CN-ALLOC-1',
+      invoiceType: 'CREDIT_NOTE',
+      date: '2026-11-06',
+      grandTotal: 120,
+      paidAmount: 120,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+    });
+    const allocatedPay = makeVoucher({
+      id: 'VCH-PAY-ALLOC-1',
+      voucherType: 'PAYMENT',
+      date: '2026-11-06',
+      totalAmount: 120,
+      paymentAllocations: [
+        {
+          documentId: 'PUR-OTHER',
+          documentNumber: 'PUR-OTHER',
+          documentType: 'PURCHASE',
+          amount: 120,
+        },
+      ],
+    });
+
+    const { matchedPaymentIds, matchedCreditNoteIds } = matchUnallocatedPaymentsToCreditNotes(
+      [cn],
+      [allocatedPay]
+    );
+    expect(matchedPaymentIds.size).toBe(0);
+    expect(matchedCreditNoteIds.size).toBe(0);
+  });
+
+  it('does not match a partially paid credit note unless the payment matches paidAmount exactly', () => {
+    const partialCn = makeInvoice({
+      id: 'CN-PARTIAL-1',
+      invoiceType: 'CREDIT_NOTE',
+      date: '2026-11-06',
+      grandTotal: 120,
+      paidAmount: 60,
+      balanceAmount: 60,
+      paymentStatus: 'PARTIAL',
+    });
+    const fullPay = makeVoucher({
+      id: 'VCH-PAY-120',
+      voucherType: 'PAYMENT',
+      date: '2026-11-06',
+      totalAmount: 120,
+      allocationMode: 'UNALLOCATED',
+      paymentAllocations: [],
+    });
+    const exactPartialPay = makeVoucher({
+      id: 'VCH-PAY-60',
+      voucherType: 'PAYMENT',
+      date: '2026-11-06',
+      totalAmount: 60,
+      allocationMode: 'UNALLOCATED',
+      paymentAllocations: [],
+    });
+
+    const mismatch = matchUnallocatedPaymentsToCreditNotes([partialCn], [fullPay]);
+    expect(mismatch.matchedPaymentIds.size).toBe(0);
+    expect(mismatch.matchedCreditNoteIds.size).toBe(0);
+
+    const exact = matchUnallocatedPaymentsToCreditNotes([partialCn], [exactPartialPay]);
+    expect(exact.matchedPaymentIds.has('VCH-PAY-60')).toBe(true);
+    expect(exact.matchedCreditNoteIds.has('CN-PARTIAL-1')).toBe(true);
+  });
+
+  it('matches settled purchase debit notes with unallocated receipt refunds without counting an advance', () => {
+    const supplier = makeParty({
+      id: 'SUPP-DN-1',
+      name: 'Supplier Debit Note',
+      type: 'SUPPLIER',
+      openingBalance: 0,
+    });
+    const dn = makePurchase({
+      id: 'DN-2026-0001',
+      billNumber: 'DN-2026-0001',
+      purchaseType: 'RETURN',
+      noteType: 'D',
+      date: '2026-11-06',
+      supplierId: supplier.id,
+      supplierName: supplier.name,
+      grandTotal: 250,
+      paidAmount: 250,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+    });
+    const rcptRefund = makeVoucher({
+      id: 'VCH-RCPT-DN-1',
+      voucherType: 'RECEIPT',
+      date: '2026-11-06',
+      totalAmount: 250,
+      partyId: supplier.id,
+      partyName: supplier.name,
+      allocationMode: 'UNALLOCATED',
+      paymentAllocations: [],
+    });
+
+    const { matchedReceiptIds, matchedDebitNoteIds } = matchUnallocatedReceiptsToDebitNotes([dn], [rcptRefund]);
+    expect(matchedReceiptIds.has(rcptRefund.id)).toBe(true);
+    expect(matchedDebitNoteIds.has(dn.id)).toBe(true);
+
+    const result = computePartyBalance(supplier, {
+      invoices: [],
+      purchases: [dn],
+      vouchers: [rcptRefund],
+    });
+    expect(result.net).toBe(0);
   });
 });

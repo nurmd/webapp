@@ -6,6 +6,8 @@ import { toPaise, fromPaise } from '../money.ts';
 import {
   matchUnallocatedReceipts,
   matchUnallocatedPaymentsToPurchases,
+  matchUnallocatedPaymentsToCreditNotes,
+  matchUnallocatedReceiptsToDebitNotes,
 } from './receiptInvoiceMatching.ts';
 
 export interface PartyBalanceCollections {
@@ -149,6 +151,10 @@ export function computePartyBalance(
     (v) => !v.isCancelled && !v.isReversed && v.voucherType === 'RECEIPT' && matchesPartyVoucher(v)
   );
   const { matchedReceiptIds } = matchUnallocatedReceipts(partyInvoices, partyReceipts);
+  const { matchedReceiptIds: matchedDnReceiptIds } = matchUnallocatedReceiptsToDebitNotes(
+    partyPurchases,
+    partyReceipts.filter((v) => !matchedReceiptIds.has(v.id))
+  );
 
   let receiptsPaise = 0;
   let openingAllocatedInPaise = 0;
@@ -156,7 +162,7 @@ export function computePartyBalance(
   let legacyReceiptTotalsPaise = 0;
 
   for (const v of partyReceipts) {
-    if (matchedReceiptIds.has(v.id)) continue;
+    if (matchedReceiptIds.has(v.id) || matchedDnReceiptIds.has(v.id)) continue;
     const vTotalPaise = toPaise(Number(v.totalAmount) || 0);
     receiptsPaise += vTotalPaise;
     const hasAllocations = Array.isArray(v.paymentAllocations) && v.paymentAllocations.length > 0;
@@ -184,13 +190,17 @@ export function computePartyBalance(
     (v) => !v.isCancelled && !v.isReversed && v.voucherType === 'PAYMENT' && matchesPartyVoucher(v)
   );
   const { matchedPaymentIds } = matchUnallocatedPaymentsToPurchases(partyPurchases, partyPayments);
+  const { matchedPaymentIds: matchedCnPaymentIds } = matchUnallocatedPaymentsToCreditNotes(
+    partyInvoices,
+    partyPayments.filter((v) => !matchedPaymentIds.has(v.id))
+  );
 
   let openingAllocatedOutPaise = 0;
   let explicitAdvanceOutPaise = 0;
   let legacyPaymentTotalsPaise = 0;
 
   for (const v of partyPayments) {
-    if (matchedPaymentIds.has(v.id)) continue;
+    if (matchedPaymentIds.has(v.id) || matchedCnPaymentIds.has(v.id)) continue;
     let grnAllocatedPaise = 0;
     for (const alloc of v.paymentAllocations || []) {
       if (alloc.documentType === 'PURCHASE' && alloc.documentId) {

@@ -12,6 +12,56 @@ function getInvoiceNonCnPaidPaise(inv: Invoice): number {
   return toPaise(Number(inv.paidAmount) || 0);
 }
 
+function isEligibleUnallocatedVoucher(
+  v: Voucher,
+  voucherType: 'RECEIPT' | 'PAYMENT'
+): boolean {
+  return (
+    !v.isCancelled &&
+    !v.isReversed &&
+    v.voucherType === voucherType &&
+    (!v.paymentAllocations || v.paymentAllocations.length === 0) &&
+    Boolean(v.date) &&
+    toPaise(Number(v.totalAmount) || 0) > 0
+  );
+}
+
+interface DatedPaiseItem {
+  id: string;
+  date: string;
+  paise: number;
+}
+
+function matchOneToOneByDateAndPaise(
+  documents: DatedPaiseItem[],
+  vouchers: DatedPaiseItem[]
+): { matchedVoucherIds: Set<string>; matchedDocumentIds: Set<string> } {
+  const matchedVoucherIds = new Set<string>();
+  const matchedDocumentIds = new Set<string>();
+
+  const sortedDocs = [...documents].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)
+  );
+  const sortedVouchers = [...vouchers].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)
+  );
+
+  for (const vch of sortedVouchers) {
+    const match = sortedDocs.find(
+      (doc) =>
+        !matchedDocumentIds.has(doc.id) &&
+        doc.date === vch.date &&
+        doc.paise === vch.paise
+    );
+    if (match) {
+      matchedVoucherIds.add(vch.id);
+      matchedDocumentIds.add(match.id);
+    }
+  }
+
+  return { matchedVoucherIds, matchedDocumentIds };
+}
+
 /**
  * Conservative one-to-one matcher linking unallocated receipt vouchers
  * (no paymentAllocations entries) to active paid sales invoices on the exact
@@ -24,9 +74,6 @@ export function matchUnallocatedReceipts(
   invoices: Invoice[],
   receipts: Voucher[]
 ): { matchedReceiptIds: Set<string>; matchedInvoiceIds: Set<string> } {
-  const matchedReceiptIds = new Set<string>();
-  const matchedInvoiceIds = new Set<string>();
-
   const eligibleInvoices = invoices
     .filter(
       (inv) =>
@@ -41,41 +88,26 @@ export function matchUnallocatedReceipts(
     .map((inv) => ({
       id: inv.id,
       date: inv.date,
-      paidPaise: getInvoiceNonCnPaidPaise(inv),
-    }))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+      paise: getInvoiceNonCnPaidPaise(inv),
+    }));
 
   const eligibleReceipts = receipts
-    .filter(
-      (v) =>
-        !v.isCancelled &&
-        !v.isReversed &&
-        v.voucherType === 'RECEIPT' &&
-        (!v.paymentAllocations || v.paymentAllocations.length === 0) &&
-        Boolean(v.date) &&
-        toPaise(Number(v.totalAmount) || 0) > 0
-    )
+    .filter((v) => isEligibleUnallocatedVoucher(v, 'RECEIPT'))
     .map((v) => ({
       id: v.id,
       date: v.date,
-      amountPaise: toPaise(Number(v.totalAmount) || 0),
-    }))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+      paise: toPaise(Number(v.totalAmount) || 0),
+    }));
 
-  for (const rcpt of eligibleReceipts) {
-    const match = eligibleInvoices.find(
-      (inv) =>
-        !matchedInvoiceIds.has(inv.id) &&
-        inv.date === rcpt.date &&
-        inv.paidPaise === rcpt.amountPaise
-    );
-    if (match) {
-      matchedReceiptIds.add(rcpt.id);
-      matchedInvoiceIds.add(match.id);
-    }
-  }
+  const { matchedVoucherIds, matchedDocumentIds } = matchOneToOneByDateAndPaise(
+    eligibleInvoices,
+    eligibleReceipts
+  );
 
-  return { matchedReceiptIds, matchedInvoiceIds };
+  return {
+    matchedReceiptIds: matchedVoucherIds,
+    matchedInvoiceIds: matchedDocumentIds,
+  };
 }
 
 /**
@@ -86,9 +118,6 @@ export function matchUnallocatedPaymentsToPurchases(
   purchases: PurchaseBill[],
   payments: Voucher[]
 ): { matchedPaymentIds: Set<string>; matchedPurchaseIds: Set<string> } {
-  const matchedPaymentIds = new Set<string>();
-  const matchedPurchaseIds = new Set<string>();
-
   const eligiblePurchases = purchases
     .filter(
       (pur) =>
@@ -103,39 +132,107 @@ export function matchUnallocatedPaymentsToPurchases(
     .map((pur) => ({
       id: pur.id,
       date: pur.date,
-      paidPaise: toPaise(Number(pur.paidAmount) || 0),
-    }))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+      paise: toPaise(Number(pur.paidAmount) || 0),
+    }));
 
   const eligiblePayments = payments
-    .filter(
-      (v) =>
-        !v.isCancelled &&
-        !v.isReversed &&
-        v.voucherType === 'PAYMENT' &&
-        (!v.paymentAllocations || v.paymentAllocations.length === 0) &&
-        Boolean(v.date) &&
-        toPaise(Number(v.totalAmount) || 0) > 0
-    )
+    .filter((v) => isEligibleUnallocatedVoucher(v, 'PAYMENT'))
     .map((v) => ({
       id: v.id,
       date: v.date,
-      amountPaise: toPaise(Number(v.totalAmount) || 0),
-    }))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+      paise: toPaise(Number(v.totalAmount) || 0),
+    }));
 
-  for (const pay of eligiblePayments) {
-    const match = eligiblePurchases.find(
+  const { matchedVoucherIds, matchedDocumentIds } = matchOneToOneByDateAndPaise(
+    eligiblePurchases,
+    eligiblePayments
+  );
+
+  return {
+    matchedPaymentIds: matchedVoucherIds,
+    matchedPurchaseIds: matchedDocumentIds,
+  };
+}
+
+/**
+ * Symmetric conservative one-to-one matcher linking unallocated payment vouchers
+ * (refunds) to active settled sales credit notes on the exact same calendar date
+ * with the exact same paid amount in paise.
+ */
+export function matchUnallocatedPaymentsToCreditNotes(
+  invoices: Invoice[],
+  payments: Voucher[]
+): { matchedPaymentIds: Set<string>; matchedCreditNoteIds: Set<string> } {
+  const eligibleCreditNotes = invoices
+    .filter(
+      (inv) =>
+        !inv.isCancelled &&
+        inv.invoiceType === 'CREDIT_NOTE' &&
+        Boolean(inv.date) &&
+        getInvoiceNonCnPaidPaise(inv) > 0
+    )
+    .map((inv) => ({
+      id: inv.id,
+      date: inv.date,
+      paise: getInvoiceNonCnPaidPaise(inv),
+    }));
+
+  const eligiblePayments = payments
+    .filter((v) => isEligibleUnallocatedVoucher(v, 'PAYMENT'))
+    .map((v) => ({
+      id: v.id,
+      date: v.date,
+      paise: toPaise(Number(v.totalAmount) || 0),
+    }));
+
+  const { matchedVoucherIds, matchedDocumentIds } = matchOneToOneByDateAndPaise(
+    eligibleCreditNotes,
+    eligiblePayments
+  );
+
+  return {
+    matchedPaymentIds: matchedVoucherIds,
+    matchedCreditNoteIds: matchedDocumentIds,
+  };
+}
+
+/**
+ * Mirror conservative one-to-one matcher linking unallocated receipt vouchers
+ * (supplier refunds) to active settled purchase debit notes / returns.
+ */
+export function matchUnallocatedReceiptsToDebitNotes(
+  purchases: PurchaseBill[],
+  receipts: Voucher[]
+): { matchedReceiptIds: Set<string>; matchedDebitNoteIds: Set<string> } {
+  const eligibleDebitNotes = purchases
+    .filter(
       (pur) =>
-        !matchedPurchaseIds.has(pur.id) &&
-        pur.date === pay.date &&
-        pur.paidPaise === pay.amountPaise
-    );
-    if (match) {
-      matchedPaymentIds.add(pay.id);
-      matchedPurchaseIds.add(match.id);
-    }
-  }
+        !pur.isCancelled &&
+        (pur.purchaseType === 'RETURN' || pur.noteType === 'D') &&
+        Boolean(pur.date) &&
+        toPaise(Number(pur.paidAmount) || 0) > 0
+    )
+    .map((pur) => ({
+      id: pur.id,
+      date: pur.date,
+      paise: toPaise(Number(pur.paidAmount) || 0),
+    }));
 
-  return { matchedPaymentIds, matchedPurchaseIds };
+  const eligibleReceipts = receipts
+    .filter((v) => isEligibleUnallocatedVoucher(v, 'RECEIPT'))
+    .map((v) => ({
+      id: v.id,
+      date: v.date,
+      paise: toPaise(Number(v.totalAmount) || 0),
+    }));
+
+  const { matchedVoucherIds, matchedDocumentIds } = matchOneToOneByDateAndPaise(
+    eligibleDebitNotes,
+    eligibleReceipts
+  );
+
+  return {
+    matchedReceiptIds: matchedVoucherIds,
+    matchedDebitNoteIds: matchedDocumentIds,
+  };
 }
