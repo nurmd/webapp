@@ -64,11 +64,7 @@ Conflicts must be reviewed and resolved in strict topological dependency order t
 ```
 
 ### Critical Company Baseline Invariants:
-When resolving company records or settings conflicts, ensure the authentic production merchant data is preserved:
-- **Business Name**: `Brahmaputra Hardware`
-- **GSTIN**: `18ADHPL1415E1ZX`
-- **Invoice Prefix**: `INV/26-27/`
-- **Cash Account (`ACC_CASH`) Opening Balance**: `35000`
+When resolving company records or settings conflicts, ensure the authentic production merchant data (business name, GSTIN, invoice prefix, and `ACC_CASH` opening balance) is preserved.
 
 ---
 
@@ -76,7 +72,7 @@ When resolving company records or settings conflicts, ensure the authentic produ
 
 1. **Demo Data Isolation**:
    - Keep demo data completely isolated from production.
-   - Never clear, overwrite, or disable `brahmaputrahw.store` with sample demo store contents.
+   - Never clear, overwrite, or disable the production store with sample demo store contents.
 2. **Anti-Resurrection Tombstones**:
    - Do NOT delete or resolve away `tombstone:*DEMO*` anti-resurrection markers.
    - Replicated tombstones prevent previously purged sample demo records from resurrecting across distributed PouchDB nodes.

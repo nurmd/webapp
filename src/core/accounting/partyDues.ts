@@ -1,6 +1,7 @@
 import { Party } from '../../models/party.ts';
-import { absPaise, addPaise, fromPaise } from '../money.ts';
+import { absPaise, addPaise, fromPaise, toPaise } from '../money.ts';
 import { readPaiseOr } from './paisePersistence.ts';
+import { computePartyBalance, type PartyBalanceCollections } from './partyBalance.ts';
 
 export interface PartyDuesSummary {
   totalReceivables: number;
@@ -14,13 +15,17 @@ export interface PartyDuesSummary {
 /**
  * Single source of truth for party due totals.
  *
- * Receivables are positive customer balances. Payables are negative supplier
- * balances. A negative customer balance is a customer credit, and a positive
- * supplier balance is an advance paid; neither belongs in the supplier/customer
- * due totals, but both are surfaced separately so the party filter counts remain
- * complete.
+ * When `collections` is provided, delegates each party's net balance to
+ * `computePartyBalance(party, collections)` and classifies strictly by sign:
+ * - `net > 0` -> receivable / debtor
+ * - `net < 0` -> payable / creditor
+ * `creditCustomers` (CUSTOMER with net < 0) and `advanceSuppliers` (SUPPLIER
+ * with net > 0) are still surfaced for existing UI filter labels.
  */
-export function computePartyDues(parties: Party[] = []): PartyDuesSummary {
+export function computePartyDues(
+  parties: Party[] = [],
+  collections?: PartyBalanceCollections
+): PartyDuesSummary {
   let totalReceivablesPaise = 0;
   let totalPayablesPaise = 0;
   const debtorParties: Party[] = [];
@@ -30,6 +35,24 @@ export function computePartyDues(parties: Party[] = []): PartyDuesSummary {
 
   for (const party of parties) {
     if (!party) continue;
+
+    if (collections !== undefined) {
+      const netPaise = toPaise(computePartyBalance(party, collections).net);
+      if (netPaise > 0) {
+        totalReceivablesPaise = addPaise(totalReceivablesPaise, netPaise);
+        debtorParties.push(party);
+        if (party.type === 'SUPPLIER') {
+          advanceSuppliers.push(party);
+        }
+      } else if (netPaise < 0) {
+        totalPayablesPaise = addPaise(totalPayablesPaise, absPaise(netPaise));
+        creditorParties.push(party);
+        if (party.type === 'CUSTOMER') {
+          creditCustomers.push(party);
+        }
+      }
+      continue;
+    }
 
     const balPaise = readPaiseOr(party, 'currentBalance');
 

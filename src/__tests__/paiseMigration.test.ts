@@ -445,7 +445,7 @@ describe('Paise Backfill Migration and Integrity Check Suite', () => {
     expect(initReport.success).toBe(true);
     expect(initReport.totalMigrated).toBe(9);
 
-    // 2. Simulate stale twin on PUR-TEST-001 (Talukder Hardware scenario):
+    // 2. Simulate stale twin on PUR-TEST-001 (Tara Hardware scenario):
     // Rupee paidAmount edited 41000 -> 35000, balanceAmount edited 0 -> 6000,
     // split amount edited 41000 -> 35000 + added credit split 6000, while twins stayed at 4100000 / 0.
     const purchases = db.getPurchases();
@@ -606,7 +606,7 @@ describe('Paise Backfill Migration and Integrity Check Suite', () => {
     expect(Reflect.get(storedPur, 'paidAmountPaise')).toBe(4100000);
     expect(Reflect.get(storedPur, 'balanceAmountPaise')).toBe(0);
 
-    // 2. Now EDIT the payment voucher from 41000 down to 35000 (Talukder Hardware scenario):
+    // 2. Now EDIT the payment voucher from 41000 down to 35000 (Tara Hardware scenario):
     // Voucher amount moves 41000 -> 35000.
     // savePaymentVoucher internally executes:
     // reverseAllocations -> saveVoucher -> applyAllocations -> savePurchase

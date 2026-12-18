@@ -49,6 +49,7 @@ import { BankAccount, CashBankTransaction } from './models/bankAccount.ts';
 import { rbac, UserProfile } from './services/rbac.ts';
 import { runAccountAttributionMigration, ensurePrimaryBankDefault } from './services/db/accountAttributionMigration.ts';
 import { runAllocationBalanceRepair } from './services/db/allocationBalanceRepair.ts';
+import { runSplitAccountConsistencyRepair } from './services/db/splitAccountConsistencyRepair.ts';
 import { updateService, AppReleaseInfo, CURRENT_APP_VERSION } from './services/updateService.ts';
 import {
   shouldAutoPromptOta,
@@ -424,6 +425,7 @@ export const App: React.FC = () => {
       runAccountAttributionMigration();
       ensurePrimaryBankDefault();
       runAllocationBalanceRepair();
+      runSplitAccountConsistencyRepair();
     } catch (err) {
       console.warn('Failed to run account attribution migration on startup:', err);
     }

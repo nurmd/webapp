@@ -1,7 +1,89 @@
 import type { Invoice, PaymentMode, PaymentStatus, PaymentSplit } from '../../models/invoice.ts';
 import type { PurchaseBill } from '../../models/purchase.ts';
+import type { BankAccount } from '../../models/bankAccount.ts';
 import { toPaise, fromPaise, addPaise, subPaise, clampPaise } from '../money.ts';
 import { readPaiseOr } from './paisePersistence.ts';
+
+export const BANK_TENDER_MODES = new Set([
+  'UPI',
+  'BANK',
+  'CARD',
+  'CHEQUE',
+  'NET_BANKING',
+]);
+
+export function isBankTenderMode(mode: string | undefined | null): boolean {
+  return BANK_TENDER_MODES.has((mode || '').toUpperCase().trim());
+}
+
+/**
+ * Enforces mode <-> account consistency for a payment split:
+ * - CREDIT / CREDIT_NOTE: returned as-is.
+ * - CASH: accountId -> 'ACC_CASH', accountName -> 'Cash-in-hand'.
+ * - Bank modes (UPI, BANK, CARD, CHEQUE, NET_BANKING): accountId must be an
+ *   existing BANK account from `accounts`; otherwise falls back to the default
+ *   bank account (or 'ACC_BANK' when no bank accounts exist), never 'ACC_CASH'.
+ */
+export function resolveSplitAccount<
+  T extends { mode: string; accountId?: string; accountName?: string }
+>(split: T, accounts: BankAccount[] = []): T & { accountId?: string; accountName?: string } {
+  const modeUpper = (split.mode || '').toUpperCase().trim();
+  if (modeUpper === 'CREDIT' || modeUpper === 'CREDIT_NOTE') {
+    return split;
+  }
+
+  if (modeUpper === 'CASH') {
+    if (split.accountId === 'ACC_CASH' && split.accountName === 'Cash-in-hand') {
+      return split;
+    }
+    return {
+      ...split,
+      accountId: 'ACC_CASH',
+      accountName: 'Cash-in-hand',
+    };
+  }
+
+  if (isBankTenderMode(modeUpper)) {
+    const bankAccounts = accounts.filter((a) => a && a.accountType === 'BANK');
+    const matchedBank = split.accountId
+      ? bankAccounts.find((a) => a.id === split.accountId)
+      : undefined;
+
+    if (matchedBank) {
+      if (split.accountId === matchedBank.id && split.accountName === matchedBank.accountName) {
+        return split;
+      }
+      return {
+        ...split,
+        accountId: matchedBank.id,
+        accountName: matchedBank.accountName,
+      };
+    }
+
+    const defaultBank = bankAccounts.find((a) => a.isDefault) || bankAccounts[0];
+    if (defaultBank) {
+      return {
+        ...split,
+        accountId: defaultBank.id,
+        accountName: defaultBank.accountName,
+      };
+    }
+
+    if (split.accountId && split.accountId !== 'ACC_CASH') {
+      return split;
+    }
+    return {
+      ...split,
+      accountId: 'ACC_BANK',
+      accountName:
+        split.accountName && split.accountName !== 'Cash-in-hand'
+          ? split.accountName
+          : 'Bank Account',
+    };
+  }
+
+  return split;
+}
 
 export interface SplitNotesAccountOptions {
   cashAccountId?: string;
@@ -329,6 +411,7 @@ export function derivePaymentSettlement(doc: {
   notes?: string;
   bankAccountId?: string;
   bankAccountName?: string;
+  bankAccounts?: BankAccount[];
 }): DerivedPaymentSettlement {
   const grandTotalPaise = Math.max(0, readPaiseOr(doc, 'grandTotal', 0));
 
@@ -456,6 +539,27 @@ export function derivePaymentSettlement(doc: {
         });
       }
     }
+  }
+
+  // Enforce mode <-> account consistency on all resolved splits
+  if (splits && splits.length > 0) {
+    const accountsForResolution: BankAccount[] =
+      doc.bankAccounts && doc.bankAccounts.length > 0
+        ? doc.bankAccounts
+        : doc.bankAccountId && doc.bankAccountId !== 'ACC_CASH'
+        ? [
+            {
+              id: doc.bankAccountId,
+              accountName: doc.bankAccountName || 'Bank Account',
+              accountType: 'BANK',
+              openingBalance: 0,
+              isDefault: true,
+              createdAt: '',
+              updatedAt: '',
+            },
+          ]
+        : [];
+    splits = splits.map((s) => resolveSplitAccount(s, accountsForResolution));
   }
 
   // 5. Notes formatting for audit trail

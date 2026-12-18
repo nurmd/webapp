@@ -65,9 +65,9 @@ describe('Payment Transactions & System Walk-in Customer Suite', () => {
 
   const mockCompany: CompanyProfile = {
     id: 'comp_1',
-    businessName: 'Brahmaputra Hardware',
-    tradeName: 'Brahmaputra Hardware',
-    gstin: '18ADHPL1415E1ZX',
+    businessName: 'Sunrise Hardware',
+    tradeName: 'Sunrise Hardware',
+    gstin: '29ABCDE1234F1Z5',
     pan: 'ADHPL1415E',
     stateCode: '18',
     phone: '9876543210',

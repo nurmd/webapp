@@ -53,7 +53,7 @@ import type { Party } from '../models/party.ts';
 import type { PurchaseBill } from '../models/purchase.ts';
 import type { Voucher } from '../core/accounting/voucherTypes.ts';
 
-function makeSupplier(id = 'SUP-1', name = 'Talukder Hardware'): Party {
+function makeSupplier(id = 'SUP-1', name = 'Tara Hardware'): Party {
   return {
     id,
     name,
@@ -73,7 +73,7 @@ function makeBill(overrides: Partial<PurchaseBill> & { id: string }): PurchaseBi
     billNumber: overrides.id,
     date: '2026-11-01',
     supplierId: 'SUP-1',
-    supplierName: 'Talukder Hardware',
+    supplierName: 'Tara Hardware',
     supplierAddress: 'Kolkata',
     supplierStateCode: '27',
     placeOfSupplyStateCode: '27',
@@ -109,10 +109,10 @@ function makePaymentVoucher(overrides: Partial<Voucher> & { id: string }): Vouch
     totalAmount: 400,
     narration: 'Payment to supplier',
     partyId: 'SUP-1',
-    partyName: 'Talukder Hardware',
+    partyName: 'Tara Hardware',
     allocationMode: 'MANUAL',
     entries: [
-      { accountId: 'SUP-1', accountName: 'Talukder Hardware', debit: 400, credit: 0 },
+      { accountId: 'SUP-1', accountName: 'Tara Hardware', debit: 400, credit: 0 },
       { accountId: 'ACC_BANK', accountName: 'Bank', debit: 0, credit: 400 },
     ],
     createdAt: '2026-11-30T10:00:00.000Z',
@@ -286,8 +286,8 @@ describe('Allocation Balance Repair & Save Path', () => {
     expect(updated.paymentStatus).toBe('PARTIAL');
   });
 
-  it('Talukder-shaped scenario: repairs 4 un-updated purchase allocations totaling 40,000 and aligns party net', () => {
-    const sup = makeSupplier('SUP-TALUKDER', 'Talukder Hardware');
+  it('Tara-shaped scenario: repairs 4 un-updated purchase allocations totaling 40,000 and aligns party net', () => {
+    const sup = makeSupplier('SUP-TALUKDER', 'Tara Hardware');
     const b1 = makeBill({ id: 'PUR-T1', grandTotal: 50000, paidAmount: 0, balanceAmount: 50000 });
     const b2 = makeBill({ id: 'PUR-T2', grandTotal: 30000, paidAmount: 0, balanceAmount: 30000 });
     const b3 = makeBill({ id: 'PUR-T3', grandTotal: 20000, paidAmount: 0, balanceAmount: 20000 });

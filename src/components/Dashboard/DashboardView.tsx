@@ -29,6 +29,7 @@ import { DatePreset, getDateFilterBounds, isDateInRange } from '../../core/utils
 import { getOverdueDays } from '../../core/accounting/aging.ts';
 import { computeCashBankSummary } from '../../core/accounting/cashBankCalculator.ts';
 import { computePartyDues } from '../../core/accounting/partyDues.ts';
+import { computeNetSalesTotal } from '../../core/accounting/salesTotals.ts';
 import { computePartyLiveBalance } from '../Parties/partyPassbook.ts';
 import {
   useSettings,
@@ -292,12 +293,17 @@ const DashboardViewComponent: React.FC<DashboardViewProps> = ({
 
   // Financial Overview Aggregates (Memoized to prevent recalculation on search/filter changes)
   const totalSales = useMemo(() => {
-    return activeInvoices.reduce((sum, inv) => sum + (inv.grandTotal || 0), 0);
+    return computeNetSalesTotal(activeInvoices);
   }, [activeInvoices]);
 
   const { totalReceivables, totalPayables, debtorParties, creditorParties } = useMemo(
-    () => computePartyDues(activeParties),
-    [activeParties]
+    () =>
+      computePartyDues(activeParties, {
+        invoices: activeInvoices,
+        purchases: activePurchases,
+        vouchers: activeVouchers,
+      }),
+    [activeParties, activeInvoices, activePurchases, activeVouchers]
   );
 
   const bankAccounts = storeBankAccounts;

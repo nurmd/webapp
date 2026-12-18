@@ -10,8 +10,8 @@ import type { Voucher } from '../core/accounting/voucherTypes.ts';
 
 export const DEMO_COMPANY: CompanyProfile = {
   id: 'COMP-001',
-  businessName: 'Brahmaputra Hardware & Electricals',
-  tradeName: 'Brahmaputra Hardware',
+  businessName: 'Sunrise Hardware & Electricals',
+  tradeName: 'Sunrise Hardware',
   gstin: '18AABCB1234F1Z5',
   pan: 'AABCB1234F',
   stateCode: '18',

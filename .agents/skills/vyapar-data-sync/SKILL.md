@@ -13,8 +13,7 @@ description: >-
   fixes records manually in the app.
 - Conflict comparison UI is read-only.
 - Back up and verify restore before any production write.
-- Preserve the production company `Brahmaputra Hardware` (GSTIN `18ADHPL1415E1ZX`,
-  invoice prefix `INV/26-27/`) and `ACC_CASH` opening balance `35000`.
+- Preserve the production company profile (business name, GSTIN, invoice prefix) and `ACC_CASH` opening balance.
 
 ## Adding a synced entity
 Copy the `party_category` / `unit` pattern:

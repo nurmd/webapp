@@ -54,22 +54,22 @@ function buildFixture(): {
 
   const companyWinning = makeDoc('company:COMP-001', '3-winning', {
     docType: 'company',
-    businessName: 'Brahmaputra Hardware',
-    gstin: '18ADHPL1415E1ZX',
+    businessName: 'Sunrise Hardware',
+    gstin: '29ABCDE1234F1Z5',
     invoicePrefix: 'INV/26-27/',
     syncRemoteUrl: 'https://admin:topsecret@sync.example.com/vyapar_fintech_store',
   });
   const companyConflicts = [
     makeDoc('company:COMP-001', '2-older', {
       docType: 'company',
-      businessName: 'Brahmaputra Hardware',
-      gstin: '18ADHPL1415E1ZX',
+      businessName: 'Sunrise Hardware',
+      gstin: '29ABCDE1234F1Z5',
       invoicePrefix: 'BHW-',
       syncRemoteUrl: 'https://admin:topsecret@sync.example.com/vyapar_fintech_store',
     }),
     makeDoc('company:COMP-001', '1-oldest', {
       docType: 'company',
-      businessName: 'Brahmaputra Hardware',
+      businessName: 'Sunrise Hardware',
       gstin: '18BADPL1415E1ZX',
       invoicePrefix: 'INV/25-26/',
       syncRemoteUrl: 'https://admin:topsecret@sync.example.com/old_store',
@@ -375,7 +375,7 @@ describe('Read-only conflict manifest and backup', () => {
 
   it('redacts nested secret-like keys and keeps labels stable', () => {
     const result = redactSensitiveValues({
-      name: 'Brahmaputra Hardware',
+      name: 'Sunrise Hardware',
       nested: {
         apiKey: 'secret-value',
         notes: 'keep me',
@@ -383,7 +383,7 @@ describe('Read-only conflict manifest and backup', () => {
       syncRemoteUrl: 'https://admin:secret@sync.example.com/db',
     });
 
-    expect(result.value.name).toBe('Brahmaputra Hardware');
+    expect(result.value.name).toBe('Sunrise Hardware');
     expect(result.value.nested.notes).toBe('keep me');
     expect(result.value.nested.apiKey).toBe('[REDACTED]');
     expect(result.value.syncRemoteUrl).toBe('[REDACTED]');
@@ -391,8 +391,8 @@ describe('Read-only conflict manifest and backup', () => {
       'nested.apiKey',
       'syncRemoteUrl',
     ]);
-    expect(getConflictHumanLabel({ businessName: 'Brahmaputra Hardware' })).toBe(
-      'Brahmaputra Hardware'
+    expect(getConflictHumanLabel({ businessName: 'Sunrise Hardware' })).toBe(
+      'Sunrise Hardware'
     );
   });
 });

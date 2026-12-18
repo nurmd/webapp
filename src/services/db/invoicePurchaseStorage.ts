@@ -123,6 +123,7 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
         notes: invoice.notes,
         bankAccountId: invoice.bankAccountId,
         bankAccountName: invoice.bankAccountName,
+        bankAccounts: this.getBankAccounts(),
       });
       invoice = {
         ...invoice,
@@ -432,6 +433,7 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
         notes: bill.notes,
         bankAccountId: bill.bankAccountId,
         bankAccountName: bill.bankAccountName,
+        bankAccounts: this.getBankAccounts(),
       });
       bill = {
         ...bill,

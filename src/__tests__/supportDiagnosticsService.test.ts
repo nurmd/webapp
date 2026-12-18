@@ -51,7 +51,7 @@ describe('SupportDiagnosticsService Collector & Exporter', () => {
 
   it('accurately collects record counts, sync status, pending changes, and conflicts', () => {
     // 1. Setup DB mocks
-    vi.mocked(db.getCompany).mockReturnValue({ businessName: 'Super Secret Hardware', gstin: '18ADHPL1415E1ZX' } as any);
+    vi.mocked(db.getCompany).mockReturnValue({ businessName: 'Super Secret Hardware', gstin: '29ABCDE1234F1Z5' } as any);
     vi.mocked(db.getParties).mockReturnValue([
       { id: 'PTY-1', name: 'Private Customer 1', phone: '9876543210' },
       { id: 'PTY-2', name: 'Private Customer 2', phone: '9876543211' },
@@ -140,7 +140,7 @@ describe('SupportDiagnosticsService Collector & Exporter', () => {
     expect(jsonStr).not.toContain('sync_admin');
     expect(jsonStr).not.toContain('UltraSecretAuthToken99');
     expect(jsonStr).not.toContain('Super Secret Hardware');
-    expect(jsonStr).not.toContain('18ADHPL1415E1ZX');
+    expect(jsonStr).not.toContain('29ABCDE1234F1Z5');
     expect(jsonStr).not.toContain('Private Customer 1');
     expect(jsonStr).not.toContain('Confidential Client Ltd');
     expect(jsonStr).not.toContain('07AAAAA0000A1Z5');

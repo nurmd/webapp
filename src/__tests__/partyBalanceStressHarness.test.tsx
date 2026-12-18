@@ -877,6 +877,8 @@ describe('Empirical Adversarial Stress Suite: Party Balance Recalculation & Perf
           phone: '9870000002',
           billingAddress: 'Street 2',
           stateCode: '27',
+          openingBalance: 3000,
+          openingBalanceType: 'TO_PAY',
           currentBalance: -3000, // Payable
           createdAt: '2026-04-01T00:00:00Z',
           updatedAt: '2026-04-01T00:00:00Z',

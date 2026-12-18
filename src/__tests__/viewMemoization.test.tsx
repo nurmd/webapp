@@ -342,6 +342,8 @@ describe('Phase 2.5: View Memoization & App Prop Stability', () => {
           id: 'party-3',
           name: 'Gamma Supplier',
           type: 'SUPPLIER',
+          openingBalance: 4500,
+          openingBalanceType: 'TO_PAY',
           currentBalance: -4500,
           currentBalancePaise: -450000,
           paiseSchema: 1,

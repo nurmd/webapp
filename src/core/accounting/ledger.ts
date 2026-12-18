@@ -2,6 +2,7 @@ import type { Voucher, JournalEntryLine } from './voucherTypes.ts';
 import { toPaise, fromPaise, absPaise } from '../money.ts';
 import { readPaiseOr } from './paisePersistence.ts';
 import { todayLocalISODate } from '../utils/localDate.ts';
+import { isBankTenderMode } from './paymentSplitUtils.ts';
 
 /**
  * Validates that debit and credit amounts in a voucher match exactly.
@@ -45,36 +46,43 @@ export function resolveAccountForSplit(
   defaultBankAccountId?: string,
   defaultBankAccountName?: string
 ): { accountId: string; accountName: string } {
-  // 1. If split.accountId is provided, resolve it immediately even if split.accountName is absent
-  if (split.accountId) {
-    let resolvedName = split.accountName;
+  const modeUpper = (split.mode || '').toUpperCase().trim();
+  if (modeUpper === 'CASH') {
+    return {
+      accountId: 'ACC_CASH',
+      accountName: 'Cash-in-hand',
+    };
+  }
+
+  const isBankMode = isBankTenderMode(modeUpper);
+  const candidateAccountId =
+    isBankMode && split.accountId === 'ACC_CASH' ? undefined : split.accountId;
+
+  // 1. If a compatible split.accountId is provided, resolve it
+  if (candidateAccountId) {
+    let resolvedName =
+      isBankMode && split.accountName === 'Cash-in-hand' ? undefined : split.accountName;
     if (!resolvedName) {
-      if (split.accountId === 'ACC_CASH') {
+      if (candidateAccountId === 'ACC_CASH') {
         resolvedName = 'Cash-in-hand';
-      } else if (defaultBankAccountId && split.accountId === defaultBankAccountId && defaultBankAccountName) {
+      } else if (defaultBankAccountId && candidateAccountId === defaultBankAccountId && defaultBankAccountName) {
         resolvedName = defaultBankAccountName;
       } else {
-        const modeUpper = (split.mode || '').toUpperCase().trim();
         if (modeUpper === 'UPI') resolvedName = 'Bank Account (UPI)';
         else if (modeUpper === 'CARD') resolvedName = 'Bank Account (Card)';
         else if (modeUpper === 'CHEQUE') resolvedName = 'Bank Account (Cheque)';
         else resolvedName = 'Bank Account';
       }
     }
-    return { accountId: split.accountId, accountName: resolvedName };
+    return { accountId: candidateAccountId, accountName: resolvedName };
   }
 
-  const modeUpper = (split.mode || '').toUpperCase().trim();
-  if (modeUpper === 'CASH') {
-    return {
-      accountId: 'ACC_CASH',
-      accountName: split.accountName || 'Cash-in-hand',
-    };
-  }
-
-  const fallbackId = defaultBankAccountId || 'ACC_BANK';
+  const fallbackId =
+    defaultBankAccountId && defaultBankAccountId !== 'ACC_CASH'
+      ? defaultBankAccountId
+      : 'ACC_BANK';
   let defaultName: string;
-  if (defaultBankAccountName) {
+  if (defaultBankAccountName && defaultBankAccountName !== 'Cash-in-hand') {
     defaultName = defaultBankAccountName;
   } else if (modeUpper === 'UPI') {
     defaultName = 'Bank Account (UPI)';
@@ -88,7 +96,9 @@ export function resolveAccountForSplit(
 
   return {
     accountId: fallbackId,
-    accountName: split.accountName || defaultName,
+    accountName:
+      (split.accountName && split.accountName !== 'Cash-in-hand' ? split.accountName : undefined) ||
+      defaultName,
   };
 }
 
@@ -497,12 +507,16 @@ export function createPaymentReceiptVoucher(params: {
       accountName: params.bankAccountName,
     });
 
+    const resolvedBankName =
+      accountId !== 'ACC_CASH' && params.bankAccountName && params.bankAccountName !== 'Cash-in-hand'
+        ? params.bankAccountName
+        : undefined;
     entries.push({
       accountId,
       accountName,
       debit: fromPaise(totalCashBankPaise),
       credit: 0,
-      narration: `Payment received via ${singleMode}${params.bankAccountName ? ` (${params.bankAccountName})` : ''}`,
+      narration: `Payment received via ${singleMode}${resolvedBankName ? ` (${resolvedBankName})` : ''}`,
     });
   }
 
@@ -595,12 +609,16 @@ export function createPaymentOutVoucher(params: {
       accountName: params.bankAccountName,
     });
 
+    const resolvedBankName =
+      accountId !== 'ACC_CASH' && params.bankAccountName && params.bankAccountName !== 'Cash-in-hand'
+        ? params.bankAccountName
+        : undefined;
     splitEntries.push({
       accountId,
       accountName,
       debit: 0,
       credit: fromPaise(totalCashBankPaise),
-      narration: `Paid via ${singleMode}${params.bankAccountName ? ` (${params.bankAccountName})` : ''}`,
+      narration: `Paid via ${singleMode}${resolvedBankName ? ` (${resolvedBankName})` : ''}`,
     });
   }
 

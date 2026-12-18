@@ -516,7 +516,7 @@ describe('Phase 4: Split-Bank Architecture & Legacy Migration Suite', () => {
       createdAt: '2026-10-21T00:00:00Z',
       updatedAt: '2026-10-21T00:00:00Z',
     };
-    db.saveInvoice(legacyInv);
+    db.saveInvoice(legacyInv, { skipSettlementDerivation: true });
 
     // 2. Create a legacy purchase bill with raw splits lacking accountId
     const legacyBill: PurchaseBill = {
@@ -553,7 +553,7 @@ describe('Phase 4: Split-Bank Architecture & Legacy Migration Suite', () => {
       createdAt: '2026-10-21T00:00:00Z',
       updatedAt: '2026-10-21T00:00:00Z',
     };
-    db.savePurchase(legacyBill);
+    db.savePurchase(legacyBill, { skipSettlementDerivation: true });
 
     // First migration run: must create verified backup and migrate documents
     const firstMigration = await migrateLegacyPaymentSplits();

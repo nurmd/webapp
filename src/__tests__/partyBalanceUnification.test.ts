@@ -140,11 +140,11 @@ describe('Party Balance Unification Parity Matrix', () => {
     testStorage.clear();
   });
 
-  it('returns identical balance across all entry points for Abu Imran-shaped customer, Walk-in, Supplier, and Advance customer', () => {
-    // 1. Abu Imran-shaped customer: opening 1000, paid split invoice 5520 + same-day unallocated receipt 5520, unpaid invoice 2000
+  it('returns identical balance across all entry points for Aarav Traders-shaped customer, Walk-in, Supplier, and Advance customer', () => {
+    // 1. Aarav Traders-shaped customer: opening 1000, paid split invoice 5520 + same-day unallocated receipt 5520, unpaid invoice 2000
     const abu = makeParty({
       id: 'PTY-ABU',
-      name: 'Abu Imran',
+      name: 'Aarav Traders',
       type: 'CUSTOMER',
       openingBalance: 1000,
       openingBalanceType: 'TO_RECEIVE',
@@ -293,7 +293,7 @@ describe('Party Balance Unification Parity Matrix', () => {
     const allPurchases = db.getPurchases();
     const allVouchers = db.getVouchers();
 
-    // Parity assertions for Abu Imran, Supplier, Advance Customer
+    // Parity assertions for Aarav Traders, Supplier, Advance Customer
     for (const [party, expectedNet, expectedDue] of [
       [abu, 3000, 3000],
       [supplier, -1200, 1200],

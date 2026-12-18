@@ -236,17 +236,17 @@ function renderPassbookHook(params: UsePartyPassbookParams): {
   };
 }
 
-describe('Party Balance and Passbook Parity Suite (Abu Imran & Nitai Bauri fixtures)', () => {
+describe('Party Balance and Passbook Parity Suite (Aarav Traders & Nikhil Stores fixtures)', () => {
   beforeEach(() => {
     testStorage.clear();
     inMemoryDocs.clear();
   });
 
-  it('1-4. Abu Imran fixture: verifies recalculatePartyBalance, syncAllPartyBalances, liveNetBalance, and runningBalance === 0', () => {
-    // 1. Setup Abu Imran
+  it('1-4. Aarav Traders fixture: verifies recalculatePartyBalance, syncAllPartyBalances, liveNetBalance, and runningBalance === 0', () => {
+    // 1. Setup Aarav Traders
     const abuParty = makeParty({
       id: 'CUST-ABU-001',
-      name: 'Abu Imran',
+      name: 'Aarav Traders',
       type: 'CUSTOMER',
       phone: '9876500001',
       billingAddress: 'Bhiwandi',
@@ -475,11 +475,11 @@ describe('Party Balance and Passbook Parity Suite (Abu Imran & Nitai Bauri fixtu
     }
   });
 
-  it('1-4. Nitai Bauri fixture: verifies recalculatePartyBalance, syncAllPartyBalances, liveNetBalance, and runningBalance === 0', () => {
-    // Setup Nitai Bauri
+  it('1-4. Nikhil Stores fixture: verifies recalculatePartyBalance, syncAllPartyBalances, liveNetBalance, and runningBalance === 0', () => {
+    // Setup Nikhil Stores
     const nitaiParty = makeParty({
       id: 'CUST-NITAI-001',
-      name: 'Nitai Bauri',
+      name: 'Nikhil Stores',
       type: 'CUSTOMER',
       phone: '9876500002',
       billingAddress: 'Durgapur',
@@ -807,10 +807,10 @@ describe('Party Balance and Passbook Parity Suite (Abu Imran & Nitai Bauri fixtu
     }
   });
 
-  it('Abu Imran regression: UNALLOCATED receipt matching same-day paid split invoice is not double-counted as advance', () => {
+  it('Aarav Traders regression: UNALLOCATED receipt matching same-day paid split invoice is not double-counted as advance', () => {
     const cust = makeParty({
       id: 'CUST-ABU-PROD',
-      name: 'Abu Imran Prod',
+      name: 'Aarav Traders Prod',
       type: 'CUSTOMER',
       openingBalance: 0,
       openingBalanceType: 'TO_RECEIVE',

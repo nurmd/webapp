@@ -275,8 +275,13 @@ const PartiesViewComponent: React.FC<PartiesViewProps> = ({
 
   // Metrics
   const { totalReceivables, totalPayables, creditCustomers, advanceSuppliers } = useMemo(
-    () => computePartyDues(liveParties),
-    [liveParties]
+    () =>
+      computePartyDues(liveParties, {
+        invoices: effectiveInvoices,
+        purchases: effectivePurchases,
+        vouchers: allVouchers,
+      }),
+    [liveParties, effectiveInvoices, effectivePurchases, allVouchers]
   );
 
   const overdueCustomersCount = customers.filter((p) => p.currentBalance > 0).length;

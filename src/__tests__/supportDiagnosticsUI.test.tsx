@@ -85,7 +85,7 @@ describe('Support Diagnostics UI & Release Gate Invariants', () => {
       winningDoc: {
         id: 'PTY-088',
         name: 'Private VIP Supplier',
-        gstin: '18ADHPL1415E1ZX',
+        gstin: '29ABCDE1234F1Z5',
       },
       conflictingDoc: {
         id: 'PTY-088',
@@ -208,7 +208,7 @@ describe('Support Diagnostics UI & Release Gate Invariants', () => {
     expect(rawText).not.toContain('Secret Commercial Enterprises');
     expect(rawText).not.toContain('07AAAAA0000A1Z5');
     expect(rawText).not.toContain('Private VIP Supplier');
-    expect(rawText).not.toContain('18ADHPL1415E1ZX');
+    expect(rawText).not.toContain('29ABCDE1234F1Z5');
     expect(rawText).not.toContain('rev-branch-a');
     expect(rawText).not.toContain('2-branch-b');
   });

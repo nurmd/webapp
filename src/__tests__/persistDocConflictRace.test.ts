@@ -162,7 +162,7 @@ describe('persistDoc 409 Race & Derived Fields Conflict Shield', () => {
       const docId = 'party:party-2';
       const pendingDoc = {
         id: 'party-2',
-        name: 'Brahmaputra Retail',
+        name: 'Sunrise Retail',
         currentBalance: 5000,
         balancePaise: 500000,
         openingBalancePaise: 100000,
@@ -176,7 +176,7 @@ describe('persistDoc 409 Race & Derived Fields Conflict Shield', () => {
         _id: docId,
         _rev: '3-remote-rev',
         id: 'party-2',
-        name: 'Brahmaputra Retail',
+        name: 'Sunrise Retail',
         currentBalance: 5000,
         balancePaise: 500000,
         openingBalancePaise: 100000,

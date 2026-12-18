@@ -96,8 +96,8 @@ const SAMPLE_PARTIES: Party[] = [
 
 const SAMPLE_COMPANY: CompanyProfile = {
   id: 'comp_1',
-  businessName: 'Brahmaputra Hardware',
-  gstin: '18ADHPL1415E1ZX',
+  businessName: 'Sunrise Hardware',
+  gstin: '29ABCDE1234F1Z5',
   pan: 'ADHPL1415E',
   stateCode: '18',
   address: 'Guwahati',

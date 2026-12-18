@@ -9,6 +9,7 @@ import { downloadEWayBillJson } from '../../core/gst/eWayBillExport.ts';
 import { downloadEInvoiceJson } from '../../core/gst/eInvoiceExport.ts';
 import { createPaymentReceiptVoucher } from '../../core/accounting/ledger.ts';
 import { getOverdueDays } from '../../core/accounting/aging.ts';
+import { computeNetSalesTotal } from '../../core/accounting/salesTotals.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import {
   DatePreset,
@@ -149,7 +150,7 @@ const SalesHubViewComponent: React.FC<SalesHubViewProps> = ({
   }, [invoices, dateRange]);
 
   // Metrics dynamically calculated on active date period
-  const totalSales = dateFilteredInvoices.reduce((s, i) => s + i.grandTotal, 0);
+  const totalSales = computeNetSalesTotal(dateFilteredInvoices);
   const totalPaid = dateFilteredInvoices.reduce((s, i) => s + i.paidAmount, 0);
   const totalPending = dateFilteredInvoices.reduce((s, i) => s + i.balanceAmount, 0);
   const overdueCount = dateFilteredInvoices.filter((i) => i.balanceAmount > 0).length;

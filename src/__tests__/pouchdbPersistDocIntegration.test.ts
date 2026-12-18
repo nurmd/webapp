@@ -121,7 +121,7 @@ describe('persistDoc integration with real PouchDB and live replication (fake-in
   it('concurrent remote edit: while a local persistDoc is in flight, the remote receives an update; persistDoc reconciles local intent without fabricated local-409 conflict', async () => {
     const partyDoc = {
       id: 'party-race-1',
-      name: 'Brahmaputra Logistics',
+      name: 'Sunrise Logistics',
       phone: '9864011223',
       type: 'SUPPLIER',
       billingAddress: 'Paltan Bazar, Guwahati',
@@ -174,7 +174,7 @@ describe('persistDoc integration with real PouchDB and live replication (fake-in
     // 4. Verification:
     // Stored doc reflects the local intent
     const finalStored = await localDB.get<{ _id: string; _rev: string; name: string; phone: string }>(docId);
-    expect(finalStored.name).toBe('Brahmaputra Logistics');
+    expect(finalStored.name).toBe('Sunrise Logistics');
     expect(finalStored.phone).toBe('9864011223');
 
     // explicitConflicts is NEVER populated with conflictingRev: 'local-409'

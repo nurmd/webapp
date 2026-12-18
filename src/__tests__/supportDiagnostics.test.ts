@@ -75,7 +75,7 @@ describe('Local-Only Support Diagnostics Pure Builder & Sanitizers', () => {
   });
 
   it('proves noBusinessIdentifiers is truthful by coarsifying sync errors and excluding doc IDs, party names, and GSTINs', () => {
-    const rawSyncError = 'PouchDB PUT failed for invoice:INV/26-27/0010 (party:PTY-400, customer Gupta Traders, GSTIN 18ADHPL1415E1ZX): 401 Unauthorized';
+    const rawSyncError = 'PouchDB PUT failed for invoice:INV/26-27/0010 (party:PTY-400, customer Gupta Traders, GSTIN 29ABCDE1234F1Z5): 401 Unauthorized';
 
     const bundle = buildSupportDiagnostics({
       sync: {
@@ -93,7 +93,7 @@ describe('Local-Only Support Diagnostics Pure Builder & Sanitizers', () => {
     expect(jsonStr).not.toContain('INV/26-27/0010');
     expect(jsonStr).not.toContain('party:PTY-400');
     expect(jsonStr).not.toContain('Gupta Traders');
-    expect(jsonStr).not.toContain('18ADHPL1415E1ZX');
+    expect(jsonStr).not.toContain('29ABCDE1234F1Z5');
 
     // Privacy flag remains strictly truthful
     expect(bundle.privacyFlags.noBusinessIdentifiers).toBe(true);
