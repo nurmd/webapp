@@ -11,7 +11,7 @@ if [ -z "$PKG_VERSION" ]; then
   exit 1
 fi
 
-EXPECTED_CODE=$(echo "$PKG_VERSION" | awk -F. '{printf "%d%02d%02d", $1, $2, $3}')
+EXPECTED_CODE=$(echo "$PKG_VERSION" | awk -F. '{printf "%d%02d%03d", $1, $2, $3}')
 
 if [ ! -f "$REPO_ROOT/public/version.json" ]; then
   echo "ERROR: $REPO_ROOT/public/version.json not found!" >&2

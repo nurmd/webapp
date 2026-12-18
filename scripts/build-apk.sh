@@ -64,7 +64,7 @@ fi
 
 # Dynamically parse app version and integer version-code from package.json
 APP_VERSION=$(node -p "require('$APP_DIR/package.json').version || '1.0.0'")
-VERSION_CODE=$(echo "$APP_VERSION" | awk -F. '{printf "%d%02d%02d", $1, $2, $3}')
+VERSION_CODE=$(echo "$APP_VERSION" | awk -F. '{printf "%d%02d%03d", $1, $2, $3}')
 if [ -z "$VERSION_CODE" ] || [ "$VERSION_CODE" -eq 0 ] 2>/dev/null; then
   VERSION_CODE=1
 fi
