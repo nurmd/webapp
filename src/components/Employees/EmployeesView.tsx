@@ -10,6 +10,8 @@ import { calculateEmployeeAdvanceBalance } from '../../core/employees/salary.ts'
 import { formatINR } from '../../core/utils/formatters.ts';
 import { EmployeeFormSheet } from './EmployeeFormSheet.tsx';
 import { EmployeeDetailSheet } from './EmployeeDetailSheet.tsx';
+import { EmployeeAdvanceSheet } from './EmployeeAdvanceSheet.tsx';
+import { EmployeeAdvancePickerSheet } from './EmployeeAdvancePickerSheet.tsx';
 
 type StatusFilter = 'ACTIVE' | 'INACTIVE' | 'ALL';
 
@@ -23,6 +25,8 @@ export const EmployeesView: React.FC = React.memo(() => {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null);
+  const [isAdvancePickerOpen, setIsAdvancePickerOpen] = useState(false);
+  const [advanceEmployee, setAdvanceEmployee] = useState<Employee | null>(null);
 
   const currentMonth = todayLocalISODate().slice(0, 7);
 
@@ -34,10 +38,21 @@ export const EmployeesView: React.FC = React.memo(() => {
     return map;
   }, [employees, ledger]);
 
-  const activeCount = useMemo(
-    () => employees.filter((e) => e.status === 'ACTIVE').length,
+  const activeEmployees = useMemo(
+    () => employees.filter((e) => e.status === 'ACTIVE'),
     [employees]
   );
+
+  const activeCount = activeEmployees.length;
+
+  const handlePayAdvanceClick = () => {
+    if (activeEmployees.length === 0) return;
+    if (activeEmployees.length === 1) {
+      setAdvanceEmployee(activeEmployees[0]);
+      return;
+    }
+    setIsAdvancePickerOpen(true);
+  };
 
   const totalAdvanceOutstanding = useMemo(() => {
     let sum = 0;
@@ -73,7 +88,7 @@ export const EmployeesView: React.FC = React.memo(() => {
   return (
     <div className="p-2 sm:p-4 max-w-6xl mx-auto space-y-3 pb-28 sm:pb-8">
       {/* Header */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-on-surface">
             Employees &amp; Payroll
@@ -81,18 +96,36 @@ export const EmployeesView: React.FC = React.memo(() => {
           <p className="text-xs text-on-surface-variant">
             Manage staff attendance, advances &amp; monthly salaries
           </p>
+          {activeCount === 0 && (
+            <p className="text-[11px] text-on-surface-variant mt-0.5">
+              Add an employee first to pay an advance.
+            </p>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditingEmployee(null);
-            setIsFormOpen(true);
-          }}
-          className="px-3.5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary text-xs sm:text-sm font-bold shadow-xs hover:opacity-95 cursor-pointer flex items-center gap-1.5 shrink-0"
-        >
-          <span className="material-symbols-outlined text-[18px]">person_add</span>
-          Add Employee
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handlePayAdvanceClick}
+            disabled={activeCount === 0}
+            aria-label="Pay Advance"
+            title={activeCount === 0 ? 'Add an employee first' : 'Pay advance to an employee'}
+            className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface-container-lowest text-on-surface text-xs sm:text-sm font-bold hover:bg-surface-container disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1.5 shrink-0"
+          >
+            <span className="material-symbols-outlined text-[18px]">payments</span>
+            Pay Advance
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingEmployee(null);
+              setIsFormOpen(true);
+            }}
+            className="px-3.5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary text-xs sm:text-sm font-bold shadow-xs hover:opacity-95 cursor-pointer flex items-center gap-1.5 shrink-0"
+          >
+            <span className="material-symbols-outlined text-[18px]">person_add</span>
+            Add Employee
+          </button>
+        </div>
       </div>
 
       {/* Summary Cards */}
@@ -251,6 +284,25 @@ export const EmployeesView: React.FC = React.memo(() => {
             setEditingEmployee(emp);
             setIsFormOpen(true);
           }}
+        />
+      )}
+
+      <EmployeeAdvancePickerSheet
+        isOpen={isAdvancePickerOpen}
+        employees={activeEmployees}
+        advanceByEmployee={advanceByEmployee}
+        onSelect={(emp) => {
+          setIsAdvancePickerOpen(false);
+          setAdvanceEmployee(emp);
+        }}
+        onClose={() => setIsAdvancePickerOpen(false)}
+      />
+
+      {advanceEmployee && (
+        <EmployeeAdvanceSheet
+          isOpen={Boolean(advanceEmployee)}
+          employee={advanceEmployee}
+          onClose={() => setAdvanceEmployee(null)}
         />
       )}
     </div>

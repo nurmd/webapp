@@ -362,4 +362,75 @@ describe('EmployeesView UI Integration Suite (employeesView.test.tsx)', () => {
     const alert = container.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain('Employee name is required.');
   });
+
+  it('9. Pay Advance button is disabled when zero active employees exist', () => {
+    db.saveEmployee(makeEmployee({ id: 'e-inactive', name: 'Inactive Staff', status: 'INACTIVE' }));
+
+    act(() => {
+      root.render(<EmployeesView />);
+    });
+
+    const payAdvBtn = container.querySelector('button[aria-label="Pay Advance"]') as HTMLButtonElement;
+    expect(payAdvBtn).not.toBeNull();
+    expect(payAdvBtn.disabled).toBe(true);
+    expect(payAdvBtn.title).toBe('Add an employee first');
+    expect(payAdvBtn.className).toContain('min-h-[44px]');
+    expect(container.textContent).toContain('Add an employee first to pay an advance.');
+  });
+
+  it('10. Pay Advance opens EmployeeAdvanceSheet directly when exactly one active employee exists', () => {
+    db.saveEmployee(makeEmployee({ id: 'e-only', name: 'Solo Staff', status: 'ACTIVE' }));
+
+    act(() => {
+      root.render(<EmployeesView />);
+    });
+
+    const payAdvBtn = container.querySelector('button[aria-label="Pay Advance"]') as HTMLButtonElement;
+    expect(payAdvBtn.disabled).toBe(false);
+
+    act(() => {
+      payAdvBtn.click();
+    });
+
+    expect(container.textContent).toContain('Record Salary Advance');
+    expect(container.textContent).toContain('Solo Staff');
+    expect(container.querySelector('[role="dialog"][aria-label="Select employee for advance"]')).toBeNull();
+  });
+
+  it('11. Pay Advance opens picker for multiple active employees and selecting opens EmployeeAdvanceSheet', () => {
+    db.saveEmployee(makeEmployee({ id: 'e1', name: 'Asha Verma', designation: 'Cashier', openingAdvance: 500 }));
+    db.saveEmployee(makeEmployee({ id: 'e2', name: 'Ramesh Kumar', designation: 'Driver' }));
+    db.saveEmployee(makeEmployee({ id: 'e3', name: 'Meena Devi', designation: 'Helper' }));
+    db.saveEmployee(makeEmployee({ id: 'e4', name: 'Suresh Patel', designation: 'Sales' }));
+    db.saveEmployee(makeEmployee({ id: 'e5', name: 'Kavita Rao', designation: 'Accountant' }));
+    db.saveEmployee(makeEmployee({ id: 'e6', name: 'Deepak Joshi', designation: 'Storekeeper' }));
+
+    act(() => {
+      root.render(<EmployeesView />);
+    });
+
+    const payAdvBtn = container.querySelector('button[aria-label="Pay Advance"]') as HTMLButtonElement;
+    act(() => {
+      payAdvBtn.click();
+    });
+
+    const picker = container.querySelector('[role="dialog"][aria-label="Select employee for advance"]');
+    expect(picker).not.toBeNull();
+    expect(picker?.textContent).toContain('Asha Verma');
+    expect(picker?.textContent).toContain('Adv: ₹ 500.00');
+    expect(picker?.querySelector('input[aria-label="Search active employees"]')).not.toBeNull();
+
+    const rameshBtn = Array.from(picker?.querySelectorAll('button') || []).find((b) =>
+      b.textContent?.includes('Ramesh Kumar')
+    ) as HTMLButtonElement;
+    expect(rameshBtn.className).toContain('min-h-[44px]');
+
+    act(() => {
+      rameshBtn.click();
+    });
+
+    expect(container.querySelector('[role="dialog"][aria-label="Select employee for advance"]')).toBeNull();
+    expect(container.textContent).toContain('Record Salary Advance');
+    expect(container.textContent).toContain('Ramesh Kumar');
+  });
 });
