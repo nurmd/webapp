@@ -47,3 +47,6 @@ lineage.proof
 !README.md
 !.agents/skills/*/SKILL.md
 coverage/
+
+# Generated release APK (built by scripts/build-apk.sh)
+dist-android/
