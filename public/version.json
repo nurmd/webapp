@@ -1,15 +1,15 @@
 {
-  "version": "1.2.111",
+  "version": "1.3.0",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-18T03:29:13.916Z",
+  "buildTime": "2026-12-18T04:52:22.770Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
+    "scrub production identities and finish account consistency work",
+    "untrack the generated release APK",
     "show every document side in the passbook summary",
     "stop counting a credit-note refund as an advance",
     "repair bill balances that never reflected their payment allocations",
-    "net every party across sales and purchases regardless of type",
-    "one party balance engine for every screen",
-    "migrate expense attribution and self-heal the primary bank"
+    "net every party across sales and purchases regardless of type"
   ]
 }
