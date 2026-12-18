@@ -1,15 +1,15 @@
 {
-  "version": "1.3.0",
+  "version": "1.3.1",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-18T05:27:36.635Z",
+  "buildTime": "2026-12-18T06:41:24.063Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
+    "pay advance directly from the employees page",
+    "mobile-first redesign of the payroll screens",
+    "make versionCode monotonic across minor bumps",
     "scrub production identities and finish account consistency work",
     "untrack the generated release APK",
-    "show every document side in the passbook summary",
-    "stop counting a credit-note refund as an advance",
-    "repair bill balances that never reflected their payment allocations",
-    "net every party across sales and purchases regardless of type"
+    "show every document side in the passbook summary"
   ]
 }
