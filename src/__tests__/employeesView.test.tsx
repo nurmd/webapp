@@ -311,4 +311,55 @@ describe('EmployeesView UI Integration Suite (employeesView.test.tsx)', () => {
     expect(rbac.canDeleteEmployee('ACCOUNTANT')).toBe(false);
     expect(rbac.canDeleteEmployee('CASHIER')).toBe(false);
   });
+
+  it('8. enforces 44dp touch targets, grouped form sections, segmented controls, and inline validation', () => {
+    act(() => {
+      root.render(<EmployeesView />);
+    });
+
+    // Filter chips & KPI grid
+    const activeChip = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Active'
+    );
+    expect(activeChip?.className).toContain('min-h-[44px]');
+    const kpiGrid = container.querySelector('.min-\\[420px\\]\\:grid-cols-3');
+    expect(kpiGrid).not.toBeNull();
+
+    // Open EmployeeFormSheet
+    const addBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Add Employee')
+    ) as HTMLButtonElement;
+    act(() => {
+      addBtn.click();
+    });
+
+    const text = container.textContent || '';
+    expect(text).toContain('Identity');
+    expect(text).toContain('Compensation');
+    expect(text).toContain('Opening');
+    expect(text).toContain('Status');
+
+    const closeBtn = container.querySelector('button[aria-label="Close employee form"]');
+    expect(closeBtn?.className).toContain('h-11');
+    expect(closeBtn?.className).toContain('w-11');
+
+    const salaryGroup = container.querySelector('[role="group"][aria-label="Salary Type"]');
+    expect(salaryGroup?.textContent).toContain('Monthly');
+    expect(salaryGroup?.textContent).toContain('Daily Wage');
+
+    const statusGroup = container.querySelector('[role="group"][aria-label="Employee Status"]');
+    expect(statusGroup?.textContent).toContain('Active');
+    expect(statusGroup?.textContent).toContain('Inactive');
+
+    const decimalInputs = container.querySelectorAll('input[inputmode="decimal"]');
+    expect(decimalInputs.length).toBeGreaterThanOrEqual(3);
+
+    // Inline validation on empty submit
+    const form = container.querySelector('form') as HTMLFormElement;
+    act(() => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Employee name is required.');
+  });
 });

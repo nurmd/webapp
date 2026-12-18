@@ -129,202 +129,279 @@ export const EmployeeFormSheet: React.FC<EmployeeFormSheetProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close employee form"
-            className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-surface-container-high text-on-surface-variant cursor-pointer"
+            className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-surface-container-high text-on-surface-variant cursor-pointer"
           >
             <span className="material-symbols-outlined text-[20px]">close</span>
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-4 overflow-y-auto space-y-3.5 flex-1">
-          {error && (
-            <div className="p-2.5 rounded-xl bg-error-container/40 text-error text-xs font-semibold">
-              {error}
-            </div>
-          )}
+        <form onSubmit={handleSubmit} noValidate className="flex flex-col flex-1 min-h-0">
+          <div className="p-4 overflow-y-auto space-y-5 flex-1">
+            {/* Section 1: Identity */}
+            <section className="space-y-3">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                Identity
+              </h3>
+              <div>
+                <label className="block text-xs font-semibold text-on-surface-variant mb-1">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (error && e.target.value.trim()) setError(null);
+                  }}
+                  placeholder="e.g., Ramesh Kumar"
+                  aria-invalid={Boolean(error)}
+                  className={`w-full px-3 py-2.5 min-h-[44px] rounded-xl border bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 ${
+                    error ? 'border-error' : 'border-outline-variant/40'
+                  }`}
+                />
+                {error && (
+                  <p role="alert" className="mt-1 text-xs font-semibold text-error">
+                    {error}
+                  </p>
+                )}
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-              Full Name *
-            </label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g., Ramesh Kumar"
-              className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-            />
-          </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-on-surface-variant mb-1">
+                    Phone
+                  </label>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="10-digit mobile"
+                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-on-surface-variant mb-1">
+                    Join Date
+                  </label>
+                  <input
+                    type="date"
+                    value={joinDate}
+                    onChange={(e) => setJoinDate(e.target.value)}
+                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+              </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-                Phone
-              </label>
-              <input
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="10-digit mobile"
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-                Join Date
-              </label>
-              <input
-                type="date"
-                value={joinDate}
-                onChange={(e) => setJoinDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
-            </div>
-          </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-on-surface-variant mb-1">
+                    Designation
+                  </label>
+                  <input
+                    type="text"
+                    value={designation}
+                    onChange={(e) => setDesignation(e.target.value)}
+                    placeholder="e.g., Sales Executive"
+                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-on-surface-variant mb-1">
+                    Department
+                  </label>
+                  <input
+                    type="text"
+                    value={department}
+                    onChange={(e) => setDepartment(e.target.value)}
+                    placeholder="e.g., Operations"
+                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+              </div>
+            </section>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-                Designation
-              </label>
-              <input
-                type="text"
-                value={designation}
-                onChange={(e) => setDesignation(e.target.value)}
-                placeholder="e.g., Sales Executive"
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-                Department
-              </label>
-              <input
-                type="text"
-                value={department}
-                onChange={(e) => setDepartment(e.target.value)}
-                placeholder="e.g., Operations"
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
-            </div>
-          </div>
+            {/* Section 2: Compensation */}
+            <section className="space-y-3 pt-2 border-t border-outline-variant/20">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                Compensation
+              </h3>
+              <div>
+                <label className="block text-xs font-semibold text-on-surface-variant mb-1">
+                  Salary Type
+                </label>
+                <div
+                  role="group"
+                  aria-label="Salary Type"
+                  className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-surface-container border border-outline-variant/30"
+                >
+                  {(['MONTHLY', 'DAILY'] as EmployeeSalaryType[]).map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => setSalaryType(type)}
+                      aria-pressed={salaryType === type}
+                      className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        salaryType === type
+                          ? 'bg-primary text-on-primary shadow-2xs'
+                          : 'text-on-surface-variant hover:bg-surface-container-high'
+                      }`}
+                    >
+                      {type === 'MONTHLY' ? 'Monthly' : 'Daily Wage'}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-                Salary Type
-              </label>
-              <select
-                value={salaryType}
-                onChange={(e) => setSalaryType(e.target.value as EmployeeSalaryType)}
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-              >
-                <option value="MONTHLY">Monthly</option>
-                <option value="DAILY">Daily Wage</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-on-surface-variant mb-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {salaryType === 'MONTHLY' ? (
+                  <div>
+                    <label className="block text-xs font-semibold text-on-surface-variant mb-1">
+                      Monthly Salary
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-on-surface-variant">
+                        ₹
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="any"
+                        value={monthlySalary}
+                        onChange={(e) => setMonthlySalary(e.target.value)}
+                        placeholder="0"
+                        className="w-full pl-7 pr-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-semibold text-on-surface-variant mb-1">
+                      Daily Wage
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-on-surface-variant">
+                        ₹
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="any"
+                        value={dailyWage}
+                        onChange={(e) => setDailyWage(e.target.value)}
+                        placeholder="0"
+                        className="w-full pl-7 pr-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      />
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-semibold text-on-surface-variant mb-1">
+                    Overtime Rate / Hr
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-on-surface-variant">
+                      ₹
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="any"
+                      value={overtimeRatePerHour}
+                      onChange={(e) => setOvertimeRatePerHour(e.target.value)}
+                      placeholder="0"
+                      className="w-full pl-7 pr-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Section 3: Opening */}
+            <section className="space-y-3 pt-2 border-t border-outline-variant/20">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                Opening
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-on-surface-variant mb-1">
+                    Opening Advance Balance
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-on-surface-variant">
+                      ₹
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="any"
+                      value={openingAdvance}
+                      onChange={(e) => setOpeningAdvance(e.target.value)}
+                      placeholder="0"
+                      className="w-full pl-7 pr-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-on-surface-variant mb-1">
+                    Notes
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Optional notes"
+                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+              </div>
+            </section>
+
+            {/* Section 4: Status */}
+            <section className="space-y-2 pt-2 border-t border-outline-variant/20">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
                 Status
-              </label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as EmployeeStatus)}
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+              </h3>
+              <div
+                role="group"
+                aria-label="Employee Status"
+                className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-surface-container border border-outline-variant/30"
               >
-                <option value="ACTIVE">Active</option>
-                <option value="INACTIVE">Inactive</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {salaryType === 'MONTHLY' ? (
-              <div>
-                <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-                  Monthly Salary (₹)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={monthlySalary}
-                  onChange={(e) => setMonthlySalary(e.target.value)}
-                  placeholder="0"
-                  className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
+                {(['ACTIVE', 'INACTIVE'] as EmployeeStatus[]).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatus(st)}
+                    aria-pressed={status === st}
+                    className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      status === st
+                        ? 'bg-primary text-on-primary shadow-2xs'
+                        : 'text-on-surface-variant hover:bg-surface-container-high'
+                    }`}
+                  >
+                    {st === 'ACTIVE' ? 'Active' : 'Inactive'}
+                  </button>
+                ))}
               </div>
-            ) : (
-              <div>
-                <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-                  Daily Wage (₹)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={dailyWage}
-                  onChange={(e) => setDailyWage(e.target.value)}
-                  placeholder="0"
-                  className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-              </div>
-            )}
-            <div>
-              <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-                Overtime Rate / Hr (₹)
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={overtimeRatePerHour}
-                onChange={(e) => setOvertimeRatePerHour(e.target.value)}
-                placeholder="0"
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
-            </div>
+            </section>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-              Opening Advance Balance (₹)
-            </label>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              value={openingAdvance}
-              onChange={(e) => setOpeningAdvance(e.target.value)}
-              placeholder="0"
-              className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-              Notes
-            </label>
-            <textarea
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Optional notes"
-              className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-            />
-          </div>
-
-          <div className="pt-2 flex items-center justify-end gap-2">
+          <div className="px-4 py-3 border-t border-outline-variant/20 bg-surface-container-lowest flex items-center justify-end gap-2 flex-shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-outline-variant/40 text-sm font-semibold text-on-surface-variant hover:bg-surface-container cursor-pointer"
+              className="px-4 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 text-sm font-semibold text-on-surface-variant hover:bg-surface-container cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-primary text-on-primary text-sm font-bold hover:opacity-95 cursor-pointer"
+              className="px-4 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary text-sm font-bold hover:opacity-95 cursor-pointer"
             >
               {isEditing ? 'Update Employee' : 'Save Employee'}
             </button>

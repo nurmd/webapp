@@ -126,7 +126,7 @@ export const EmployeeAdvanceSheet: React.FC<EmployeeAdvanceSheetProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close advance form"
-            className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-surface-container-high text-on-surface-variant cursor-pointer"
+            className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-surface-container-high text-on-surface-variant cursor-pointer shrink-0"
           >
             <span className="material-symbols-outlined text-[20px]">close</span>
           </button>
@@ -139,21 +139,27 @@ export const EmployeeAdvanceSheet: React.FC<EmployeeAdvanceSheetProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-                Advance Amount (₹) *
+                Advance Amount *
               </label>
-              <input
-                type="number"
-                min="1"
-                step="any"
-                required
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="0"
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-on-surface-variant">
+                  ₹
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="1"
+                  step="any"
+                  required
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="0"
+                  className="w-full pl-7 pr-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
             </div>
             <div>
               <label className="block text-xs font-semibold text-on-surface-variant mb-1">
@@ -163,12 +169,12 @@ export const EmployeeAdvanceSheet: React.FC<EmployeeAdvanceSheetProps> = ({
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-on-surface-variant mb-1">
                 Payment Mode
@@ -176,7 +182,7 @@ export const EmployeeAdvanceSheet: React.FC<EmployeeAdvanceSheetProps> = ({
               <select
                 value={paymentMode}
                 onChange={(e) => setPaymentMode(e.target.value as EmployeePaymentMode)}
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
                 <option value="CASH">Cash</option>
                 <option value="UPI">UPI</option>
@@ -191,7 +197,7 @@ export const EmployeeAdvanceSheet: React.FC<EmployeeAdvanceSheetProps> = ({
               <select
                 value={selectedAccountId}
                 onChange={(e) => setSelectedAccountId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
                 {accountOptions.map((acc) => (
                   <option key={acc.id} value={acc.id}>
@@ -211,7 +217,7 @@ export const EmployeeAdvanceSheet: React.FC<EmployeeAdvanceSheetProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Optional reason or note"
-              className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+              className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
             />
           </div>
 
@@ -219,13 +225,13 @@ export const EmployeeAdvanceSheet: React.FC<EmployeeAdvanceSheetProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-outline-variant/40 text-sm font-semibold text-on-surface-variant hover:bg-surface-container cursor-pointer"
+              className="px-4 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 text-sm font-semibold text-on-surface-variant hover:bg-surface-container cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-primary text-on-primary text-sm font-bold hover:opacity-95 cursor-pointer"
+              className="px-4 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary text-sm font-bold hover:opacity-95 cursor-pointer"
             >
               Record Advance
             </button>

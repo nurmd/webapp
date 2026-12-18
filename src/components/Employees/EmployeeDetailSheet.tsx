@@ -220,7 +220,7 @@ export const EmployeeDetailSheet: React.FC<EmployeeDetailSheetProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close employee details"
-              className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-surface-container-high text-on-surface-variant cursor-pointer"
+              className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-surface-container-high text-on-surface-variant cursor-pointer shrink-0"
             >
               <span className="material-symbols-outlined text-[20px]">close</span>
             </button>
@@ -276,7 +276,7 @@ export const EmployeeDetailSheet: React.FC<EmployeeDetailSheetProps> = ({
                 type="button"
                 onClick={() => setIsAdvanceOpen(true)}
                 disabled={employee.status !== 'ACTIVE'}
-                className="px-3 py-2 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-500/25 disabled:opacity-40 cursor-pointer flex items-center gap-1.5"
+                className="px-3.5 py-2.5 min-h-[44px] rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-500/25 disabled:opacity-40 cursor-pointer flex items-center gap-1.5"
               >
                 <span className="material-symbols-outlined text-[16px]">payments</span>
                 Record Advance
@@ -284,7 +284,7 @@ export const EmployeeDetailSheet: React.FC<EmployeeDetailSheetProps> = ({
               <button
                 type="button"
                 onClick={() => setIsPaySalaryOpen(true)}
-                className="px-3 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:opacity-95 cursor-pointer flex items-center gap-1.5"
+                className="px-3.5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary text-xs font-bold hover:opacity-95 cursor-pointer flex items-center gap-1.5"
               >
                 <span className="material-symbols-outlined text-[16px]">account_balance_wallet</span>
                 Pay Salary
@@ -292,7 +292,7 @@ export const EmployeeDetailSheet: React.FC<EmployeeDetailSheetProps> = ({
               <button
                 type="button"
                 onClick={() => onEdit(employee)}
-                className="px-3 py-2 rounded-xl border border-outline-variant/40 text-xs font-semibold hover:bg-surface-container cursor-pointer flex items-center gap-1.5"
+                className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 text-xs font-semibold hover:bg-surface-container cursor-pointer flex items-center gap-1.5"
               >
                 <span className="material-symbols-outlined text-[16px]">edit</span>
                 Edit
@@ -300,7 +300,7 @@ export const EmployeeDetailSheet: React.FC<EmployeeDetailSheetProps> = ({
               <button
                 type="button"
                 onClick={handleToggleStatus}
-                className="px-3 py-2 rounded-xl border border-outline-variant/40 text-xs font-semibold hover:bg-surface-container cursor-pointer"
+                className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 text-xs font-semibold hover:bg-surface-container cursor-pointer"
               >
                 {employee.status === 'ACTIVE' ? 'Mark Inactive' : 'Mark Active'}
               </button>
@@ -311,7 +311,7 @@ export const EmployeeDetailSheet: React.FC<EmployeeDetailSheetProps> = ({
                     setDeleteError(null);
                     setIsDeleteConfirmOpen(true);
                   }}
-                  className="px-3 py-2 rounded-xl bg-error-container/30 text-error text-xs font-bold hover:bg-error-container/50 cursor-pointer flex items-center gap-1"
+                  className="px-3.5 py-2.5 min-h-[44px] rounded-xl bg-error-container/30 text-error text-xs font-bold hover:bg-error-container/50 cursor-pointer flex items-center gap-1"
                 >
                   <span className="material-symbols-outlined text-[16px]">delete</span>
                   Delete
@@ -334,7 +334,7 @@ export const EmployeeDetailSheet: React.FC<EmployeeDetailSheetProps> = ({
                   aria-label="Select salary month"
                   value={selectedMonth}
                   onChange={(e) => setSelectedMonth(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-xl border border-outline-variant/40 bg-surface text-xs font-semibold"
+                  className="px-3 py-2 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-xs font-semibold"
                 />
               </div>
 
@@ -384,8 +384,9 @@ export const EmployeeDetailSheet: React.FC<EmployeeDetailSheetProps> = ({
                               key={btn.status}
                               type="button"
                               title={btn.label}
+                              aria-label={`${btn.label} for ${dateStr}`}
                               onClick={() => handleMarkAttendance(dateStr, btn.status)}
-                              className={`w-7 h-7 rounded-lg border text-[10px] font-bold cursor-pointer transition-colors ${
+                              className={`min-w-[44px] min-h-[44px] px-2 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
                                 isSelected
                                   ? btn.activeClass
                                   : 'border-outline-variant/40 text-on-surface-variant hover:bg-surface-container'
@@ -400,12 +401,13 @@ export const EmployeeDetailSheet: React.FC<EmployeeDetailSheetProps> = ({
                         <span className="text-[10px] text-on-surface-variant">OT</span>
                         <input
                           type="number"
+                          inputMode="decimal"
                           min="0"
                           step="0.5"
                           aria-label={`Overtime hours for ${dateStr}`}
                           value={rec?.overtimeHours ?? 0}
                           onChange={(e) => handleOvertimeChange(dateStr, e.target.value)}
-                          className="w-12 px-1.5 py-1 rounded-lg border border-outline-variant/40 bg-surface text-[11px] font-mono text-right"
+                          className="w-14 px-2 py-2 min-h-[44px] rounded-lg border border-outline-variant/40 bg-surface text-xs font-mono text-right"
                         />
                       </div>
                     </div>

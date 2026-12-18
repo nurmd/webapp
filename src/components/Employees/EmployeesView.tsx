@@ -88,7 +88,7 @@ export const EmployeesView: React.FC = React.memo(() => {
             setEditingEmployee(null);
             setIsFormOpen(true);
           }}
-          className="px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs sm:text-sm font-bold shadow-xs hover:opacity-95 cursor-pointer flex items-center gap-1.5"
+          className="px-3.5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary text-xs sm:text-sm font-bold shadow-xs hover:opacity-95 cursor-pointer flex items-center gap-1.5 shrink-0"
         >
           <span className="material-symbols-outlined text-[18px]">person_add</span>
           Add Employee
@@ -96,28 +96,28 @@ export const EmployeesView: React.FC = React.memo(() => {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <div className="p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/25 shadow-2xs">
-          <div className="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider">
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2.5">
+        <div className="p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/25 shadow-2xs min-w-0">
+          <div className="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider truncate whitespace-nowrap">
             Active Employees
           </div>
-          <div className="text-xl font-black font-mono mt-1 text-on-surface">
+          <div className="text-xl font-black font-mono mt-1 text-on-surface whitespace-nowrap">
             {activeCount}
           </div>
         </div>
-        <div className="p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/25 shadow-2xs">
-          <div className="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider">
+        <div className="p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/25 shadow-2xs min-w-0">
+          <div className="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider truncate whitespace-nowrap">
             Total Advance Outstanding
           </div>
-          <div className="text-xl font-black font-mono mt-1 text-amber-600">
+          <div className="text-xl font-black font-mono mt-1 text-amber-600 whitespace-nowrap">
             {formatINR(totalAdvanceOutstanding)}
           </div>
         </div>
-        <div className="p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/25 shadow-2xs">
-          <div className="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider">
+        <div className="p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/25 shadow-2xs min-w-0">
+          <div className="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider truncate whitespace-nowrap">
             Paid This Month ({currentMonth})
           </div>
-          <div className="text-xl font-black font-mono mt-1 text-emerald-600">
+          <div className="text-xl font-black font-mono mt-1 text-emerald-600 whitespace-nowrap">
             {formatINR(paidThisMonth)}
           </div>
         </div>
@@ -134,14 +134,14 @@ export const EmployeesView: React.FC = React.memo(() => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name, phone, designation..."
-            className="w-full pl-9 pr-9 py-2 rounded-xl border border-outline-variant/40 bg-surface-container-lowest text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+            className="w-full pl-9 pr-12 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface-container-lowest text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
               aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center hover:bg-surface-container text-on-surface-variant cursor-pointer"
+              className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full flex items-center justify-center hover:bg-surface-container text-on-surface-variant cursor-pointer"
             >
               <span className="material-symbols-outlined text-[16px]">close</span>
             </button>
@@ -154,7 +154,7 @@ export const EmployeesView: React.FC = React.memo(() => {
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+              className={`px-4 py-2 min-h-[44px] rounded-full text-xs font-bold cursor-pointer transition-colors inline-flex items-center justify-center ${
                 statusFilter === st
                   ? 'bg-primary text-on-primary'
                   : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
@@ -189,40 +189,42 @@ export const EmployeesView: React.FC = React.memo(() => {
                 key={emp.id}
                 type="button"
                 onClick={() => setSelectedEmployee(emp)}
-                className="w-full text-left p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/25 hover:border-primary/40 shadow-2xs transition-all cursor-pointer flex items-center justify-between gap-3"
+                className="w-full text-left p-3.5 min-h-[44px] rounded-2xl bg-surface-container-lowest border border-outline-variant/25 hover:border-primary/40 shadow-2xs transition-all cursor-pointer flex flex-col gap-2"
               >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-sm text-on-surface truncate">
-                      {emp.name}
+                {/* Line 1: Name + Status Pill */}
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <span className="font-bold text-sm text-on-surface truncate">
+                    {emp.name}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 whitespace-nowrap ${
+                      emp.status === 'ACTIVE'
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                        : 'bg-slate-500/15 text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    {emp.status}
+                  </span>
+                </div>
+
+                {/* Line 2: Designation / Department */}
+                <div className="text-xs text-on-surface-variant truncate">
+                  {[emp.designation, emp.department].filter(Boolean).join(' • ') || emp.phone || 'Staff'}
+                </div>
+
+                {/* Line 3: Salary + Advance Chip */}
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-outline-variant/15">
+                  <div className="font-mono font-bold text-sm text-on-surface whitespace-nowrap">
+                    {formatINR(rate)}
+                    <span className="text-[11px] font-sans font-semibold text-on-surface-variant ml-1">
+                      {emp.salaryType === 'MONTHLY' ? '/ month' : '/ day'}
                     </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                        emp.status === 'ACTIVE'
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                          : 'bg-slate-500/15 text-slate-600 dark:text-slate-400'
-                      }`}
-                    >
-                      {emp.status}
-                    </span>
-                  </div>
-                  <div className="text-xs text-on-surface-variant truncate">
-                    {[emp.designation, emp.phone].filter(Boolean).join(' • ') || 'Staff'}
                   </div>
                   {advBalance > 0 && (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-semibold whitespace-nowrap shrink-0">
                       Adv: {formatINR(advBalance)}
                     </span>
                   )}
-                </div>
-
-                <div className="text-right shrink-0">
-                  <div className="font-mono font-bold text-sm text-on-surface">
-                    {formatINR(rate)}
-                  </div>
-                  <div className="text-[10px] text-on-surface-variant font-semibold uppercase">
-                    {emp.salaryType === 'MONTHLY' ? 'Per Month' : 'Per Day'}
-                  </div>
                 </div>
               </button>
             );

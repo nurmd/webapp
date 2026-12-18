@@ -189,13 +189,14 @@ export const SalaryPaymentSheet: React.FC<SalaryPaymentSheetProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close salary payment form"
-            className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-surface-container-high text-on-surface-variant cursor-pointer"
+            className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-surface-container-high text-on-surface-variant cursor-pointer shrink-0"
           >
             <span className="material-symbols-outlined text-[20px]">close</span>
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-4 overflow-y-auto space-y-3.5 flex-1">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="p-4 overflow-y-auto space-y-3.5 flex-1">
           {duplicatePaymentExists && (
             <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-center gap-2">
               <span className="material-symbols-outlined text-[18px]">warning</span>
@@ -211,7 +212,7 @@ export const SalaryPaymentSheet: React.FC<SalaryPaymentSheetProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-on-surface-variant mb-1">
                 Salary Month
@@ -220,7 +221,7 @@ export const SalaryPaymentSheet: React.FC<SalaryPaymentSheetProps> = ({
                 type="month"
                 value={month}
                 onChange={(e) => setMonth(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
             </div>
             <div>
@@ -231,7 +232,7 @@ export const SalaryPaymentSheet: React.FC<SalaryPaymentSheetProps> = ({
                 type="date"
                 value={paidDate}
                 onChange={(e) => setPaidDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
             </div>
           </div>
@@ -259,38 +260,50 @@ export const SalaryPaymentSheet: React.FC<SalaryPaymentSheetProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-                Advance Deduction (₹)
+                Advance Deduction
               </label>
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={advanceDeductionInput}
-                onChange={(e) => setAdvanceDeductionInput(e.target.value)}
-                placeholder={`Auto (${calc.advanceDeducted})`}
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-on-surface-variant">
+                  ₹
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  value={advanceDeductionInput}
+                  onChange={(e) => setAdvanceDeductionInput(e.target.value)}
+                  placeholder={`Auto (${calc.advanceDeducted})`}
+                  className="w-full pl-7 pr-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
             </div>
             <div>
               <label className="block text-xs font-semibold text-on-surface-variant mb-1">
-                Other Deductions (₹)
+                Other Deductions
               </label>
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={otherDeductionsInput}
-                onChange={(e) => setOtherDeductionsInput(e.target.value)}
-                placeholder="0"
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-on-surface-variant">
+                  ₹
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  value={otherDeductionsInput}
+                  onChange={(e) => setOtherDeductionsInput(e.target.value)}
+                  placeholder="0"
+                  className="w-full pl-7 pr-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-on-surface-variant mb-1">
                 Payment Mode
@@ -298,7 +311,7 @@ export const SalaryPaymentSheet: React.FC<SalaryPaymentSheetProps> = ({
               <select
                 value={paymentMode}
                 onChange={(e) => setPaymentMode(e.target.value as EmployeePaymentMode)}
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
                 <option value="CASH">Cash</option>
                 <option value="UPI">UPI</option>
@@ -313,7 +326,7 @@ export const SalaryPaymentSheet: React.FC<SalaryPaymentSheetProps> = ({
               <select
                 value={selectedAccountId}
                 onChange={(e) => setSelectedAccountId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
                 {accountOptions.map((acc) => (
                   <option key={acc.id} value={acc.id}>
@@ -333,22 +346,23 @@ export const SalaryPaymentSheet: React.FC<SalaryPaymentSheetProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Optional salary remarks"
-              className="w-full px-3 py-2 rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+              className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
             />
           </div>
+          </div>
 
-          <div className="pt-2 flex justify-end gap-2">
+          <div className="px-4 py-3 border-t border-outline-variant/20 bg-surface-container-lowest flex justify-end gap-2 flex-shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-outline-variant/40 text-sm font-semibold text-on-surface-variant hover:bg-surface-container cursor-pointer"
+              className="px-4 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/40 text-sm font-semibold text-on-surface-variant hover:bg-surface-container cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={duplicatePaymentExists}
-              className="px-4 py-2 rounded-xl bg-primary text-on-primary text-sm font-bold hover:opacity-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="px-4 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary text-sm font-bold hover:opacity-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
             >
               Confirm & Pay {formatINR(calc.netPayable)}
             </button>
