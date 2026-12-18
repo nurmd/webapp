@@ -51,6 +51,7 @@ export interface PaymentTransactionsViewProps {
   onSaveTransaction: (txn: CashBankTransaction) => void;
   onDeleteTransaction: (id: string) => void;
   onNavigateTab: (tab: AppTab) => void;
+  onBack?: () => void;
   onViewInvoice?: (invoice: Invoice) => void;
   onViewPurchase?: (bill: PurchaseBill) => void;
   onRecordPartyPayment?: (
@@ -83,6 +84,7 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
   onSaveTransaction,
   onDeleteTransaction,
   onNavigateTab,
+  onBack,
   onViewInvoice,
   onViewPurchase,
   onRecordPartyPayment,
@@ -388,7 +390,7 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
-            onClick={() => onNavigateTab('dashboard')}
+            onClick={() => (onBack ? onBack() : onNavigateTab('dashboard'))}
             className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 active:bg-slate-200 transition-colors cursor-pointer flex-shrink-0"
             title="Back to Dashboard"
             aria-label="Back to dashboard"

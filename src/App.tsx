@@ -415,7 +415,23 @@ export const App: React.FC = () => {
   const activeTabRef = React.useRef(activeTab);
   activeTabRef.current = activeTab;
   const previousTabRef = React.useRef<AppTab>('dashboard');
+  const navigationOriginRef = React.useRef<AppTab | null>(null);
   const hasSyncedPartyBalances = React.useRef(false);
+
+  const handleBackToOriginOrDefault = useCallback((fallbackTab: AppTab = 'dashboard'): boolean => {
+    const origin = navigationOriginRef.current;
+    navigationOriginRef.current = null;
+    setReportsDeepLink(null);
+    if (origin && origin !== activeTabRef.current) {
+      setActiveTab(origin);
+      return true;
+    }
+    if (activeTabRef.current !== fallbackTab) {
+      setActiveTab(fallbackTab);
+      return true;
+    }
+    return false;
+  }, []);
 
   React.useEffect(() => {
     rbac.migrateLegacyPins().catch((err) => {
@@ -438,14 +454,8 @@ export const App: React.FC = () => {
       }
     }
     preloadAllModalsOnIdle();
-    initBackNavigation(() => {
-      if (activeTabRef.current !== 'dashboard') {
-        setActiveTab('dashboard');
-        return true;
-      }
-      return false;
-    });
-  }, []);
+    initBackNavigation(() => handleBackToOriginOrDefault('dashboard'));
+  }, [handleBackToOriginOrDefault]);
 
   // System Back Navigation for Modals and Tabs with explicit priorities
   useBackNavigation(() => {
@@ -1576,6 +1586,7 @@ export const App: React.FC = () => {
     report: 'bank_statement';
     accountId: string;
     datePreset: 'THIS_FY';
+    returnTo: AppTab;
   } | null>(null);
 
   // Clear reports deep link on every exit path (including global Android back navigation)
@@ -1585,30 +1596,51 @@ export const App: React.FC = () => {
     }
   }, [activeTab, reportsDeepLink]);
 
-  const handleSelectTab = useCallback((tab: AppTab) => {
+  const navigateWithOrigin = useCallback((tab: AppTab, clearOrigin: boolean) => {
     if (!rbac.canAccessTab(tab, activeUser.role)) {
       setIsRoleSwitchOpen(true);
       return;
     }
-    setActiveTab((curTab) => {
-      if (curTab === 'reports' && tab !== 'reports') {
-        setReportsDeepLink(null);
-      }
-      if (tab !== curTab) {
-        previousTabRef.current = curTab;
-      }
-      return tab;
-    });
+    const curTab = activeTabRef.current;
+    if (curTab === 'reports' && tab !== 'reports') {
+      setReportsDeepLink(null);
+    }
+    if (clearOrigin) {
+      navigationOriginRef.current = null;
+    } else if (tab !== curTab) {
+      navigationOriginRef.current = curTab;
+    }
+    if (tab !== curTab) {
+      previousTabRef.current = curTab;
+    }
+    setActiveTab(tab);
   }, [activeUser.role]);
+
+  const handleSelectTab = useCallback((tab: AppTab) => {
+    navigateWithOrigin(tab, true);
+  }, [navigateWithOrigin]);
+
+  const handleCrossTabNavigate = useCallback((tab: AppTab) => {
+    navigateWithOrigin(tab, false);
+  }, [navigateWithOrigin]);
 
   const handleOpenAccountStatement = useCallback((accountId: string) => {
     setReportsDeepLink({
       report: 'bank_statement',
       accountId,
       datePreset: 'THIS_FY',
+      returnTo: activeTabRef.current,
     });
-    handleSelectTab('reports');
-  }, [handleSelectTab]);
+    navigateWithOrigin('reports', false);
+  }, [navigateWithOrigin]);
+
+  const handleExitReport = useMemo(() => {
+    if (!reportsDeepLink) return undefined;
+    const targetTab = reportsDeepLink.returnTo;
+    return () => {
+      handleBackToOriginOrDefault(targetTab);
+    };
+  }, [reportsDeepLink, handleBackToOriginOrDefault]);
 
   // Navigation Chrome Callbacks
   const handleOpenMore = useCallback(() => handleSelectTab('menu'), [handleSelectTab]);
@@ -1736,7 +1768,7 @@ export const App: React.FC = () => {
             onRecordPartyPayment={handleRecordPartyPayment}
             onSaveParty={handleSaveParty}
             onRefresh={refreshData}
-            onNavigateTab={handleSelectTab}
+            onNavigateTab={handleCrossTabNavigate}
             onNavigateToParties={handleNavigateToParties}
           />
         )}
@@ -1771,7 +1803,8 @@ export const App: React.FC = () => {
             parties={parties}
             onSaveTransaction={handleSaveCashBankTxn}
             onDeleteTransaction={handleDeleteCashBankTxn}
-            onNavigateTab={handleSelectTab}
+            onNavigateTab={handleCrossTabNavigate}
+            onBack={() => handleBackToOriginOrDefault('dashboard')}
             onViewInvoice={setPreviewInvoice}
             onViewPurchase={handleEditPurchase}
             onRecordPartyPayment={handleRecordPartyPayment}
@@ -1841,7 +1874,8 @@ export const App: React.FC = () => {
             parties={parties}
             onSaveTransaction={handleSaveCashBankTxn}
             onDeleteTransaction={handleDeleteCashBankTxn}
-            onNavigateTab={handleSelectTab}
+            onNavigateTab={handleCrossTabNavigate}
+            onBack={() => handleBackToOriginOrDefault('dashboard')}
             onViewInvoice={setPreviewInvoice}
             onViewPurchase={handleEditPurchase}
             onRecordPartyPayment={handleRecordPartyPayment}
@@ -1945,7 +1979,8 @@ export const App: React.FC = () => {
             onDeleteAccount={handleDeleteBankAccount}
             onSaveTransaction={handleSaveCashBankTxn}
             onDeleteTransaction={handleDeleteCashBankTxn}
-            onNavigateTab={handleSelectTab}
+            onNavigateTab={handleCrossTabNavigate}
+            onBack={() => handleBackToOriginOrDefault('dashboard')}
             onOpenAccountStatement={handleOpenAccountStatement}
             onUnlinkAllocation={handleUnlinkPaymentAllocation}
           />
@@ -1959,9 +1994,10 @@ export const App: React.FC = () => {
             initialReportPage={reportsDeepLink?.report}
             initialAccountId={reportsDeepLink?.accountId}
             initialDatePreset={reportsDeepLink?.datePreset}
+            onExitReport={handleExitReport}
             onSaveTransaction={handleSaveCashBankTxn}
             onDeleteTransaction={handleDeleteCashBankTxn}
-            onNavigateTab={handleSelectTab}
+            onNavigateTab={handleCrossTabNavigate}
             onViewInvoice={setPreviewInvoice}
             onViewPurchase={handleEditPurchase}
           />

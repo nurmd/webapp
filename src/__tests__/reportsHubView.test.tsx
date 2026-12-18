@@ -16,6 +16,7 @@ import { computeCashBankSummary } from '../core/accounting/cashBankCalculator.ts
 import { BankStatementCategory } from '../components/Reports/categories/BankStatementCategory.tsx';
 import { formatINR } from '../core/utils/formatters.ts';
 import { Voucher } from '../core/accounting/voucherTypes.ts';
+import { initBackNavigation, resetBackNavigationForTesting } from '../core/utils/backNavigation.ts';
 
 // Mock pouchdb
 vi.mock('../services/pouchdb.ts', () => ({
@@ -873,5 +874,57 @@ describe('Reports Hub & Dedicated Pages Redesign Integration Suite (reportsHubVi
         );
       });
     }).toThrow(/empty vouchers/i);
+  });
+
+  it('calls onExitReport on header back and Android hardware back when opened via deep link, and returns to hub without onExitReport', async () => {
+    resetBackNavigationForTesting();
+    initBackNavigation(() => false);
+    const onExitReport = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <BusinessReportsView
+          company={mockCompany}
+          initialReportPage="bank_statement"
+          initialAccountId="acc-bank-1"
+          initialDatePreset="THIS_FY"
+          onExitReport={onExitReport}
+        />
+      );
+    });
+
+    const backBtn = container.querySelector('button[aria-label="Back to Reports Hub"]') as HTMLButtonElement;
+    expect(backBtn).not.toBeNull();
+
+    await act(async () => {
+      backBtn.click();
+    });
+    expect(onExitReport).toHaveBeenCalledTimes(1);
+
+    // Android hardware back also routes through onExitReport
+    await act(async () => {
+      const handled = (window as any).__handleAndroidBack();
+      expect(handled).toBe(true);
+    });
+    expect(onExitReport).toHaveBeenCalledTimes(2);
+
+    // Without onExitReport (opened from Reports Hub), back returns to the Reports Hub
+    await act(async () => {
+      root.render(
+        <BusinessReportsView
+          company={mockCompany}
+          initialReportPage="bank_statement"
+          initialAccountId="acc-bank-1"
+          initialDatePreset="THIS_FY"
+        />
+      );
+    });
+
+    const hubBackBtn = container.querySelector('button[aria-label="Back to Reports Hub"]') as HTMLButtonElement;
+    await act(async () => {
+      hubBackBtn.click();
+    });
+    expect(container.textContent).toContain('Business Performance');
+    resetBackNavigationForTesting();
   });
 });

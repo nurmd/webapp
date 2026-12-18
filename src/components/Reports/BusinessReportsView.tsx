@@ -90,6 +90,7 @@ export interface BusinessReportsViewProps {
   initialReportPage?: ReportCategoryKey | null;
   initialAccountId?: string;
   initialDatePreset?: DatePreset;
+  onExitReport?: () => void;
   onSaveTransaction?: (txn: CashBankTransaction) => void;
   onDeleteTransaction?: (id: string) => void;
   onNavigateTab?: (tab: any) => void;
@@ -197,6 +198,7 @@ const BusinessReportsViewComponent: React.FC<BusinessReportsViewProps> = ({
   initialReportPage = null,
   initialAccountId,
   initialDatePreset,
+  onExitReport,
   onSaveTransaction,
   onDeleteTransaction,
   onNavigateTab,
@@ -208,9 +210,17 @@ const BusinessReportsViewComponent: React.FC<BusinessReportsViewProps> = ({
     initialReportPage || 'hub'
   );
 
-  // Priority 15: Sub-view back navigation back to Reports Hub
-  useBackNavigation(() => {
+  const handleBackFromReport = () => {
+    if (onExitReport) {
+      onExitReport();
+      return;
+    }
     setActiveReportPage('hub');
+  };
+
+  // Priority 15: Sub-view back navigation back to Reports Hub (or origin tab via onExitReport)
+  useBackNavigation(() => {
+    handleBackFromReport();
     return true;
   }, activeReportPage !== 'hub', 15);
 
@@ -467,7 +477,7 @@ const BusinessReportsViewComponent: React.FC<BusinessReportsViewProps> = ({
         title={categoryMeta.title}
         subtitle={categoryMeta.subtitle}
         icon={categoryMeta.icon}
-        onBack={() => setActiveReportPage('hub')}
+        onBack={handleBackFromReport}
         datePreset={datePreset}
         customStart={customStart}
         customEnd={customEnd}

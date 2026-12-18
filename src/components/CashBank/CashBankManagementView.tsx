@@ -45,6 +45,7 @@ interface CashBankManagementViewProps {
   onSaveTransaction: (txn: CashBankTransaction) => void;
   onDeleteTransaction: (id: string) => void;
   onNavigateTab: (tab: AppTab) => void;
+  onBack?: () => void;
   onOpenAccountStatement?: (accountId: string) => void;
   onViewInvoice?: (invoice: Invoice) => void;
   onViewPurchase?: (bill: PurchaseBill) => void;
@@ -65,6 +66,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
   onSaveTransaction,
   onDeleteTransaction,
   onNavigateTab,
+  onBack,
   onOpenAccountStatement,
   onViewInvoice,
   onViewPurchase,
@@ -185,7 +187,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
-            onClick={() => onNavigateTab('dashboard')}
+            onClick={() => (onBack ? onBack() : onNavigateTab('dashboard'))}
             className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 active:bg-slate-200 transition-colors cursor-pointer flex-shrink-0"
             title="Back to Dashboard"
             aria-label="Back to Dashboard"
