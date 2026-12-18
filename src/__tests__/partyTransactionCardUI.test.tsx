@@ -571,4 +571,144 @@ describe('Party Details Transaction Card UI Enhancements', () => {
     expect(openingRow).not.toBeNull();
     expect(openingRow?.textContent).not.toMatch(/\(\d{1,2}:\d{2}\)/);
   });
+
+  it('PartyDetailModal renders Sales, Sales Return, Purchases, and Purchase Return pills for a customer with all four document sides while preserving Total Bill/Paid', async () => {
+    const customer: Party = {
+      ...mockParty,
+      id: 'cust-all-sides',
+      name: 'All Sides Customer',
+      type: 'CUSTOMER',
+    };
+    db.saveParty(customer);
+
+    const saleInv: any = {
+      id: 'inv-side-1',
+      invoiceNumber: 'INV-SIDE-1',
+      invoiceType: 'TAX_INVOICE',
+      date: '2026-11-01',
+      partyId: customer.id,
+      partyName: customer.name,
+      grandTotal: 1000,
+      paidAmount: 400,
+      balanceAmount: 600,
+      paymentStatus: 'PARTIAL',
+      items: [],
+    };
+    const cnInv: any = {
+      id: 'cn-side-1',
+      invoiceNumber: 'CN-SIDE-1',
+      invoiceType: 'CREDIT_NOTE',
+      date: '2026-11-02',
+      partyId: customer.id,
+      partyName: customer.name,
+      grandTotal: 200,
+      paidAmount: 200,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+      items: [],
+    };
+    const purBill: any = {
+      id: 'pur-side-1',
+      billNumber: 'PUR-SIDE-1',
+      purchaseType: 'BILL',
+      date: '2026-11-03',
+      supplierId: customer.id,
+      supplierName: customer.name,
+      grandTotal: 500,
+      paidAmount: 0,
+      balanceAmount: 500,
+      paymentStatus: 'UNPAID',
+      items: [],
+    };
+    const purReturn: any = {
+      id: 'pur-ret-side-1',
+      billNumber: 'DN-SIDE-1',
+      purchaseType: 'RETURN',
+      noteType: 'D',
+      date: '2026-11-04',
+      supplierId: customer.id,
+      supplierName: customer.name,
+      grandTotal: 50,
+      paidAmount: 0,
+      balanceAmount: 50,
+      paymentStatus: 'UNPAID',
+      items: [],
+    };
+
+    await act(async () => {
+      root.render(
+        <PartyDetailModal
+          party={customer}
+          company={mockCompany}
+          invoices={[saleInv, cnInv]}
+          purchases={[purBill, purReturn]}
+          vouchers={[]}
+          mode="page"
+          onEditParty={vi.fn()}
+          onRecordPayment={vi.fn()}
+        />
+      );
+    });
+
+    const text = container.textContent || '';
+    expect(text).toContain('Total Bill:');
+    expect(text).toContain('800');
+    expect(text).toContain('Total Paid:');
+    expect(text).toContain('400');
+
+    expect(text).toContain('Sales');
+    expect(text).toContain('1,000');
+    expect(text).toContain('Sales Return');
+    expect(text).toContain('200');
+    expect(text).toContain('Purchases');
+    expect(text).toContain('500');
+    expect(text).toContain('Purchase Return');
+    expect(text).toContain('50');
+  });
+
+  it('PartyDetailModal renders Sales pill for a supplier with a sale and hides zero-value pills', async () => {
+    const supplier: Party = {
+      ...mockParty,
+      id: 'supp-with-sale',
+      name: 'Cross Side Supplier',
+      type: 'SUPPLIER',
+    };
+    db.saveParty(supplier);
+
+    const saleInv: any = {
+      id: 'inv-supp-1',
+      invoiceNumber: 'INV-SUPP-1',
+      invoiceType: 'TAX_INVOICE',
+      date: '2026-11-05',
+      partyId: supplier.id,
+      partyName: supplier.name,
+      grandTotal: 750,
+      paidAmount: 0,
+      balanceAmount: 750,
+      paymentStatus: 'UNPAID',
+      items: [],
+    };
+
+    await act(async () => {
+      root.render(
+        <PartyDetailModal
+          party={supplier}
+          company={mockCompany}
+          invoices={[saleInv]}
+          purchases={[]}
+          vouchers={[]}
+          mode="page"
+          onEditParty={vi.fn()}
+          onRecordPayment={vi.fn()}
+        />
+      );
+    });
+
+    const text = container.textContent || '';
+    expect(text).toContain('Sales');
+    expect(text).toContain('750');
+    expect(text).not.toContain('Sales Return');
+    expect(text).not.toContain('Purchases');
+    expect(text).not.toContain('Purchase Return');
+  });
 });

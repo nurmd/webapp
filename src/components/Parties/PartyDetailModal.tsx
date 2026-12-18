@@ -8,6 +8,7 @@ import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { Voucher, PaymentAllocation } from '../../core/accounting/voucherTypes.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
+import { toPaise, fromPaise } from '../../core/money.ts';
 import { db } from '../../services/db.ts';
 import { notifyDocumentSaved } from '../../services/saveConfirmation.ts';
 import {
@@ -259,6 +260,56 @@ export const PartyDetailModal: React.FC<PartyDetailModalProps> = ({
     purchases: effectivePurchases,
     vouchers: effectiveVouchers,
   });
+
+  const { salesTotal, salesReturnTotal, purchaseTotal, purchaseReturnTotal } = useMemo(() => {
+    const partyNameLower = effectiveParty.name.toLowerCase();
+    let salesPaise = 0;
+    let salesReturnPaise = 0;
+    for (const inv of effectiveInvoices) {
+      if (inv.isCancelled) continue;
+      if (
+        inv.invoiceType === 'ESTIMATE' ||
+        inv.invoiceType === 'SALES_ORDER' ||
+        inv.invoiceType === 'DELIVERY_CHALLAN'
+      ) {
+        continue;
+      }
+      const matchesParty =
+        inv.partyId === effectiveParty.id ||
+        (inv.partyName && inv.partyName.toLowerCase() === partyNameLower);
+      if (!matchesParty) continue;
+      const amtPaise = toPaise(Number(inv.grandTotal) || 0);
+      if (inv.invoiceType === 'CREDIT_NOTE') {
+        salesReturnPaise += amtPaise;
+      } else {
+        salesPaise += amtPaise;
+      }
+    }
+
+    let purchasePaise = 0;
+    let purchaseReturnPaise = 0;
+    for (const pur of effectivePurchases) {
+      if (pur.isCancelled) continue;
+      if (pur.purchaseType === 'PO' || pur.purchaseType === 'CHALLAN') continue;
+      const matchesParty =
+        pur.supplierId === effectiveParty.id ||
+        (pur.supplierName && pur.supplierName.toLowerCase() === partyNameLower);
+      if (!matchesParty) continue;
+      const amtPaise = toPaise(Number(pur.grandTotal) || 0);
+      if (pur.purchaseType === 'RETURN' || pur.noteType === 'D') {
+        purchaseReturnPaise += amtPaise;
+      } else if (pur.purchaseType === undefined || pur.purchaseType === 'BILL') {
+        purchasePaise += amtPaise;
+      }
+    }
+
+    return {
+      salesTotal: fromPaise(salesPaise),
+      salesReturnTotal: fromPaise(salesReturnPaise),
+      purchaseTotal: fromPaise(purchasePaise),
+      purchaseReturnTotal: fromPaise(purchaseReturnPaise),
+    };
+  }, [effectiveInvoices, effectivePurchases, effectiveParty]);
 
   const handleInternalRecordPayment = useCallback((
     targetParty: Party,
@@ -745,6 +796,10 @@ export const PartyDetailModal: React.FC<PartyDetailModalProps> = ({
             isPayable={isPayable}
             totalBilled={totalBilled}
             totalPaid={totalPaid}
+            salesTotal={salesTotal}
+            salesReturnTotal={salesReturnTotal}
+            purchaseTotal={purchaseTotal}
+            purchaseReturnTotal={purchaseReturnTotal}
             unbilledTotal={unbilledOrdersTotal}
             showPartyDetails={showPartyDetails}
             setShowPartyDetails={setShowPartyDetails}
@@ -771,6 +826,10 @@ export const PartyDetailModal: React.FC<PartyDetailModalProps> = ({
                 isPayable={isPayable}
                 totalBilled={totalBilled}
                 totalPaid={totalPaid}
+                salesTotal={salesTotal}
+                salesReturnTotal={salesReturnTotal}
+                purchaseTotal={purchaseTotal}
+                purchaseReturnTotal={purchaseReturnTotal}
                 unbilledTotal={unbilledOrdersTotal}
                 showPartyDetails={showPartyDetails}
                 setShowPartyDetails={setShowPartyDetails}

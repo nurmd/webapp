@@ -13,6 +13,10 @@ export interface PartyInfoCardProps {
   isPayable: boolean;
   totalBilled: number;
   totalPaid: number;
+  salesTotal?: number;
+  salesReturnTotal?: number;
+  purchaseTotal?: number;
+  purchaseReturnTotal?: number;
   unbilledTotal?: number;
   showPartyDetails: boolean;
   setShowPartyDetails: React.Dispatch<React.SetStateAction<boolean>>;
@@ -32,6 +36,10 @@ export const PartyInfoCard: React.FC<PartyInfoCardProps> = ({
   isPayable,
   totalBilled,
   totalPaid,
+  salesTotal = 0,
+  salesReturnTotal = 0,
+  purchaseTotal = 0,
+  purchaseReturnTotal = 0,
   unbilledTotal,
   showPartyDetails,
   setShowPartyDetails,
@@ -46,6 +54,13 @@ export const PartyInfoCard: React.FC<PartyInfoCardProps> = ({
   const partyCategories = usePartyCategories();
   const group = party.groupId ? partyGroups.find((g) => g.id === party.groupId) : undefined;
   const category = party.categoryId ? partyCategories.find((c) => c.id === party.categoryId) : undefined;
+
+  const sideMetrics = [
+    { label: 'Sales', value: salesTotal, isReturn: false },
+    { label: 'Sales Return', value: salesReturnTotal, isReturn: true },
+    { label: 'Purchases', value: purchaseTotal, isReturn: false },
+    { label: 'Purchase Return', value: purchaseReturnTotal, isReturn: true },
+  ].filter((m) => m.value > 0);
 
   return (
     <section className="bg-white dark:bg-surface-container-lowest text-on-surface rounded-2xl p-3 sm:p-4 border border-outline-variant/40 shadow-sm flex flex-col gap-2.5">
@@ -92,7 +107,7 @@ export const PartyInfoCard: React.FC<PartyInfoCardProps> = ({
 
       {/* Quick Sub-Metrics Bar: Sticky Label and Amount on Left, Action Buttons on Right */}
       <div className="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant/20 text-xs flex-wrap sm:flex-nowrap">
-        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar w-full sm:w-auto sm:flex-1 sm:min-w-0 sm:flex-wrap sm:overflow-visible">
           <div className="flex items-center gap-1.5 p-1.5 sm:p-2 rounded-xl bg-slate-50 dark:bg-surface-container-low border border-slate-200/60 shrink-0 whitespace-nowrap">
             <span className="text-slate-600 text-[10px] sm:text-[11px] whitespace-nowrap font-medium">Total Bill:</span>
             <span className="font-bold text-slate-900 whitespace-nowrap">{formatINR(totalBilled)}</span>
@@ -101,6 +116,25 @@ export const PartyInfoCard: React.FC<PartyInfoCardProps> = ({
             <span className="text-slate-600 text-[10px] sm:text-[11px] whitespace-nowrap font-medium">Total Paid:</span>
             <span className="font-bold text-slate-900 whitespace-nowrap">{formatINR(totalPaid)}</span>
           </div>
+          {sideMetrics.map((metric) => (
+            <div
+              key={metric.label}
+              className={`flex items-center gap-1.5 p-1.5 sm:p-2 rounded-xl border shrink-0 whitespace-nowrap ${
+                metric.isReturn
+                  ? 'bg-amber-50/70 dark:bg-surface-container-low border-amber-200/70'
+                  : 'bg-slate-50 dark:bg-surface-container-low border-slate-200/60'
+              }`}
+            >
+              <span
+                className={`text-[10px] sm:text-[11px] whitespace-nowrap font-medium ${
+                  metric.isReturn ? 'text-amber-800 dark:text-amber-300' : 'text-slate-600'
+                }`}
+              >
+                {metric.label}
+              </span>
+              <span className="font-bold text-slate-900 whitespace-nowrap">{formatINR(metric.value)}</span>
+            </div>
+          ))}
         </div>
 
         {(onRecordPayment || onCreateInvoice || onCreatePurchase) && (
