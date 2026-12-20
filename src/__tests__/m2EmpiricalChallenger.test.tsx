@@ -535,7 +535,8 @@ describe('EMPIRICAL CHALLENGER: Milestone 2 Stress Test Suite', () => {
       // Bumped 510 -> 530 for loans & advances module growth (2026-12).
       // Bumped 530 -> 540 for Sprint 4 audit coverage + local date helpers (2026-12).
       // Bumped 540 -> 550 for account attribution migration and primary bank self-heal (2026-12).
-      expect(indexSizeKb).toBeLessThan(550);
+      // Bumped 550 -> 560 for the three-way conflict merge engine (2026-12).
+      expect(indexSizeKb).toBeLessThan(560);
 
       // Verify that the 5,000 HSN codes are NOT bundled into index chunk
       const indexContent = fs.readFileSync(indexChunkPath, 'utf-8');

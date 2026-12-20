@@ -26,6 +26,15 @@ export const CONFLICT_POLICY = {
  */
 export const REDUNDANT_CONFLICT_AUTO_CLEAR = true;
 
+/**
+ * Safe three-way merge against a verified common ancestor revision is allowed
+ * during the conflict sweep because both sides' non-overlapping field changes
+ * are preserved with zero data loss. Picking a winner when the same field
+ * changed differently on both sides stays forbidden (`allowAutoResolve` remains
+ * `false` and `allowMerge` remains `false` for manual resolution requests).
+ */
+export const SAFE_THREE_WAY_MERGE_ENABLED = true;
+
 export type ConflictPolicyViolationCode =
   | 'INVALID_DOCUMENT_ID'
   | 'BULK_RESOLUTION_BLOCKED'

@@ -19,9 +19,11 @@ import {
   makeAllWritesDue,
 } from './db/writeQueue.ts';
 import {
+  SAFE_THREE_WAY_MERGE_ENABLED,
   assertManualConflictResolution,
   type ConflictResolutionChoice,
 } from './conflictPolicy.ts';
+import { threeWayMerge } from '../core/sync/threeWayMerge.ts';
 import {
   isDocDivergent,
   hasOnlyDerivedDivergence,
@@ -224,6 +226,7 @@ export interface SyncConflict {
   conflictingRev: string;
   winningDoc: any;
   conflictingDoc: any;
+  conflictingFields?: string[];
   detectedAt: string;
 }
 
@@ -246,6 +249,7 @@ export interface PouchSyncState {
   conflicts?: SyncConflict[];
   conflictsCount?: number;
   autoResolvedConflicts?: number;
+  autoMergedConflicts?: number;
   writeQueue?: WriteQueueHealth;
 }
 
@@ -277,7 +281,8 @@ export class PouchService {
   private changeListeners: Set<DataChangeListener> = new Set();
   private explicitConflicts: Map<string, SyncConflict> = new Map();
   private autoResolvedConflictCount = 0;
-  private conflictSweepPromise: Promise<{ purged: number; conflicts: SyncConflict[] }> | null = null;
+  private autoMergedConflictCount = 0;
+  private conflictSweepPromise: Promise<{ purged: number; merged: number; conflicts: SyncConflict[] }> | null = null;
   private conflictSweepTimer: ReturnType<typeof setTimeout> | null = null;
 
   private currentState: PouchSyncState = {
@@ -1928,15 +1933,53 @@ export class PouchService {
     }, CONFLICT_SWEEP_DEBOUNCE_MS);
   }
 
-  private async runConflictSweep(): Promise<{ purged: number; conflicts: SyncConflict[] }> {
+  private buildRevisionChain(doc: Record<string, unknown>): string[] {
+    const revisions = doc._revisions as { start?: number; ids?: string[] } | undefined;
+    if (!revisions || typeof revisions.start !== 'number' || !Array.isArray(revisions.ids)) {
+      return [];
+    }
+    return revisions.ids.map((id, idx) => `${revisions.start! - idx}-${id}`);
+  }
+
+  private async fetchCommonAncestor(
+    docId: string,
+    winningRev: string,
+    losingRev: string
+  ): Promise<Record<string, unknown> | null> {
+    try {
+      const winWithRevs = (await this.localDB.get(docId, {
+        rev: winningRev,
+        revs: true,
+      })) as unknown as Record<string, unknown>;
+      const loseWithRevs = (await this.localDB.get(docId, {
+        rev: losingRev,
+        revs: true,
+      })) as unknown as Record<string, unknown>;
+
+      const winChain = this.buildRevisionChain(winWithRevs);
+      const loseSet = new Set(this.buildRevisionChain(loseWithRevs));
+      const ancestorRev = winChain.find((rev) => loseSet.has(rev));
+      if (!ancestorRev) return null;
+
+      const ancestorDoc = (await this.localDB.get(docId, {
+        rev: ancestorRev,
+      })) as unknown as Record<string, unknown>;
+      return ancestorDoc || null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async runConflictSweep(): Promise<{ purged: number; merged: number; conflicts: SyncConflict[] }> {
     if (this.conflictSweepPromise) {
       return this.conflictSweepPromise;
     }
 
     this.conflictSweepPromise = (async () => {
       let purged = 0;
+      let merged = 0;
       const conflicts: SyncConflict[] = [];
-      const isRedundantBranch = (a: any, b: any): boolean =>
+      const isRedundantBranch = (a: unknown, b: unknown): boolean =>
         !isDocDivergent(a, b) || this.hasOnlyDerivedDivergence(a, b);
 
       try {
@@ -1946,34 +1989,78 @@ export class PouchService {
         });
 
         for (const row of res.rows) {
-          const doc = row.doc as any;
+          let doc = row.doc as (Record<string, unknown> & { _rev: string; _conflicts?: string[]; _deleted?: boolean }) | undefined;
           if (doc && Array.isArray(doc._conflicts) && doc._conflicts.length > 0) {
             const colonIdx = row.id.indexOf(':');
             const docType = colonIdx !== -1 ? row.id.substring(0, colonIdx) : 'unknown';
             const entityId = colonIdx !== -1 ? row.id.substring(colonIdx + 1) : row.id;
+            const skipSafeMerge =
+              docType === 'audit_log' ||
+              docType === 'tombstone' ||
+              doc._deleted === true;
 
             for (const conflictRev of doc._conflicts) {
               try {
-                const losingDoc = await this.localDB.get(row.id, { rev: conflictRev });
+                const losingDoc = (await this.localDB.get(row.id, {
+                  rev: conflictRev,
+                })) as unknown as Record<string, unknown> & { _deleted?: boolean };
+
                 if (isRedundantBranch(doc, losingDoc)) {
                   await this.localDB.remove(row.id, conflictRev);
                   purged += 1;
                   console.info(
                     `[PouchDB] Auto-cleared redundant conflict revision ${conflictRev} on ${row.id} (derived/volatile fields only)`
                   );
-                } else {
-                  conflicts.push({
-                    id: `${row.id}#${conflictRev}`,
-                    docId: row.id,
-                    docType,
-                    entityId,
-                    winningRev: doc._rev,
-                    conflictingRev: conflictRev,
-                    winningDoc: doc,
-                    conflictingDoc: losingDoc,
-                    detectedAt: new Date().toISOString(),
-                  });
+                  continue;
                 }
+
+                let conflictingFields: string[] | undefined;
+                if (SAFE_THREE_WAY_MERGE_ENABLED && !skipSafeMerge && losingDoc._deleted !== true) {
+                  const ancestorDoc = await this.fetchCommonAncestor(
+                    row.id,
+                    doc._rev,
+                    conflictRev
+                  );
+                  if (ancestorDoc && ancestorDoc._deleted !== true) {
+                    const mergeResult = threeWayMerge(ancestorDoc, doc, losingDoc);
+                    if (mergeResult.merged) {
+                      const docToPut: Record<string, unknown> = {
+                        ...mergeResult.merged,
+                        _id: row.id,
+                        _rev: doc._rev,
+                        syncedAt: new Date().toISOString(),
+                      };
+                      const putRes = await this.localDB.put(docToPut);
+                      await this.localDB.remove(row.id, conflictRev);
+                      doc = {
+                        ...docToPut,
+                        _rev: putRes.rev,
+                        _conflicts: doc._conflicts,
+                      };
+                      merged += 1;
+                      console.info(
+                        `[PouchDB] Auto-merged conflict revision ${conflictRev} on ${row.id} (merged fields: ${mergeResult.mergedFields.join(', ') || 'none'})`
+                      );
+                      continue;
+                    }
+                    conflictingFields = mergeResult.conflictingFields;
+                  }
+                }
+
+                conflicts.push({
+                  id: `${row.id}#${conflictRev}`,
+                  docId: row.id,
+                  docType,
+                  entityId,
+                  winningRev: doc._rev,
+                  conflictingRev: conflictRev,
+                  winningDoc: doc,
+                  conflictingDoc: losingDoc,
+                  ...(conflictingFields && conflictingFields.length > 0
+                    ? { conflictingFields }
+                    : {}),
+                  detectedAt: new Date().toISOString(),
+                });
               } catch (err) {
                 console.warn(
                   `[PouchDB] Failed to inspect/purge conflict rev ${conflictRev} for ${row.id}:`,
@@ -2017,8 +2104,11 @@ export class PouchService {
       if (purged > 0) {
         this.autoResolvedConflictCount += purged;
       }
+      if (merged > 0) {
+        this.autoMergedConflictCount += merged;
+      }
 
-      return { purged, conflicts };
+      return { purged, merged, conflicts };
     })().finally(() => {
       this.conflictSweepPromise = null;
     });
@@ -2050,6 +2140,7 @@ export class PouchService {
       conflicts,
       conflictsCount: conflicts.length,
       autoResolvedConflicts: this.autoResolvedConflictCount,
+      autoMergedConflicts: this.autoMergedConflictCount,
     });
     return conflicts;
   }

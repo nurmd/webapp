@@ -1128,49 +1128,111 @@ export const DataSyncTab: React.FC<DataSyncTabProps> = ({
           </p>
         )}
 
+        {(syncState?.autoMergedConflicts || 0) > 0 && (
+          <p
+            data-testid="conflict-automerged-note"
+            className="text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-2.5 py-1.5 leading-relaxed flex items-start gap-1.5"
+          >
+            <span className="material-symbols-outlined text-[14px] mt-[1px] shrink-0">
+              call_merge
+            </span>
+            <span>
+              {syncState!.autoMergedConflicts} non-overlapping conflict
+              {syncState!.autoMergedConflicts === 1 ? '' : 's'} safely merged (both devices&apos;
+              changes preserved). No overlapping business field was auto-resolved.
+            </span>
+          </p>
+        )}
+
         {activeConflicts.length > 0 ? (
           <div className="flex flex-col gap-3 pt-2 border-t border-outline-variant/15">
-            {activeConflicts.map((conflict) => {
-              const humanLabel = getConflictHumanLabel(conflict);
-              const isExpanded = Boolean(expandedConflicts[conflict.id]);
-
-              return (
-                <div
-                  key={conflict.id}
-                  data-testid={`conflict-item-${conflict.docId}`}
-                  className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col gap-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                      <span className="px-1.5 py-0.5 rounded bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 text-[10px] font-mono font-bold uppercase">
-                        {conflict.docType}
+            {(() => {
+              const grouped = new Map<string, SyncConflict[]>();
+              for (const c of activeConflicts) {
+                const key = c.docType || 'unknown';
+                const list = grouped.get(key) || [];
+                list.push(c);
+                grouped.set(key, list);
+              }
+              return Array.from(grouped.entries())
+                .sort(([a], [b]) => a.localeCompare(b))
+                .map(([groupDocType, groupConflicts]) => (
+                  <div
+                    key={groupDocType}
+                    data-testid={`conflict-group-${groupDocType}`}
+                    className="flex flex-col gap-2"
+                  >
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface font-mono">
+                        {groupDocType}
                       </span>
-                      <span className="text-xs font-bold text-on-surface truncate font-mono">
-                        {conflict.entityId}
+                      <span
+                        data-testid={`conflict-group-count-${groupDocType}`}
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-900 dark:text-amber-200"
+                      >
+                        {groupConflicts.length}
                       </span>
-                      {humanLabel && (
-                        <span
-                          data-testid={`conflict-label-${conflict.docId}`}
-                          className="text-xs font-semibold text-on-surface-variant truncate"
-                        >
-                          • {humanLabel}
-                        </span>
-                      )}
                     </div>
+                    {groupConflicts.map((conflict) => {
+                      const humanLabel = getConflictHumanLabel(conflict);
+                      const isExpanded = Boolean(expandedConflicts[conflict.id]);
 
-                    <button
-                      type="button"
-                      data-testid={`conflict-details-toggle-${conflict.id}`}
-                      aria-expanded={isExpanded}
-                      onClick={() => toggleConflictDetails(conflict.id)}
-                      className="px-2.5 py-1 rounded-lg text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/20 dark:bg-primary/20 dark:hover:bg-primary/30 transition-colors cursor-pointer flex items-center gap-1 shrink-0"
-                    >
-                      <span className="material-symbols-outlined text-[15px]">
-                        {isExpanded ? 'expand_less' : 'expand_more'}
-                      </span>
-                      <span>{isExpanded ? 'Hide details' : 'View details'}</span>
-                    </button>
-                  </div>
+                      return (
+                        <div
+                          key={conflict.id}
+                          data-testid={`conflict-item-${conflict.docId}`}
+                          className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col gap-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                              <span className="px-1.5 py-0.5 rounded bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 text-[10px] font-mono font-bold uppercase">
+                                {conflict.docType}
+                              </span>
+                              <span className="text-xs font-bold text-on-surface truncate font-mono">
+                                {conflict.entityId}
+                              </span>
+                              {humanLabel && (
+                                <span
+                                  data-testid={`conflict-label-${conflict.docId}`}
+                                  className="text-xs font-semibold text-on-surface-variant truncate"
+                                >
+                                  • {humanLabel}
+                                </span>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              data-testid={`conflict-details-toggle-${conflict.id}`}
+                              aria-expanded={isExpanded}
+                              onClick={() => toggleConflictDetails(conflict.id)}
+                              className="px-2.5 py-1 rounded-lg text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/20 dark:bg-primary/20 dark:hover:bg-primary/30 transition-colors cursor-pointer flex items-center gap-1 shrink-0"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">
+                                {isExpanded ? 'expand_less' : 'expand_more'}
+                              </span>
+                              <span>{isExpanded ? 'Hide details' : 'View details'}</span>
+                            </button>
+                          </div>
+
+                          {conflict.conflictingFields && conflict.conflictingFields.length > 0 && (
+                            <div
+                              data-testid={`conflict-fields-${conflict.docId}`}
+                              className="flex items-center flex-wrap gap-1 text-[10px]"
+                            >
+                              <span className="text-on-surface-variant font-semibold">
+                                Conflicting fields:
+                              </span>
+                              {conflict.conflictingFields.map((field) => (
+                                <span
+                                  key={field}
+                                  className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-800 dark:text-rose-200 border border-rose-500/25 font-mono font-semibold"
+                                >
+                                  {field}
+                                </span>
+                              ))}
+                            </div>
+                          )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     <div className="p-2.5 rounded-lg bg-surface-container border border-outline-variant/20 flex flex-col gap-1.5">
@@ -1350,8 +1412,11 @@ export const DataSyncTab: React.FC<DataSyncTabProps> = ({
                     );
                   })()}
                 </div>
-              );
-            })}
+                      );
+                    })}
+                  </div>
+                ));
+            })()}
           </div>
         ) : (
           <div className="pt-2 border-t border-outline-variant/15 flex items-center gap-2 text-xs text-on-surface-variant">
