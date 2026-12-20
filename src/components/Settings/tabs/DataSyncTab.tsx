@@ -10,6 +10,7 @@ import {
   isHighRiskConflict,
 } from '../../../services/conflictDiff.ts';
 import { computeTriageCounts } from '../../../core/sync/conflictTriage.ts';
+import { isIgnoredSyncField } from '../../../core/sync/derivedFields.ts';
 import {
   runDivergenceCheck,
   getLastDivergenceReport,
@@ -1274,24 +1275,30 @@ export const DataSyncTab: React.FC<DataSyncTabProps> = ({
                             </button>
                           </div>
 
-                          {conflict.conflictingFields && conflict.conflictingFields.length > 0 && (
-                            <div
-                              data-testid={`conflict-fields-${conflict.docId}`}
-                              className="flex items-center flex-wrap gap-1 text-[10px]"
-                            >
-                              <span className="text-on-surface-variant font-semibold">
-                                Conflicting fields:
-                              </span>
-                              {conflict.conflictingFields.map((field) => (
-                                <span
-                                  key={field}
-                                  className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-800 dark:text-rose-200 border border-rose-500/25 font-mono font-semibold"
-                                >
-                                  {field}
+                          {(() => {
+                            const visibleConflictingFields = (conflict.conflictingFields || []).filter(
+                              (field) => !isIgnoredSyncField(field)
+                            );
+                            if (visibleConflictingFields.length === 0) return null;
+                            return (
+                              <div
+                                data-testid={`conflict-fields-${conflict.docId}`}
+                                className="flex items-center flex-wrap gap-1 text-[10px]"
+                              >
+                                <span className="text-on-surface-variant font-semibold">
+                                  Conflicting fields:
                                 </span>
-                              ))}
-                            </div>
-                          )}
+                                {visibleConflictingFields.map((field) => (
+                                  <span
+                                    key={field}
+                                    className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-800 dark:text-rose-200 border border-rose-500/25 font-mono font-semibold"
+                                  >
+                                    {field}
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          })()}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     <div className="p-2.5 rounded-lg bg-surface-container border border-outline-variant/20 flex flex-col gap-1.5">
@@ -1415,58 +1422,107 @@ export const DataSyncTab: React.FC<DataSyncTabProps> = ({
                             </span>
                             <span>No field-level differences; branches differ only in revision metadata.</span>
                           </div>
-                        ) : (
+                        ) : (() => {
+                          const businessDiffs = diffResult.differences.filter(
+                            (d) => !isIgnoredSyncField(d.field)
+                          );
+                          const derivedDiffs = diffResult.differences.filter(
+                            (d) => isIgnoredSyncField(d.field)
+                          );
+                          return (
                           <div className="flex flex-col gap-2">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-bold text-on-surface uppercase tracking-wider">
-                                Changed Fields ({diffResult.differences.length})
-                              </span>
-                            </div>
-                            <div className="flex flex-col gap-2">
-                              {diffResult.differences.map((diff) => (
-                                <div
-                                  key={diff.field}
-                                  data-testid={`conflict-detail-field-${conflict.id}-${diff.field}`}
-                                  className="p-2.5 rounded-lg bg-surface-container border border-outline-variant/20 flex flex-col gap-1.5"
-                                >
-                                  <span className="text-xs font-mono font-bold text-on-surface">
-                                    {diff.field}
+                            {businessDiffs.length > 0 && (
+                              <>
+                                <div className="flex items-center justify-between">
+                                  <span
+                                    data-testid={`conflict-changed-fields-heading-${conflict.id}`}
+                                    className="text-[11px] font-bold text-on-surface uppercase tracking-wider"
+                                  >
+                                    Changed Fields ({businessDiffs.length})
                                   </span>
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                                    <div className="p-2 rounded bg-surface/80 border border-outline-variant/15 flex flex-col gap-1">
-                                      <span className="text-[10px] font-bold text-secondary uppercase tracking-wider">
-                                        Version A
-                                      </span>
-                                      {diff.isWinningObject ? (
-                                        <pre className="text-[11px] font-mono text-on-surface overflow-x-auto max-h-48 whitespace-pre-wrap break-all bg-surface-container-highest/40 p-1.5 rounded">
-                                          {diff.winningFormatted}
-                                        </pre>
-                                      ) : (
-                                        <span className="text-[11px] font-mono text-on-surface break-all">
-                                          {diff.winningFormatted}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div className="p-2 rounded bg-surface/80 border border-outline-variant/15 flex flex-col gap-1">
-                                      <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
-                                        Version B
-                                      </span>
-                                      {diff.isConflictingObject ? (
-                                        <pre className="text-[11px] font-mono text-on-surface overflow-x-auto max-h-48 whitespace-pre-wrap break-all bg-surface-container-highest/40 p-1.5 rounded">
-                                          {diff.conflictingFormatted}
-                                        </pre>
-                                      ) : (
-                                        <span className="text-[11px] font-mono text-on-surface break-all">
-                                          {diff.conflictingFormatted}
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
                                 </div>
-                              ))}
-                            </div>
+                                <div
+                                  data-testid={`conflict-changed-fields-${conflict.id}`}
+                                  className="flex flex-col gap-2"
+                                >
+                                  {businessDiffs.map((diff) => (
+                                    <div
+                                      key={diff.field}
+                                      data-testid={`conflict-detail-field-${conflict.id}-${diff.field}`}
+                                      className="p-2.5 rounded-lg bg-surface-container border border-outline-variant/20 flex flex-col gap-1.5"
+                                    >
+                                      <span className="text-xs font-mono font-bold text-on-surface">
+                                        {diff.field}
+                                      </span>
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                                        <div className="p-2 rounded bg-surface/80 border border-outline-variant/15 flex flex-col gap-1">
+                                          <span className="text-[10px] font-bold text-secondary uppercase tracking-wider">
+                                            Version A
+                                          </span>
+                                          {diff.isWinningObject ? (
+                                            <pre className="text-[11px] font-mono text-on-surface overflow-x-auto max-h-48 whitespace-pre-wrap break-all bg-surface-container-highest/40 p-1.5 rounded">
+                                              {diff.winningFormatted}
+                                            </pre>
+                                          ) : (
+                                            <span className="text-[11px] font-mono text-on-surface break-all">
+                                              {diff.winningFormatted}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="p-2 rounded bg-surface/80 border border-outline-variant/15 flex flex-col gap-1">
+                                          <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
+                                            Version B
+                                          </span>
+                                          {diff.isConflictingObject ? (
+                                            <pre className="text-[11px] font-mono text-on-surface overflow-x-auto max-h-48 whitespace-pre-wrap break-all bg-surface-container-highest/40 p-1.5 rounded">
+                                              {diff.conflictingFormatted}
+                                            </pre>
+                                          ) : (
+                                            <span className="text-[11px] font-mono text-on-surface break-all">
+                                              {diff.conflictingFormatted}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </>
+                            )}
+                            {derivedDiffs.length > 0 && (
+                              <div
+                                data-testid={`conflict-derived-fields-${conflict.id}`}
+                                className="flex flex-col gap-1.5 pt-1 opacity-75"
+                              >
+                                <span className="text-[10px] font-semibold text-on-surface-variant uppercase tracking-wider">
+                                  Metadata / Derived ({derivedDiffs.length})
+                                </span>
+                                <div className="flex flex-col gap-1.5">
+                                  {derivedDiffs.map((diff) => (
+                                    <div
+                                      key={diff.field}
+                                      data-testid={`conflict-detail-field-${conflict.id}-${diff.field}`}
+                                      className="p-2 rounded-lg bg-surface-container/50 border border-outline-variant/15 flex flex-col gap-1"
+                                    >
+                                      <span className="text-[11px] font-mono font-semibold text-on-surface-variant">
+                                        {diff.field}
+                                      </span>
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                                        <span className="font-mono text-on-surface-variant break-all">
+                                          A: {diff.winningFormatted}
+                                        </span>
+                                        <span className="font-mono text-on-surface-variant break-all">
+                                          B: {diff.conflictingFormatted}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
                           </div>
-                        )}
+                          );
+                        })()}
                       </div>
                     );
                   })()}

@@ -235,6 +235,18 @@ function pickSupersetSide(
   return 'winning';
 }
 
+function filterConflictingFields(fields: string[]): string[] {
+  return Array.from(
+    new Set(
+      fields.filter(
+        (field) =>
+          !isIgnoredSyncField(field) &&
+          !EXTRA_IGNORED_META_FIELDS.has(field)
+      )
+    )
+  ).sort();
+}
+
 /**
  * Classifies a conflict read-only with precedence:
  *   ARBITRARY_ATTRIBUTION > NEWER_SUPERSET > ATTRIBUTION_OVERLAP > BUSINESS_OVERLAP
@@ -258,18 +270,20 @@ export function classifyConflict(
   if (!winning || !losing) {
     return {
       triageClass: 'BUSINESS_OVERLAP',
-      conflictingFields: precomputedConflictingFields ? [...precomputedConflictingFields].sort() : [],
+      conflictingFields: precomputedConflictingFields
+        ? filterConflictingFields(precomputedConflictingFields)
+        : [],
     };
   }
 
   let conflictingFields: string[];
   if (precomputedConflictingFields) {
-    conflictingFields = [...precomputedConflictingFields].sort();
+    conflictingFields = filterConflictingFields(precomputedConflictingFields);
   } else if (ancestor) {
     const mergeResult = threeWayMerge(ancestor, winning, losing);
-    conflictingFields = mergeResult.conflictingFields;
+    conflictingFields = filterConflictingFields(mergeResult.conflictingFields);
   } else {
-    conflictingFields = collectNonDerivedDiffFields(winning, losing);
+    conflictingFields = filterConflictingFields(collectNonDerivedDiffFields(winning, losing));
   }
 
   // 1. ARBITRARY_ATTRIBUTION: requires verified ancestor where every conflicting

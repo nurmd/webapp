@@ -209,6 +209,35 @@ describe('classifyConflict (pure, read-only)', () => {
     expect(res.supersetSide).toBe('winning');
   });
 
+  it('filters volatile/derived fields like syncedAt out of precomputedConflictingFields', () => {
+    const ancestor = {
+      id: 'INV-PRE',
+      bankAccountId: 'bank-icici',
+      bankAccountName: 'ICICI',
+      syncedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const winning = {
+      ...ancestor,
+      bankAccountId: 'bank-hdfc',
+      bankAccountName: 'HDFC BE',
+      syncedAt: '2026-12-02T00:00:00.000Z',
+    };
+    const losing = {
+      ...ancestor,
+      bankAccountId: 'bank-sbi',
+      bankAccountName: 'SBI',
+      syncedAt: '2026-12-03T00:00:00.000Z',
+    };
+
+    const res = classifyConflict(ancestor, winning, losing, [
+      'bankAccountId',
+      'bankAccountName',
+      'syncedAt',
+    ]);
+    expect(res.triageClass).toBe('ATTRIBUTION_OVERLAP');
+    expect(res.conflictingFields).toEqual(['bankAccountId', 'bankAccountName']);
+  });
+
   it('computes exact four-way triage breakdown counts', () => {
     expect(
       computeTriageCounts([
@@ -414,10 +443,20 @@ describe('DataSyncTab triage summary bar and class badges', () => {
         entityId: 'INV-2',
         winningRev: '2-a',
         conflictingRev: '2-b',
-        winningDoc: { id: 'INV-2', bankAccountId: 'hdfc', bankAccountName: 'HDFC BE' },
-        conflictingDoc: { id: 'INV-2', bankAccountId: 'sbi', bankAccountName: 'SBI' },
+        winningDoc: {
+          id: 'INV-2',
+          bankAccountId: 'hdfc',
+          bankAccountName: 'HDFC BE',
+          syncedAt: '2026-12-02T00:00:00.000Z',
+        },
+        conflictingDoc: {
+          id: 'INV-2',
+          bankAccountId: 'sbi',
+          bankAccountName: 'SBI',
+          syncedAt: '2026-12-03T00:00:00.000Z',
+        },
         triageClass: 'ATTRIBUTION_OVERLAP',
-        conflictingFields: ['bankAccountId', 'bankAccountName'],
+        conflictingFields: ['bankAccountId', 'bankAccountName', 'syncedAt'],
         detectedAt: '2026-12-03T10:00:00.000Z',
       },
       {
@@ -486,6 +525,31 @@ describe('DataSyncTab triage summary bar and class badges', () => {
     expect(
       container.querySelector('[data-testid="conflict-triage-badge-item:I-1"]')?.textContent
     ).toBe('Business overlap');
+
+    // Volatile syncedAt is filtered out of conflicting-fields chips
+    const inv2Chips = container.querySelector('[data-testid="conflict-fields-invoice:INV-2"]');
+    expect(inv2Chips?.textContent).toContain('bankAccountId');
+    expect(inv2Chips?.textContent).not.toContain('syncedAt');
+
+    // Expanding INV-2 places syncedAt in muted Metadata / Derived, not Changed Fields
+    const toggleBtn = container.querySelector(
+      '[data-testid="conflict-details-toggle-invoice:INV-2#2-b"]'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      toggleBtn.click();
+    });
+    expect(
+      container.querySelector('[data-testid="conflict-changed-fields-heading-invoice:INV-2#2-b"]')
+        ?.textContent
+    ).toBe('Changed Fields (2)');
+    expect(
+      container.querySelector('[data-testid="conflict-changed-fields-invoice:INV-2#2-b"]')
+        ?.textContent
+    ).not.toContain('syncedAt');
+    expect(
+      container.querySelector('[data-testid="conflict-derived-fields-invoice:INV-2#2-b"]')
+        ?.textContent
+    ).toContain('syncedAt');
 
     const buttonTexts = Array.from(container.querySelectorAll('button')).map((b) =>
       (b.textContent || '').toLowerCase()
