@@ -159,30 +159,90 @@ interface DatedPaiseItem {
   paise: number;
 }
 
-function matchOneToOneByDateAndPaise(
+function parseCalendarDateMs(dateStr: string): number {
+  const ts = Date.parse(dateStr);
+  return Number.isNaN(ts) ? Number.POSITIVE_INFINITY : ts;
+}
+
+/**
+ * Conservative one-to-one matcher by exact amount in paise, preferring pairs
+ * with the smallest absolute calendar date difference (deterministic tie-break
+ * by dates then IDs).
+ */
+function matchOneToOneByExactPaise(
   documents: DatedPaiseItem[],
   vouchers: DatedPaiseItem[]
 ): { matchedVoucherIds: Set<string>; matchedDocumentIds: Set<string> } {
   const matchedVoucherIds = new Set<string>();
   const matchedDocumentIds = new Set<string>();
 
-  const sortedDocs = [...documents].sort(
-    (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)
-  );
-  const sortedVouchers = [...vouchers].sort(
-    (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)
-  );
+  const docsByPaise = new Map<number, DatedPaiseItem[]>();
+  for (const doc of documents) {
+    const bucket = docsByPaise.get(doc.paise);
+    if (bucket) {
+      bucket.push(doc);
+    } else {
+      docsByPaise.set(doc.paise, [doc]);
+    }
+  }
 
-  for (const vch of sortedVouchers) {
-    const match = sortedDocs.find(
-      (doc) =>
-        !matchedDocumentIds.has(doc.id) &&
-        doc.date === vch.date &&
-        doc.paise === vch.paise
+  const vouchersByPaise = new Map<number, DatedPaiseItem[]>();
+  for (const vch of vouchers) {
+    if (!docsByPaise.has(vch.paise)) continue;
+    const bucket = vouchersByPaise.get(vch.paise);
+    if (bucket) {
+      bucket.push(vch);
+    } else {
+      vouchersByPaise.set(vch.paise, [vch]);
+    }
+  }
+
+  interface CandidatePair {
+    docId: string;
+    vchId: string;
+    docDate: string;
+    vchDate: string;
+    diffMs: number;
+  }
+
+  for (const [paise, vchBucket] of vouchersByPaise) {
+    const docBucket = docsByPaise.get(paise);
+    if (!docBucket) continue;
+
+    const pairs: CandidatePair[] = [];
+    for (const vch of vchBucket) {
+      const vchMs = parseCalendarDateMs(vch.date);
+      for (const doc of docBucket) {
+        const docMs = parseCalendarDateMs(doc.date);
+        const diffMs =
+          Number.isFinite(vchMs) && Number.isFinite(docMs)
+            ? Math.abs(vchMs - docMs)
+            : Number.POSITIVE_INFINITY;
+        pairs.push({
+          docId: doc.id,
+          vchId: vch.id,
+          docDate: doc.date,
+          vchDate: vch.date,
+          diffMs,
+        });
+      }
+    }
+
+    pairs.sort(
+      (a, b) =>
+        a.diffMs - b.diffMs ||
+        a.vchDate.localeCompare(b.vchDate) ||
+        a.docDate.localeCompare(b.docDate) ||
+        a.vchId.localeCompare(b.vchId) ||
+        a.docId.localeCompare(b.docId)
     );
-    if (match) {
-      matchedVoucherIds.add(vch.id);
-      matchedDocumentIds.add(match.id);
+
+    for (const pair of pairs) {
+      if (matchedVoucherIds.has(pair.vchId) || matchedDocumentIds.has(pair.docId)) {
+        continue;
+      }
+      matchedVoucherIds.add(pair.vchId);
+      matchedDocumentIds.add(pair.docId);
     }
   }
 
@@ -191,8 +251,8 @@ function matchOneToOneByDateAndPaise(
 
 /**
  * Conservative one-to-one matcher linking unallocated receipt vouchers
- * (no paymentAllocations entries) to active paid sales invoices on the exact
- * same calendar date with the exact same paid amount in paise.
+ * (no paymentAllocations entries) to active paid sales invoices with the exact
+ * same paid amount in paise, preferring the smallest absolute date difference.
  *
  * Prevents an unallocated receipt that represents an invoice's own payment
  * from being double-counted as a customer advance.
@@ -227,7 +287,7 @@ export function matchUnallocatedReceipts(
       paise: toPaise(Number(v.totalAmount) || 0),
     }));
 
-  const { matchedVoucherIds, matchedDocumentIds } = matchOneToOneByDateAndPaise(
+  const { matchedVoucherIds, matchedDocumentIds } = matchOneToOneByExactPaise(
     eligibleInvoices,
     eligibleReceipts
   );
@@ -272,7 +332,7 @@ export function matchUnallocatedPaymentsToPurchases(
       paise: toPaise(Number(v.totalAmount) || 0),
     }));
 
-  const { matchedVoucherIds, matchedDocumentIds } = matchOneToOneByDateAndPaise(
+  const { matchedVoucherIds, matchedDocumentIds } = matchOneToOneByExactPaise(
     eligiblePurchases,
     eligiblePayments
   );
@@ -285,8 +345,8 @@ export function matchUnallocatedPaymentsToPurchases(
 
 /**
  * Symmetric conservative one-to-one matcher linking unallocated payment vouchers
- * (refunds) to active settled sales credit notes on the exact same calendar date
- * with the exact same paid amount in paise.
+ * (refunds) to active settled sales credit notes with the exact same paid
+ * amount in paise, preferring the smallest absolute date difference.
  */
 export function matchUnallocatedPaymentsToCreditNotes(
   invoices: Invoice[],
@@ -315,7 +375,7 @@ export function matchUnallocatedPaymentsToCreditNotes(
       paise: toPaise(Number(v.totalAmount) || 0),
     }));
 
-  const { matchedVoucherIds, matchedDocumentIds } = matchOneToOneByDateAndPaise(
+  const { matchedVoucherIds, matchedDocumentIds } = matchOneToOneByExactPaise(
     eligibleCreditNotes,
     eligiblePayments
   );
@@ -357,7 +417,7 @@ export function matchUnallocatedReceiptsToDebitNotes(
       paise: toPaise(Number(v.totalAmount) || 0),
     }));
 
-  const { matchedVoucherIds, matchedDocumentIds } = matchOneToOneByDateAndPaise(
+  const { matchedVoucherIds, matchedDocumentIds } = matchOneToOneByExactPaise(
     eligibleDebitNotes,
     eligibleReceipts
   );

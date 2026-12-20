@@ -44,10 +44,103 @@ export interface BuildPartyPassbookParams {
   vouchers?: Voucher[];
 }
 
+export interface PassbookDocAnchor {
+  date: string;
+  createdAt?: string;
+}
+
+/**
+ * Returns the document ID a payment entry is directly linked to (if any),
+ * via synthetic direct-payment metadata, `sourceDocumentId`, or a single
+ * non-opening entry in `paymentAllocations`. Unlinked payments return undefined.
+ */
+function getLinkedDocumentId(entry: Omit<PassbookEntry, 'runningBalance'>): string | undefined {
+  if (entry.type !== 'PAYMENT_IN' && entry.type !== 'PAYMENT_OUT') return undefined;
+  if (entry.rawVoucher) {
+    const v = entry.rawVoucher;
+    if (v.sourceDocumentId && !v.sourceDocumentId.startsWith('OPENING-BALANCE-')) {
+      return v.sourceDocumentId;
+    }
+    if (Array.isArray(v.paymentAllocations) && v.paymentAllocations.length > 0) {
+      const nonOpeningDocIds = Array.from(
+        new Set(
+          v.paymentAllocations
+            .map((a) => a.documentId)
+            .filter((id): id is string => Boolean(id) && !id.startsWith('OPENING-BALANCE-'))
+        )
+      );
+      if (nonOpeningDocIds.length === 1) {
+        return nonOpeningDocIds[0];
+      }
+    }
+    return undefined;
+  }
+  if (entry.rawInvoice?.id) return entry.rawInvoice.id;
+  if (entry.rawPurchase?.id) return entry.rawPurchase.id;
+  return undefined;
+}
+
+function getDocumentAnchorId(entry: Omit<PassbookEntry, 'runningBalance'>): string | undefined {
+  if (entry.type === 'SALE') return entry.rawInvoice?.id || entry.rawId || entry.id;
+  if (entry.type === 'PURCHASE') return entry.rawPurchase?.id || entry.rawId || entry.id;
+  return undefined;
+}
+
+interface PassbookSortKey {
+  date: string;
+  createdAt?: string;
+  anchorDocId?: string;
+  seqRank: 0 | 1;
+}
+
+function buildPassbookSortKey(
+  entry: Omit<PassbookEntry, 'runningBalance'>,
+  docAnchors?: ReadonlyMap<string, PassbookDocAnchor>
+): PassbookSortKey {
+  const docId = getDocumentAnchorId(entry);
+  if (docId) {
+    return {
+      date: entry.date,
+      createdAt: entry.createdAt,
+      anchorDocId: docId,
+      seqRank: 0,
+    };
+  }
+  const linkedDocId = getLinkedDocumentId(entry);
+  if (linkedDocId) {
+    const anchor = docAnchors?.get(linkedDocId);
+    return {
+      date: anchor?.date ?? entry.date,
+      createdAt: anchor?.createdAt ?? entry.createdAt,
+      anchorDocId: linkedDocId,
+      seqRank: 1,
+    };
+  }
+  return {
+    date: entry.date,
+    createdAt: entry.createdAt,
+    seqRank: 1,
+  };
+}
+
+export function buildPassbookDocAnchors(
+  entries: ReadonlyArray<Omit<PassbookEntry, 'runningBalance'>>
+): Map<string, PassbookDocAnchor> {
+  const anchors = new Map<string, PassbookDocAnchor>();
+  for (const entry of entries) {
+    const docId = getDocumentAnchorId(entry);
+    if (docId) {
+      anchors.set(docId, { date: entry.date, createdAt: entry.createdAt });
+    }
+  }
+  return anchors;
+}
+
 export function comparePassbookEntries(
   a: Omit<PassbookEntry, 'runningBalance'>,
   b: Omit<PassbookEntry, 'runningBalance'>,
-  descending = false
+  descending = false,
+  docAnchors?: ReadonlyMap<string, PassbookDocAnchor>
 ): number {
   // Opening balance must always be the baseline transaction of the passbook / ledger statement
   if (a.type === 'OPENING' && b.type === 'OPENING') return 0;
@@ -56,9 +149,13 @@ export function comparePassbookEntries(
     if (b.type === 'OPENING') return 1;
   }
 
-  // Prefer the business transaction date; fall back to createdAt only when date is missing/invalid
-  const tsA = a.date ? new Date(a.date).getTime() : (a.createdAt ? new Date(a.createdAt).getTime() : 0);
-  const tsB = b.date ? new Date(b.date).getTime() : (b.createdAt ? new Date(b.createdAt).getTime() : 0);
+  const keyA = buildPassbookSortKey(a, docAnchors);
+  const keyB = buildPassbookSortKey(b, docAnchors);
+
+  // Prefer the business transaction date (anchor document date for linked payments);
+  // fall back to createdAt only when date is missing/invalid. Stored dates are never mutated.
+  const tsA = keyA.date ? new Date(keyA.date).getTime() : (keyA.createdAt ? new Date(keyA.createdAt).getTime() : 0);
+  const tsB = keyB.date ? new Date(keyB.date).getTime() : (keyB.createdAt ? new Date(keyB.createdAt).getTime() : 0);
   const tA = isNaN(tsA) ? 0 : tsA;
   const tB = isNaN(tsB) ? 0 : tsB;
   const tsDiff = descending ? tB - tA : tA - tB;
@@ -70,9 +167,17 @@ export function comparePassbookEntries(
     if (b.type === 'OPENING') return -1;
   }
 
+  // A document and its linked payment always keep sequence: document first, payment immediately after
+  // (in both Oldest-first and Newest-first views).
+  if (keyA.anchorDocId && keyA.anchorDocId === keyB.anchorDocId) {
+    if (keyA.seqRank !== keyB.seqRank) {
+      return keyA.seqRank - keyB.seqRank;
+    }
+  }
+
   // Tie-break on the same business date by record creation time (createdAt), then id
-  const cA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-  const cB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+  const cA = keyA.createdAt ? new Date(keyA.createdAt).getTime() : 0;
+  const cB = keyB.createdAt ? new Date(keyB.createdAt).getTime() : 0;
   const cDiff = descending ? cB - cA : cA - cB;
   if (cDiff !== 0 && !isNaN(cA) && !isNaN(cB)) {
     return cDiff;
@@ -88,6 +193,12 @@ export function comparePassbookEntries(
     const bIsCN = b.rawInvoice?.invoiceType === 'CREDIT_NOTE';
     if (!aIsCN && bIsCN) return -1;
     if (aIsCN && !bIsCN) return 1;
+  }
+
+  // Keep distinct anchor groups adjacent on identical timestamps (after document type priority)
+  if (keyA.anchorDocId && keyB.anchorDocId && keyA.anchorDocId !== keyB.anchorDocId) {
+    const grpDiff = keyA.anchorDocId < keyB.anchorDocId ? -1 : 1;
+    return descending ? -grpDiff : grpDiff;
   }
 
   const idA = a.id || '';
@@ -424,7 +535,8 @@ export function buildPartyPassbook({
     });
   }
 
-  rawEntries.sort((a, b) => comparePassbookEntries(a, b, false));
+  const docAnchors = buildPassbookDocAnchors(rawEntries);
+  rawEntries.sort((a, b) => comparePassbookEntries(a, b, false, docAnchors));
 
   let running = 0;
   return rawEntries.map((entry) => {

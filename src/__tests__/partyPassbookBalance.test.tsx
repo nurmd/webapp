@@ -7,7 +7,12 @@ import {
   type PassbookEntry,
   type UsePartyPassbookParams,
 } from '../components/Parties/usePartyPassbook.ts';
-import { formatRunningBalanceLabel } from '../components/Parties/partyPassbook.ts';
+import {
+  buildPartyPassbook,
+  buildPassbookDocAnchors,
+  formatRunningBalanceLabel,
+} from '../components/Parties/partyPassbook.ts';
+import type { Invoice } from '../models/invoice.ts';
 import { PartyPassbookTable } from '../components/Parties/PartyPassbookTable.tsx';
 import { formatINR } from '../core/utils/formatters.ts';
 import type { Party } from '../models/party.ts';
@@ -265,5 +270,181 @@ describe('formatRunningBalanceLabel & PartyPassbookTable running balance sign', 
       });
       container.remove();
     }
+  });
+});
+
+describe('linked invoice and payment passbook ordering', () => {
+  const customer: Party = {
+    id: 'PARTY-CUST-ORD',
+    name: 'Order Test Customer',
+    type: 'CUSTOMER',
+    phone: '9876500000',
+    stateCode: '27',
+    billingAddress: 'Pune',
+    currentBalance: 0,
+    createdAt: '2026-11-01T00:00:00.000Z',
+    updatedAt: '2026-11-01T00:00:00.000Z',
+  };
+
+  const makeInv = (id: string, date: string, createdAt: string, total = 1000, paid = 1000): Invoice => ({
+    id,
+    invoiceNumber: id,
+    invoiceType: 'B2B',
+    date,
+    partyId: customer.id,
+    partyName: customer.name,
+    partyAddress: 'Pune',
+    partyStateCode: '27',
+    placeOfSupplyStateCode: '27',
+    isIntraState: true,
+    items: [],
+    totalGrossAmount: total,
+    totalDiscount: 0,
+    totalTaxableAmount: total,
+    totalCgst: 0,
+    totalSgst: 0,
+    totalIgst: 0,
+    totalCess: 0,
+    totalTax: 0,
+    roundOff: 0,
+    grandTotal: total,
+    amountInWords: '',
+    paidAmount: paid,
+    balanceAmount: Math.max(0, total - paid),
+    paymentStatus: paid >= total ? 'PAID' : paid > 0 ? 'PARTIAL' : 'UNPAID',
+    paymentMode: paid > 0 ? 'UPI' : 'CREDIT',
+    createdAt,
+    updatedAt: createdAt,
+  });
+
+  it('orders same-day invoice then linked payment in ascending and keeps invoice above payment in descending', () => {
+    const inv = makeInv('INV-ORD-1', '2026-11-10', '2026-11-10T10:05:00.000Z', 1000, 1000);
+    const linkedRcpt: Voucher = {
+      id: 'VCH-ORD-1',
+      voucherNumber: 'RCPT-ORD-1',
+      voucherType: 'RECEIPT',
+      date: '2026-11-10',
+      createdAt: '2026-11-10T10:00:00.000Z', // created before invoice timestamp
+      narration: 'Linked receipt',
+      totalAmount: 1000,
+      partyId: customer.id,
+      partyName: customer.name,
+      paymentAllocations: [
+        { documentType: 'INVOICE', documentId: inv.id, documentNumber: inv.invoiceNumber, amount: 1000 },
+      ],
+      entries: [
+        { accountId: 'ACC_BANK', accountName: 'Bank', debit: 1000, credit: 0 },
+        { accountId: customer.id, accountName: customer.name, debit: 0, credit: 1000 },
+      ],
+    };
+    const otherInv = makeInv('INV-ORD-2', '2026-11-10', '2026-11-10T10:02:00.000Z', 500, 0);
+
+    const asc = buildPartyPassbook({
+      party: customer,
+      invoices: [inv, otherInv],
+      vouchers: [linkedRcpt],
+    });
+    expect(asc.map((e) => e.id)).toEqual(['sale-INV-ORD-2', 'sale-INV-ORD-1', 'vchr-VCH-ORD-1']);
+    expect(asc.find((e) => e.id === 'vchr-VCH-ORD-1')?.date).toBe('2026-11-10');
+    expect(asc[asc.length - 1].runningBalance).toBe(500);
+
+    const anchors = buildPassbookDocAnchors(asc);
+    const desc = [...asc].sort((a, b) => comparePassbookEntries(a, b, true, anchors));
+    expect(desc.map((e) => e.id)).toEqual(['sale-INV-ORD-1', 'vchr-VCH-ORD-1', 'sale-INV-ORD-2']);
+
+    // Direct comparator without docAnchors also keeps invoice before linked payment on same day
+    const invEntry = asc.find((e) => e.id === 'sale-INV-ORD-1')!;
+    const payEntry = asc.find((e) => e.id === 'vchr-VCH-ORD-1')!;
+    expect(comparePassbookEntries(invEntry, payEntry, false)).toBeLessThan(0);
+    expect(comparePassbookEntries(payEntry, invEntry, false)).toBeGreaterThan(0);
+    expect(comparePassbookEntries(invEntry, payEntry, true)).toBeLessThan(0);
+    expect(comparePassbookEntries(payEntry, invEntry, true)).toBeGreaterThan(0);
+  });
+
+  it('keeps payment-in visible and anchored to its invoice without mutating voucher date (including sourceDocumentId links)', () => {
+    const inv = makeInv('INV-SRC-1', '2026-11-05', '2026-11-05T10:00:00.000Z', 800, 800);
+    const srcRcpt: Voucher = {
+      id: 'VCH-SRC-1',
+      voucherNumber: 'RCPT-SRC-1',
+      voucherType: 'RECEIPT',
+      date: '2026-11-07',
+      createdAt: '2026-11-07T09:00:00.000Z',
+      narration: 'Source-linked receipt',
+      totalAmount: 800,
+      partyId: customer.id,
+      partyName: customer.name,
+      sourceDocumentType: 'INVOICE',
+      sourceDocumentId: inv.id,
+      sourceDocumentNumber: inv.invoiceNumber,
+      entries: [
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 800, credit: 0 },
+        { accountId: customer.id, accountName: customer.name, debit: 0, credit: 800 },
+      ],
+    };
+    const laterInv = makeInv('INV-LATER-1', '2026-11-06', '2026-11-06T10:00:00.000Z', 200, 0);
+
+    const asc = buildPartyPassbook({
+      party: customer,
+      invoices: [inv, laterInv],
+      vouchers: [srcRcpt],
+    });
+    expect(asc.map((e) => e.id)).toEqual(['sale-INV-SRC-1', 'vchr-VCH-SRC-1', 'sale-INV-LATER-1']);
+    // Stored voucher date is NOT rewritten
+    expect(srcRcpt.date).toBe('2026-11-07');
+    expect(asc.find((e) => e.id === 'vchr-VCH-SRC-1')?.date).toBe('2026-11-07');
+
+    // Descending via usePartyPassbook places invoice above its linked payment
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    let latest: ReturnType<typeof usePartyPassbook> | null = null;
+    const Harness = (props: UsePartyPassbookParams) => {
+      latest = usePartyPassbook(props);
+      return null;
+    };
+    try {
+      act(() => {
+        root.render(
+          <Harness
+            party={customer}
+            company={makeCompany()}
+            invoices={[inv, laterInv]}
+            vouchers={[srcRcpt]}
+          />
+        );
+      });
+      expect(latest!.filteredPassbook.map((e) => e.id)).toEqual([
+        'sale-INV-LATER-1',
+        'sale-INV-SRC-1',
+        'vchr-VCH-SRC-1',
+      ]);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  });
+
+  it('keeps unlinked payments strictly in their own date order', () => {
+    const earlyUnlinked: SortableEntry = makeEntry('u-1', 'PAYMENT_IN', 300, '2026-11-02', '2026-11-02T10:00:00.000Z');
+    const midSale: SortableEntry = {
+      id: 'sale-1',
+      rawId: 'INV-MID',
+      date: '2026-11-05',
+      createdAt: '2026-11-05T10:00:00.000Z',
+      docNumber: 'INV-MID',
+      type: 'SALE',
+      description: 'Mid sale',
+      debit: 500,
+      credit: 0,
+    };
+    const lateUnlinked: SortableEntry = makeEntry('u-2', 'PAYMENT_IN', 400, '2026-11-08', '2026-11-08T10:00:00.000Z');
+
+    const asc = [lateUnlinked, midSale, earlyUnlinked].sort((a, b) => comparePassbookEntries(a, b, false));
+    expect(asc.map((e) => e.id)).toEqual(['u-1', 'sale-1', 'u-2']);
+
+    const desc = [earlyUnlinked, midSale, lateUnlinked].sort((a, b) => comparePassbookEntries(a, b, true));
+    expect(desc.map((e) => e.id)).toEqual(['u-2', 'sale-1', 'u-1']);
   });
 });

@@ -485,9 +485,23 @@ describe('Party balance link independence invariant', () => {
       -600
     );
 
-    // 1c. Customer opening 1000 + direct-paid invoice 400 (day 1, no voucher) + receipt 400 (day 5)
+    // 1c. Customer opening 1000 + unrelated direct-paid invoice 350 (distinct amount, no voucher) + receipt 400 (day 5)
+    // (Equal-amount unallocated 400 vs paid 400 across dates is intentionally matched by exact-paise reconciliation.)
     const directPaidInv = makeInvoice({
       id: 'INV-DIRECT-OP',
+      partyId: cust.id,
+      partyName: cust.name,
+      date: '2026-11-01',
+      grandTotal: 350,
+      paidAmount: 350,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+      paymentMode: 'CASH',
+    });
+
+    // sourceDocumentId pointing to OPENING-BALANCE is never matched even when amounts are equal (400 === 400)
+    const equalDirectPaidInv = makeInvoice({
+      id: 'INV-DIRECT-OP-EQ',
       partyId: cust.id,
       partyName: cust.name,
       date: '2026-11-01',
@@ -497,6 +511,46 @@ describe('Party balance link independence invariant', () => {
       paymentStatus: 'PAID',
       paymentMode: 'CASH',
     });
+    assertLinkedEqualsUnlinked(
+      {
+        party: cust,
+        invoices: [equalDirectPaidInv],
+        vouchers: [
+          makeReceiptVoucher(cust, {
+            date: '2026-11-05',
+            totalAmount: 400,
+            allocationMode: 'MANUAL',
+            paymentAllocations: [
+              {
+                documentType: 'INVOICE',
+                documentId: `OPENING-BALANCE-${cust.id}`,
+                documentNumber: 'Opening Balance',
+                amount: 400,
+              },
+            ],
+          }),
+        ],
+      },
+      [
+        {
+          label: 'sourceDocumentId-only(equal amount, OPENING-BALANCE)',
+          state: {
+            party: cust,
+            invoices: [equalDirectPaidInv],
+            vouchers: [
+              makeReceiptVoucher(cust, {
+                date: '2026-11-05',
+                totalAmount: 400,
+                sourceDocumentType: 'INVOICE',
+                sourceDocumentId: `OPENING-BALANCE-${cust.id}`,
+                sourceDocumentNumber: 'Opening Balance',
+              }),
+            ],
+          },
+        },
+      ],
+      600
+    );
 
     assertLinkedEqualsUnlinked(
       {
@@ -566,14 +620,14 @@ describe('Party balance link independence invariant', () => {
       600
     );
 
-    // 1d. Supplier opening 1000 + direct-paid purchase 400 (day 1, no voucher) + payment 400 (day 5)
+    // 1d. Supplier opening 1000 + unrelated direct-paid purchase 350 (distinct amount, no voucher) + payment 400 (day 5)
     const directPaidPur = makePurchase({
       id: 'PUR-DIRECT-OP',
       supplierId: supp.id,
       supplierName: supp.name,
       date: '2026-11-01',
-      grandTotal: 400,
-      paidAmount: 400,
+      grandTotal: 350,
+      paidAmount: 350,
       balanceAmount: 0,
       paymentStatus: 'PAID',
       paymentMode: 'CASH',
@@ -722,14 +776,14 @@ describe('Party balance link independence invariant', () => {
       0
     );
 
-    // 2b. Partial CN 500 refund of 200 with an unrelated direct-paid purchase bill 200 (different date)
+    // 2b. Partial CN 500 refund of 200 with an unrelated direct-paid purchase bill 150 (distinct amount)
     const directPur200 = makePurchase({
       id: 'PUR-CN-DIR',
       supplierId: cust.id,
       supplierName: cust.name,
       date: '2026-10-20',
-      grandTotal: 200,
-      paidAmount: 200,
+      grandTotal: 150,
+      paidAmount: 150,
       balanceAmount: 0,
     });
     assertLinkedEqualsUnlinked(
@@ -891,14 +945,14 @@ describe('Party balance link independence invariant', () => {
       0
     );
 
-    // 2d. Partial DN 500 refund of 200 with an unrelated direct-paid sales invoice 200 (different date)
+    // 2d. Partial DN 500 refund of 200 with an unrelated direct-paid sales invoice 150 (distinct amount)
     const directInv200 = makeInvoice({
       id: 'INV-DN-DIR',
       partyId: supp.id,
       partyName: supp.name,
       date: '2026-10-20',
-      grandTotal: 200,
-      paidAmount: 200,
+      grandTotal: 150,
+      paidAmount: 150,
       balanceAmount: 0,
     });
     assertLinkedEqualsUnlinked(
@@ -1655,15 +1709,16 @@ describe('Party balance link independence invariant', () => {
       600
     );
 
-    // Supplier: direct-paid bill 1000 (day 1) + unpaid bill 1000 (day 2) + payment 1000 (day 2)
+    // Supplier: direct-paid bill 650 (day 1, distinct amount) + unpaid bill 1000 (day 2) + payment 1000 (day 2)
+    // (Equal-amount unallocated 1000 vs earlier paid 1000 is intentionally matched by exact-paise reconciliation.)
     const directPur = makePurchase({
       id: 'PUR-DIR-1',
       billNumber: 'BILL-DIR-1',
       supplierId: supp.id,
       supplierName: supp.name,
       date: '2026-11-01',
-      grandTotal: 1000,
-      paidAmount: 1000,
+      grandTotal: 650,
+      paidAmount: 650,
       balanceAmount: 0,
       paymentStatus: 'PAID',
       paymentMode: 'CASH',

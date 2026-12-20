@@ -86,6 +86,7 @@ import { usePartyPassbook, type UsePartyPassbookParams } from '../components/Par
 import { buildPartyPassbook, computePartyLiveBalance } from '../components/Parties/partyPassbook.ts';
 import {
   matchUnallocatedReceipts,
+  matchUnallocatedPaymentsToPurchases,
   matchUnallocatedPaymentsToCreditNotes,
   matchUnallocatedReceiptsToDebitNotes,
 } from '../core/accounting/receiptInvoiceMatching.ts';
@@ -1254,7 +1255,7 @@ describe('Party Balance and Passbook Parity Suite (Aarav Traders & Nikhil Stores
     expect(result.net).toBe(120);
   });
 
-  it('does not match an unallocated payment when amount or date differs from the credit note', () => {
+  it('matches an unallocated payment by exact amount across dates, but never when amount differs from the credit note', () => {
     const cn = makeInvoice({
       id: 'CN-DIFF-1',
       invoiceType: 'CREDIT_NOTE',
@@ -1285,8 +1286,185 @@ describe('Party Balance and Passbook Parity Suite (Aarav Traders & Nikhil Stores
       [cn],
       [diffAmountPay, diffDatePay]
     );
-    expect(matchedPaymentIds.size).toBe(0);
-    expect(matchedCreditNoteIds.size).toBe(0);
+    expect(matchedPaymentIds.has('VCH-DIFF-AMT')).toBe(false);
+    expect(matchedPaymentIds.has('VCH-DIFF-DATE')).toBe(true);
+    expect(matchedCreditNoteIds.has('CN-DIFF-1')).toBe(true);
+  });
+
+  it('Tezu Singh regression: matches 6-day-apart exact-amount receipt (5,000 on 12 Oct vs paid invoice on 6 Oct) -> +1,370 instead of -3,630', () => {
+    const tezu = makeParty({
+      id: 'CUST-TEZU',
+      name: 'Tezu Singh',
+      type: 'CUSTOMER',
+      openingBalance: 0,
+    });
+    db.saveParty(tezu);
+
+    const paidInv = makeInvoice({
+      id: 'INV-TEZU-PAID',
+      invoiceNumber: 'INV-TEZU-1',
+      date: '2026-10-06',
+      partyId: tezu.id,
+      partyName: tezu.name,
+      grandTotal: 5000,
+      paidAmount: 5000,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+      paymentMode: 'CASH',
+    });
+    const unpaidInv = makeInvoice({
+      id: 'INV-TEZU-UNPAID',
+      invoiceNumber: 'INV-TEZU-2',
+      date: '2026-10-10',
+      partyId: tezu.id,
+      partyName: tezu.name,
+      grandTotal: 1370,
+      paidAmount: 0,
+      balanceAmount: 1370,
+      paymentStatus: 'UNPAID',
+      paymentMode: 'CREDIT',
+    });
+    const rcpt = makeVoucher({
+      id: 'VCH-TEZU-5000',
+      voucherNumber: 'RCPT-TEZU-1',
+      voucherType: 'RECEIPT',
+      date: '2026-10-12',
+      totalAmount: 5000,
+      partyId: tezu.id,
+      partyName: tezu.name,
+      allocationMode: 'UNALLOCATED',
+      paymentAllocations: [],
+      entries: [
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 5000, credit: 0 },
+        { accountId: tezu.id, accountName: tezu.name, debit: 0, credit: 5000 },
+      ],
+    });
+    db.saveInvoice(paidInv);
+    db.saveInvoice(unpaidInv);
+    db.savePaymentVoucher(rcpt);
+
+    const match = matchUnallocatedReceipts([paidInv, unpaidInv], [rcpt]);
+    expect(match.matchedReceiptIds.has(rcpt.id)).toBe(true);
+    expect(match.matchedInvoiceIds.has(paidInv.id)).toBe(true);
+
+    expect(db.recalculatePartyBalance(tezu.id)).toBe(1370);
+    const pb = buildPartyPassbook({
+      party: tezu,
+      company: dummyCompany,
+      invoices: db.getInvoices(),
+      purchases: db.getPurchases(),
+      vouchers: db.getVouchers(),
+    });
+    expect(pb[pb.length - 1].runningBalance).toBe(1370);
+  });
+
+  it('date-relaxed exact-paise matching: same-day preferred, 6-day matches, different amount excluded, strictly one-to-one across all matchers', () => {
+    // 1. Same-day beats closer/older voucher, and second voucher is NOT reused
+    const invEarly = makeInvoice({
+      id: 'INV-E',
+      date: '2026-10-06',
+      grandTotal: 5000,
+      paidAmount: 5000,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+    });
+    const invLate = makeInvoice({
+      id: 'INV-L',
+      date: '2026-10-12',
+      grandTotal: 5000,
+      paidAmount: 5000,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+    });
+    const rcptNearLate = makeVoucher({
+      id: 'VCH-NEAR',
+      voucherType: 'RECEIPT',
+      date: '2026-10-11',
+      totalAmount: 5000,
+      paymentAllocations: [],
+    });
+    const rcptExactLate = makeVoucher({
+      id: 'VCH-EXACT',
+      voucherType: 'RECEIPT',
+      date: '2026-10-12',
+      totalAmount: 5000,
+      paymentAllocations: [],
+    });
+    const rcptExtra = makeVoucher({
+      id: 'VCH-EXTRA',
+      voucherType: 'RECEIPT',
+      date: '2026-10-13',
+      totalAmount: 5000,
+      paymentAllocations: [],
+    });
+    const rcptDiffAmt = makeVoucher({
+      id: 'VCH-DIFF',
+      voucherType: 'RECEIPT',
+      date: '2026-10-06',
+      totalAmount: 4999,
+      paymentAllocations: [],
+    });
+
+    // Only 2 invoices -> exactly 2 receipts matched (never 3), diff amount excluded
+    const r = matchUnallocatedReceipts(
+      [invEarly, invLate],
+      [rcptNearLate, rcptExactLate, rcptExtra, rcptDiffAmt]
+    );
+    expect(r.matchedInvoiceIds.size).toBe(2);
+    expect(r.matchedReceiptIds.size).toBe(2);
+    expect(r.matchedReceiptIds.has('VCH-EXACT')).toBe(true);
+    expect(r.matchedReceiptIds.has('VCH-NEAR')).toBe(true);
+    expect(r.matchedReceiptIds.has('VCH-EXTRA')).toBe(false);
+    expect(r.matchedReceiptIds.has('VCH-DIFF')).toBe(false);
+
+    // 2. Payments to purchases (6 days apart matches, extra duplicate not reused)
+    const pur = makePurchase({
+      id: 'PUR-6D',
+      date: '2026-10-06',
+      grandTotal: 2500,
+      paidAmount: 2500,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+    });
+    const pay6d = makeVoucher({
+      id: 'PAY-6D',
+      voucherType: 'PAYMENT',
+      date: '2026-10-12',
+      totalAmount: 2500,
+      paymentAllocations: [],
+    });
+    const payDup = makeVoucher({
+      id: 'PAY-DUP',
+      voucherType: 'PAYMENT',
+      date: '2026-10-14',
+      totalAmount: 2500,
+      paymentAllocations: [],
+    });
+    const p = matchUnallocatedPaymentsToPurchases([pur], [pay6d, payDup]);
+    expect(p.matchedPurchaseIds).toEqual(new Set(['PUR-6D']));
+    expect(p.matchedPaymentIds).toEqual(new Set(['PAY-6D']));
+
+    // 3. Receipts to debit notes (6 days apart matches)
+    const dn = makePurchase({
+      id: 'DN-6D',
+      purchaseType: 'RETURN',
+      noteType: 'D',
+      date: '2026-10-06',
+      grandTotal: 750,
+      paidAmount: 750,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+    });
+    const dnRcpt = makeVoucher({
+      id: 'RCPT-DN-6D',
+      voucherType: 'RECEIPT',
+      date: '2026-10-12',
+      totalAmount: 750,
+      paymentAllocations: [],
+    });
+    const d = matchUnallocatedReceiptsToDebitNotes([dn], [dnRcpt]);
+    expect(d.matchedDebitNoteIds).toEqual(new Set(['DN-6D']));
+    expect(d.matchedReceiptIds).toEqual(new Set(['RCPT-DN-6D']));
   });
 
   it('leaves allocated payments untouched by matchUnallocatedPaymentsToCreditNotes', () => {
