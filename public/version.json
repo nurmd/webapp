@@ -1,15 +1,15 @@
 {
-  "version": "1.3.2",
+  "version": "1.3.3",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-18T08:16:19.397Z",
+  "buildTime": "2026-12-20T09:08:13.733Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
-    "back returns to where the user came from",
-    "pay advance directly from the employees page",
-    "mobile-first redesign of the payroll screens",
-    "make versionCode monotonic across minor bumps",
-    "scrub production identities and finish account consistency work",
-    "untrack the generated release APK"
+    "derived fields must not drive conflict classification",
+    "separate attribution overlap from business overlap in conflict triage",
+    "triage conflicts read-only so review is a decision, not a hunt",
+    "auto-merge conflicts that touch disjoint fields",
+    "record the link-independent party balance formula",
+    "party balance is independent of whether a payment is linked"
   ]
 }
