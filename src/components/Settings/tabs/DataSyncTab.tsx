@@ -1147,16 +1147,53 @@ export const DataSyncTab: React.FC<DataSyncTabProps> = ({
         {activeConflicts.length > 0 ? (
           <div className="flex flex-col gap-3 pt-2 border-t border-outline-variant/15">
             {(() => {
+              let arbitraryCount = 0;
+              let supersetCount = 0;
+              let overlapCount = 0;
               const grouped = new Map<string, SyncConflict[]>();
               for (const c of activeConflicts) {
+                if (c.triageClass === 'ARBITRARY_ATTRIBUTION') {
+                  arbitraryCount += 1;
+                } else if (c.triageClass === 'NEWER_SUPERSET') {
+                  supersetCount += 1;
+                } else {
+                  overlapCount += 1;
+                }
                 const key = c.docType || 'unknown';
                 const list = grouped.get(key) || [];
                 list.push(c);
                 grouped.set(key, list);
               }
-              return Array.from(grouped.entries())
-                .sort(([a], [b]) => a.localeCompare(b))
-                .map(([groupDocType, groupConflicts]) => (
+              return (
+                <>
+                  <div
+                    data-testid="conflict-triage-summary"
+                    className="flex items-center flex-wrap gap-x-2 gap-y-1 px-2.5 py-1.5 rounded-xl bg-surface-container border border-outline-variant/20 text-[11px] font-semibold text-on-surface"
+                  >
+                    <span
+                      data-testid="triage-count-arbitrary"
+                      className="text-sky-700 dark:text-sky-300"
+                    >
+                      Arbitrary attribution: {arbitraryCount}
+                    </span>
+                    <span className="text-on-surface-variant">·</span>
+                    <span
+                      data-testid="triage-count-superset"
+                      className="text-amber-700 dark:text-amber-300"
+                    >
+                      Newer superset: {supersetCount}
+                    </span>
+                    <span className="text-on-surface-variant">·</span>
+                    <span
+                      data-testid="triage-count-overlap"
+                      className="text-rose-700 dark:text-rose-300"
+                    >
+                      Real overlap: {overlapCount}
+                    </span>
+                  </div>
+                  {Array.from(grouped.entries())
+                    .sort(([a], [b]) => a.localeCompare(b))
+                    .map(([groupDocType, groupConflicts]) => (
                   <div
                     key={groupDocType}
                     data-testid={`conflict-group-${groupDocType}`}
@@ -1176,6 +1213,19 @@ export const DataSyncTab: React.FC<DataSyncTabProps> = ({
                     {groupConflicts.map((conflict) => {
                       const humanLabel = getConflictHumanLabel(conflict);
                       const isExpanded = Boolean(expandedConflicts[conflict.id]);
+                      const triageClass = conflict.triageClass || 'REAL_OVERLAP';
+                      const triageLabel =
+                        triageClass === 'ARBITRARY_ATTRIBUTION'
+                          ? 'Arbitrary attribution'
+                          : triageClass === 'NEWER_SUPERSET'
+                          ? 'Newer superset'
+                          : 'Real overlap';
+                      const triageBadgeClasses =
+                        triageClass === 'ARBITRARY_ATTRIBUTION'
+                          ? 'bg-sky-500/15 text-sky-800 dark:text-sky-200 border border-sky-500/25'
+                          : triageClass === 'NEWER_SUPERSET'
+                          ? 'bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-500/30'
+                          : 'bg-rose-500/15 text-rose-800 dark:text-rose-200 border border-rose-500/25';
 
                       return (
                         <div
@@ -1187,6 +1237,12 @@ export const DataSyncTab: React.FC<DataSyncTabProps> = ({
                             <div className="flex items-center gap-2 min-w-0 flex-wrap">
                               <span className="px-1.5 py-0.5 rounded bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 text-[10px] font-mono font-bold uppercase">
                                 {conflict.docType}
+                              </span>
+                              <span
+                                data-testid={`conflict-triage-badge-${conflict.docId}`}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${triageBadgeClasses}`}
+                              >
+                                {triageLabel}
                               </span>
                               <span className="text-xs font-bold text-on-surface truncate font-mono">
                                 {conflict.entityId}
@@ -1415,7 +1471,9 @@ export const DataSyncTab: React.FC<DataSyncTabProps> = ({
                       );
                     })}
                   </div>
-                ));
+                ))}
+                </>
+              );
             })()}
           </div>
         ) : (

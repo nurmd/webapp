@@ -25,6 +25,10 @@ import {
 } from './conflictPolicy.ts';
 import { threeWayMerge } from '../core/sync/threeWayMerge.ts';
 import {
+  classifyConflict,
+  type ConflictTriageClass,
+} from '../core/sync/conflictTriage.ts';
+import {
   isDocDivergent,
   hasOnlyDerivedDivergence,
   getDerivedDivergenceFields,
@@ -227,6 +231,7 @@ export interface SyncConflict {
   winningDoc: any;
   conflictingDoc: any;
   conflictingFields?: string[];
+  triageClass?: ConflictTriageClass;
   detectedAt: string;
 }
 
@@ -2014,38 +2019,54 @@ export class PouchService {
                   continue;
                 }
 
+                let ancestorDoc: Record<string, unknown> | null = null;
                 let conflictingFields: string[] | undefined;
-                if (SAFE_THREE_WAY_MERGE_ENABLED && !skipSafeMerge && losingDoc._deleted !== true) {
-                  const ancestorDoc = await this.fetchCommonAncestor(
+                if (!skipSafeMerge && losingDoc._deleted !== true) {
+                  ancestorDoc = await this.fetchCommonAncestor(
                     row.id,
                     doc._rev,
                     conflictRev
                   );
-                  if (ancestorDoc && ancestorDoc._deleted !== true) {
-                    const mergeResult = threeWayMerge(ancestorDoc, doc, losingDoc);
-                    if (mergeResult.merged) {
-                      const docToPut: Record<string, unknown> = {
-                        ...mergeResult.merged,
-                        _id: row.id,
-                        _rev: doc._rev,
-                        syncedAt: new Date().toISOString(),
-                      };
-                      const putRes = await this.localDB.put(docToPut);
-                      await this.localDB.remove(row.id, conflictRev);
-                      doc = {
-                        ...docToPut,
-                        _rev: putRes.rev,
-                        _conflicts: doc._conflicts,
-                      };
-                      merged += 1;
-                      console.info(
-                        `[PouchDB] Auto-merged conflict revision ${conflictRev} on ${row.id} (merged fields: ${mergeResult.mergedFields.join(', ') || 'none'})`
-                      );
-                      continue;
-                    }
-                    conflictingFields = mergeResult.conflictingFields;
-                  }
                 }
+
+                if (
+                  SAFE_THREE_WAY_MERGE_ENABLED &&
+                  !skipSafeMerge &&
+                  losingDoc._deleted !== true &&
+                  ancestorDoc &&
+                  ancestorDoc._deleted !== true
+                ) {
+                  const mergeResult = threeWayMerge(ancestorDoc, doc, losingDoc);
+                  if (mergeResult.merged) {
+                    const docToPut: Record<string, unknown> = {
+                      ...mergeResult.merged,
+                      _id: row.id,
+                      _rev: doc._rev,
+                      syncedAt: new Date().toISOString(),
+                    };
+                    const putRes = await this.localDB.put(docToPut);
+                    await this.localDB.remove(row.id, conflictRev);
+                    doc = {
+                      ...docToPut,
+                      _rev: putRes.rev,
+                      _conflicts: doc._conflicts,
+                    };
+                    merged += 1;
+                    console.info(
+                      `[PouchDB] Auto-merged conflict revision ${conflictRev} on ${row.id} (merged fields: ${mergeResult.mergedFields.join(', ') || 'none'})`
+                    );
+                    continue;
+                  }
+                  conflictingFields = mergeResult.conflictingFields;
+                }
+
+                // Read-only triage classification for kept conflicts (no PouchDB writes)
+                const triage = classifyConflict(
+                  ancestorDoc,
+                  doc,
+                  losingDoc,
+                  conflictingFields
+                );
 
                 conflicts.push({
                   id: `${row.id}#${conflictRev}`,
@@ -2056,8 +2077,9 @@ export class PouchService {
                   conflictingRev: conflictRev,
                   winningDoc: doc,
                   conflictingDoc: losingDoc,
-                  ...(conflictingFields && conflictingFields.length > 0
-                    ? { conflictingFields }
+                  triageClass: triage.triageClass,
+                  ...(triage.conflictingFields.length > 0
+                    ? { conflictingFields: triage.conflictingFields }
                     : {}),
                   detectedAt: new Date().toISOString(),
                 });
@@ -2090,7 +2112,21 @@ export class PouchService {
               `[PouchDB] Auto-cleared redundant explicit conflict ${explicitConflict.id} (derived/volatile fields only)`
             );
           } else {
-            conflicts.push(explicitConflict);
+            const triage = classifyConflict(
+              null,
+              explicitConflict.winningDoc,
+              explicitConflict.conflictingDoc,
+              explicitConflict.conflictingFields
+            );
+            conflicts.push({
+              ...explicitConflict,
+              triageClass: explicitConflict.triageClass ?? triage.triageClass,
+              ...(explicitConflict.conflictingFields?.length
+                ? { conflictingFields: explicitConflict.conflictingFields }
+                : triage.conflictingFields.length > 0
+                ? { conflictingFields: triage.conflictingFields }
+                : {}),
+            });
           }
         } catch (err) {
           console.warn(
