@@ -26,7 +26,9 @@ import {
 import { threeWayMerge } from '../core/sync/threeWayMerge.ts';
 import {
   classifyConflict,
+  computeTriageCounts,
   type ConflictTriageClass,
+  type ConflictTriageCounts,
 } from '../core/sync/conflictTriage.ts';
 import {
   isDocDivergent,
@@ -253,6 +255,7 @@ export interface PouchSyncState {
   pendingChanges: number;
   conflicts?: SyncConflict[];
   conflictsCount?: number;
+  triageCounts?: ConflictTriageCounts;
   autoResolvedConflicts?: number;
   autoMergedConflicts?: number;
   writeQueue?: WriteQueueHealth;
@@ -2175,6 +2178,7 @@ export class PouchService {
     this.notifySyncState({
       conflicts,
       conflictsCount: conflicts.length,
+      triageCounts: computeTriageCounts(conflicts),
       autoResolvedConflicts: this.autoResolvedConflictCount,
       autoMergedConflicts: this.autoMergedConflictCount,
     });

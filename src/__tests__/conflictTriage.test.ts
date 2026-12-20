@@ -4,7 +4,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import PouchDB from 'pouchdb-browser';
-import { classifyConflict } from '../core/sync/conflictTriage.ts';
+import { classifyConflict, computeTriageCounts } from '../core/sync/conflictTriage.ts';
 import { PouchService, type SyncConflict, type PouchSyncState } from '../services/pouchdb.ts';
 import { DataSyncTab } from '../components/Settings/tabs/DataSyncTab.tsx';
 
@@ -92,37 +92,76 @@ describe('classifyConflict (pure, read-only)', () => {
     ]);
   });
 
-  it('classifies attribution field change as REAL_OVERLAP when ancestor already had a non-empty value', () => {
+  it('classifies attribution-only overlap as ATTRIBUTION_OVERLAP when ancestor already had a non-empty bank', () => {
     const ancestor = {
       id: 'INV-2',
       bankAccountId: 'bank-original',
       bankAccountName: 'ICICI',
     };
-    const winning = { ...ancestor, bankAccountId: 'bank-hdfc', bankAccountName: 'HDFC' };
+    const winning = { ...ancestor, bankAccountId: 'bank-hdfc', bankAccountName: 'HDFC BE' };
     const losing = { ...ancestor, bankAccountId: 'bank-sbi', bankAccountName: 'SBI' };
 
     const res = classifyConflict(ancestor, winning, losing);
-    expect(res.triageClass).toBe('REAL_OVERLAP');
+    expect(res.triageClass).toBe('ATTRIBUTION_OVERLAP');
     expect(res.conflictingFields).toEqual(['bankAccountId', 'bankAccountName']);
   });
 
-  it('classifies attribution field conflict as REAL_OVERLAP when ancestor is missing', () => {
+  it('classifies attribution-only conflict as ATTRIBUTION_OVERLAP when ancestor is missing', () => {
     const winning = { id: 'INV-3', bankAccountId: 'bank-hdfc', bankAccountName: 'HDFC' };
     const losing = { id: 'INV-3', bankAccountId: 'bank-sbi', bankAccountName: 'SBI' };
 
     const res = classifyConflict(null, winning, losing);
-    expect(res.triageClass).toBe('REAL_OVERLAP');
+    expect(res.triageClass).toBe('ATTRIBUTION_OVERLAP');
     expect(res.conflictingFields).toEqual(['bankAccountId', 'bankAccountName']);
   });
 
-  it('classifies mixed attribution + business field conflict as REAL_OVERLAP', () => {
+  it('classifies mixed attribution + business field conflict as BUSINESS_OVERLAP', () => {
     const ancestor = { id: 'INV-4', grandTotal: 100 };
     const winning = { ...ancestor, bankAccountId: 'bank-hdfc', grandTotal: 200 };
     const losing = { ...ancestor, bankAccountId: 'bank-sbi', grandTotal: 250 };
 
     const res = classifyConflict(ancestor, winning, losing);
-    expect(res.triageClass).toBe('REAL_OVERLAP');
+    expect(res.triageClass).toBe('BUSINESS_OVERLAP');
     expect(res.conflictingFields).toEqual(['bankAccountId', 'grandTotal']);
+  });
+
+  it('classifies overlaps touching amount, date, party, or items as BUSINESS_OVERLAP', () => {
+    const cases: Array<{ name: string; ancestor: Record<string, unknown>; win: Record<string, unknown>; lose: Record<string, unknown>; expected: string[] }> = [
+      {
+        name: 'amount',
+        ancestor: { id: 'V1', totalAmount: 500 },
+        win: { id: 'V1', totalAmount: 600 },
+        lose: { id: 'V1', totalAmount: 700 },
+        expected: ['totalAmount'],
+      },
+      {
+        name: 'date',
+        ancestor: { id: 'I1', date: '2026-12-01' },
+        win: { id: 'I1', date: '2026-12-02' },
+        lose: { id: 'I1', date: '2026-12-03' },
+        expected: ['date'],
+      },
+      {
+        name: 'party',
+        ancestor: { id: 'I2', partyId: 'P-1', partyName: 'Old' },
+        win: { id: 'I2', partyId: 'P-2', partyName: 'Old' },
+        lose: { id: 'I2', partyId: 'P-3', partyName: 'Old' },
+        expected: ['partyId'],
+      },
+      {
+        name: 'items',
+        ancestor: { id: 'I3', items: [{ itemId: 'A', qty: 1 }] },
+        win: { id: 'I3', items: [{ itemId: 'A', qty: 2 }] },
+        lose: { id: 'I3', items: [{ itemId: 'A', qty: 3 }] },
+        expected: ['items'],
+      },
+    ];
+
+    for (const c of cases) {
+      const res = classifyConflict(c.ancestor, c.win, c.lose);
+      expect(res.triageClass, c.name).toBe('BUSINESS_OVERLAP');
+      expect(res.conflictingFields, c.name).toEqual(c.expected);
+    }
   });
 
   it('classifies strict superset as NEWER_SUPERSET on either winning or conflicting side', () => {
@@ -170,14 +209,21 @@ describe('classifyConflict (pure, read-only)', () => {
     expect(res.supersetSide).toBe('winning');
   });
 
-  it('classifies real business field overlap as REAL_OVERLAP with exact field names', () => {
-    const ancestor = { id: 'ITM-1', name: 'Oil', salePrice: 100, unit: 'L' };
-    const winning = { ...ancestor, salePrice: 115 };
-    const losing = { ...ancestor, salePrice: 120 };
-
-    const res = classifyConflict(ancestor, winning, losing);
-    expect(res.triageClass).toBe('REAL_OVERLAP');
-    expect(res.conflictingFields).toEqual(['salePrice']);
+  it('computes exact four-way triage breakdown counts', () => {
+    expect(
+      computeTriageCounts([
+        { triageClass: 'ARBITRARY_ATTRIBUTION' },
+        { triageClass: 'NEWER_SUPERSET' },
+        { triageClass: 'ATTRIBUTION_OVERLAP' },
+        { triageClass: 'ATTRIBUTION_OVERLAP' },
+        { triageClass: 'BUSINESS_OVERLAP' },
+      ])
+    ).toEqual({
+      arbitraryAttribution: 1,
+      newerSuperset: 1,
+      attributionOverlap: 2,
+      businessOverlap: 1,
+    });
   });
 });
 
@@ -231,7 +277,7 @@ describe('Conflict sweep read-only triage guard', () => {
     }
   });
 
-  it('classifies all kept conflicts without calling localDB.put or localDB.remove', async () => {
+  it('classifies all 4 classes and exposes triageCounts without calling localDB.put or localDB.remove', async () => {
     // 1. ARBITRARY_ATTRIBUTION (bankAccountId/Name empty in ancestor)
     await createRealConflict(
       localDB,
@@ -242,18 +288,40 @@ describe('Conflict sweep read-only triage guard', () => {
       { bankAccountId: 'bank-sbi', bankAccountName: 'SBI' }
     );
 
-    // 2. REAL_OVERLAP (both changed salePrice)
+    // 2. ATTRIBUTION_OVERLAP (bankAccountId/Name non-empty in ancestor)
     await createRealConflict(
       localDB,
       remoteDB,
-      'item:ITM-REAL',
-      { id: 'ITM-REAL', docType: 'item', name: 'Sugar', salePrice: 40 },
+      'invoice:INV-ATTR-OV',
+      {
+        id: 'INV-ATTR-OV',
+        docType: 'invoice',
+        grandTotal: 1000,
+        bankAccountId: 'bank-icici',
+        bankAccountName: 'ICICI',
+      },
+      { bankAccountId: 'bank-hdfc', bankAccountName: 'HDFC BE' },
+      { bankAccountId: 'bank-sbi', bankAccountName: 'SBI' }
+    );
+
+    // 3. BUSINESS_OVERLAP (both changed salePrice)
+    await createRealConflict(
+      localDB,
+      remoteDB,
+      'item:ITM-BIZ',
+      { id: 'ITM-BIZ', docType: 'item', name: 'Sugar', salePrice: 40 },
       { salePrice: 45 },
       { salePrice: 50 }
     );
 
-    // 3. NEWER_SUPERSET (no common ancestor, one side has extra non-derived field)
-    await localDB.put({ _id: 'party:PTY-SUP', id: 'PTY-SUP', docType: 'party', name: 'Gamma', phone: '99999' });
+    // 4. NEWER_SUPERSET (no common ancestor, one side has extra non-derived field)
+    await localDB.put({
+      _id: 'party:PTY-SUP',
+      id: 'PTY-SUP',
+      docType: 'party',
+      name: 'Gamma',
+      phone: '99999',
+    });
     await remoteDB.put({ _id: 'party:PTY-SUP', id: 'PTY-SUP', docType: 'party', name: 'Gamma' });
     await PouchDB.replicate(remoteDB, localDB);
 
@@ -263,15 +331,26 @@ describe('Conflict sweep read-only triage guard', () => {
     const conflicts = await pouchService.refreshConflicts();
     expect(putSpy).not.toHaveBeenCalled();
     expect(removeSpy).not.toHaveBeenCalled();
-    expect(conflicts).toHaveLength(3);
+    expect(conflicts).toHaveLength(4);
+
+    expect(pouchService.getSyncState().triageCounts).toEqual({
+      arbitraryAttribution: 1,
+      newerSuperset: 1,
+      attributionOverlap: 1,
+      businessOverlap: 1,
+    });
 
     const attr = conflicts.find((c) => c.docId === 'invoice:INV-ATTR');
     expect(attr?.triageClass).toBe('ARBITRARY_ATTRIBUTION');
     expect(attr?.conflictingFields).toEqual(['bankAccountId', 'bankAccountName']);
 
-    const overlap = conflicts.find((c) => c.docId === 'item:ITM-REAL');
-    expect(overlap?.triageClass).toBe('REAL_OVERLAP');
-    expect(overlap?.conflictingFields).toEqual(['salePrice']);
+    const attrOv = conflicts.find((c) => c.docId === 'invoice:INV-ATTR-OV');
+    expect(attrOv?.triageClass).toBe('ATTRIBUTION_OVERLAP');
+    expect(attrOv?.conflictingFields).toEqual(['bankAccountId', 'bankAccountName']);
+
+    const biz = conflicts.find((c) => c.docId === 'item:ITM-BIZ');
+    expect(biz?.triageClass).toBe('BUSINESS_OVERLAP');
+    expect(biz?.conflictingFields).toEqual(['salePrice']);
 
     const superset = conflicts.find((c) => c.docId === 'party:PTY-SUP');
     expect(superset?.triageClass).toBe('NEWER_SUPERSET');
@@ -301,7 +380,7 @@ describe('DataSyncTab triage summary bar and class badges', () => {
     container.remove();
   });
 
-  it('renders triage summary counts and per-conflict class badges with no bulk actions', async () => {
+  it('renders all four triage summary counts and per-conflict class badges with no bulk actions', async () => {
     const conflicts: SyncConflict[] = [
       {
         id: 'invoice:INV-1#2-b',
@@ -329,6 +408,19 @@ describe('DataSyncTab triage summary bar and class badges', () => {
         detectedAt: '2026-12-03T10:00:00.000Z',
       },
       {
+        id: 'invoice:INV-2#2-b',
+        docId: 'invoice:INV-2',
+        docType: 'invoice',
+        entityId: 'INV-2',
+        winningRev: '2-a',
+        conflictingRev: '2-b',
+        winningDoc: { id: 'INV-2', bankAccountId: 'hdfc', bankAccountName: 'HDFC BE' },
+        conflictingDoc: { id: 'INV-2', bankAccountId: 'sbi', bankAccountName: 'SBI' },
+        triageClass: 'ATTRIBUTION_OVERLAP',
+        conflictingFields: ['bankAccountId', 'bankAccountName'],
+        detectedAt: '2026-12-03T10:00:00.000Z',
+      },
+      {
         id: 'item:I-1#2-b',
         docId: 'item:I-1',
         docType: 'item',
@@ -337,7 +429,7 @@ describe('DataSyncTab triage summary bar and class badges', () => {
         conflictingRev: '2-b',
         winningDoc: { id: 'I-1', salePrice: 10 },
         conflictingDoc: { id: 'I-1', salePrice: 20 },
-        triageClass: 'REAL_OVERLAP',
+        triageClass: 'BUSINESS_OVERLAP',
         conflictingFields: ['salePrice'],
         detectedAt: '2026-12-03T10:00:00.000Z',
       },
@@ -349,6 +441,7 @@ describe('DataSyncTab triage summary bar and class badges', () => {
       pendingChanges: 0,
       conflicts,
       conflictsCount: conflicts.length,
+      triageCounts: computeTriageCounts(conflicts),
     };
 
     await act(async () => {
@@ -378,7 +471,8 @@ describe('DataSyncTab triage summary bar and class badges', () => {
     const summary = container.querySelector('[data-testid="conflict-triage-summary"]');
     expect(summary?.textContent).toContain('Arbitrary attribution: 1');
     expect(summary?.textContent).toContain('Newer superset: 1');
-    expect(summary?.textContent).toContain('Real overlap: 1');
+    expect(summary?.textContent).toContain('Attribution overlap: 1');
+    expect(summary?.textContent).toContain('Business overlap: 1');
 
     expect(
       container.querySelector('[data-testid="conflict-triage-badge-invoice:INV-1"]')?.textContent
@@ -387,8 +481,11 @@ describe('DataSyncTab triage summary bar and class badges', () => {
       container.querySelector('[data-testid="conflict-triage-badge-party:P-1"]')?.textContent
     ).toBe('Newer superset');
     expect(
+      container.querySelector('[data-testid="conflict-triage-badge-invoice:INV-2"]')?.textContent
+    ).toBe('Attribution overlap');
+    expect(
       container.querySelector('[data-testid="conflict-triage-badge-item:I-1"]')?.textContent
-    ).toBe('Real overlap');
+    ).toBe('Business overlap');
 
     const buttonTexts = Array.from(container.querySelectorAll('button')).map((b) =>
       (b.textContent || '').toLowerCase()

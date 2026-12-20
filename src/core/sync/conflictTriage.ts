@@ -11,7 +11,43 @@ import { threeWayMerge } from './threeWayMerge.ts';
 export type ConflictTriageClass =
   | 'ARBITRARY_ATTRIBUTION'
   | 'NEWER_SUPERSET'
-  | 'REAL_OVERLAP';
+  | 'ATTRIBUTION_OVERLAP'
+  | 'BUSINESS_OVERLAP';
+
+export interface ConflictTriageCounts {
+  arbitraryAttribution: number;
+  newerSuperset: number;
+  attributionOverlap: number;
+  businessOverlap: number;
+}
+
+export function computeTriageCounts(
+  conflicts: ReadonlyArray<{ triageClass?: ConflictTriageClass }>
+): ConflictTriageCounts {
+  const counts: ConflictTriageCounts = {
+    arbitraryAttribution: 0,
+    newerSuperset: 0,
+    attributionOverlap: 0,
+    businessOverlap: 0,
+  };
+  for (const conflict of conflicts) {
+    switch (conflict.triageClass) {
+      case 'ARBITRARY_ATTRIBUTION':
+        counts.arbitraryAttribution += 1;
+        break;
+      case 'NEWER_SUPERSET':
+        counts.newerSuperset += 1;
+        break;
+      case 'ATTRIBUTION_OVERLAP':
+        counts.attributionOverlap += 1;
+        break;
+      default:
+        counts.businessOverlap += 1;
+        break;
+    }
+  }
+  return counts;
+}
 
 export const ACCOUNT_ATTRIBUTION_FIELDS = new Set<string>([
   'bankAccountId',
@@ -200,13 +236,18 @@ function pickSupersetSide(
 }
 
 /**
- * Classifies a conflict read-only into:
- * - `ARBITRARY_ATTRIBUTION`: every conflicting field is an account-attribution
- *   field and was empty/undefined in the common ancestor.
- * - `NEWER_SUPERSET`: one side is a superset of the other across non-derived
- *   fields (or only derived/volatile fields differ), so the older branch has no
- *   unique non-derived data.
- * - `REAL_OVERLAP`: everything else, with the conflicting field names.
+ * Classifies a conflict read-only with precedence:
+ *   ARBITRARY_ATTRIBUTION > NEWER_SUPERSET > ATTRIBUTION_OVERLAP > BUSINESS_OVERLAP
+ *
+ * - `ARBITRARY_ATTRIBUTION`: verified ancestor exists and every conflicting
+ *   field is an account-attribution field that was empty/undefined in ancestor.
+ * - `NEWER_SUPERSET`: one branch has no unique non-derived data relative to the
+ *   other (including derived-only differences).
+ * - `ATTRIBUTION_OVERLAP`: every conflicting field is in
+ *   `ACCOUNT_ATTRIBUTION_FIELDS` (e.g. ancestor already held a bank, or ancestor
+ *   is missing).
+ * - `BUSINESS_OVERLAP`: at least one conflicting field is not an attribution
+ *   field (or payload is unavailable).
  */
 export function classifyConflict(
   ancestor: Record<string, unknown> | null | undefined,
@@ -216,7 +257,7 @@ export function classifyConflict(
 ): ConflictTriageResult {
   if (!winning || !losing) {
     return {
-      triageClass: 'REAL_OVERLAP',
+      triageClass: 'BUSINESS_OVERLAP',
       conflictingFields: precomputedConflictingFields ? [...precomputedConflictingFields].sort() : [],
     };
   }
@@ -271,9 +312,20 @@ export function classifyConflict(
     };
   }
 
-  // 3. REAL_OVERLAP: both branches carry unique conflicting data.
+  // 3. ATTRIBUTION_OVERLAP: every conflicting field is an account-attribution field.
+  if (
+    conflictingFields.length > 0 &&
+    conflictingFields.every((field) => isAttributionFieldPath(field))
+  ) {
+    return {
+      triageClass: 'ATTRIBUTION_OVERLAP',
+      conflictingFields,
+    };
+  }
+
+  // 4. BUSINESS_OVERLAP: at least one conflicting field is not an attribution field.
   return {
-    triageClass: 'REAL_OVERLAP',
+    triageClass: 'BUSINESS_OVERLAP',
     conflictingFields,
   };
 }

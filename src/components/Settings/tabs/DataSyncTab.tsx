@@ -9,6 +9,7 @@ import {
   computeConflictDiff,
   isHighRiskConflict,
 } from '../../../services/conflictDiff.ts';
+import { computeTriageCounts } from '../../../core/sync/conflictTriage.ts';
 import {
   runDivergenceCheck,
   getLastDivergenceReport,
@@ -1147,18 +1148,9 @@ export const DataSyncTab: React.FC<DataSyncTabProps> = ({
         {activeConflicts.length > 0 ? (
           <div className="flex flex-col gap-3 pt-2 border-t border-outline-variant/15">
             {(() => {
-              let arbitraryCount = 0;
-              let supersetCount = 0;
-              let overlapCount = 0;
+              const triageCounts = computeTriageCounts(activeConflicts);
               const grouped = new Map<string, SyncConflict[]>();
               for (const c of activeConflicts) {
-                if (c.triageClass === 'ARBITRARY_ATTRIBUTION') {
-                  arbitraryCount += 1;
-                } else if (c.triageClass === 'NEWER_SUPERSET') {
-                  supersetCount += 1;
-                } else {
-                  overlapCount += 1;
-                }
                 const key = c.docType || 'unknown';
                 const list = grouped.get(key) || [];
                 list.push(c);
@@ -1174,21 +1166,28 @@ export const DataSyncTab: React.FC<DataSyncTabProps> = ({
                       data-testid="triage-count-arbitrary"
                       className="text-sky-700 dark:text-sky-300"
                     >
-                      Arbitrary attribution: {arbitraryCount}
+                      Arbitrary attribution: {triageCounts.arbitraryAttribution}
                     </span>
                     <span className="text-on-surface-variant">·</span>
                     <span
                       data-testid="triage-count-superset"
                       className="text-amber-700 dark:text-amber-300"
                     >
-                      Newer superset: {supersetCount}
+                      Newer superset: {triageCounts.newerSuperset}
                     </span>
                     <span className="text-on-surface-variant">·</span>
                     <span
-                      data-testid="triage-count-overlap"
+                      data-testid="triage-count-attribution-overlap"
+                      className="text-indigo-700 dark:text-indigo-300"
+                    >
+                      Attribution overlap: {triageCounts.attributionOverlap}
+                    </span>
+                    <span className="text-on-surface-variant">·</span>
+                    <span
+                      data-testid="triage-count-business-overlap"
                       className="text-rose-700 dark:text-rose-300"
                     >
-                      Real overlap: {overlapCount}
+                      Business overlap: {triageCounts.businessOverlap}
                     </span>
                   </div>
                   {Array.from(grouped.entries())
@@ -1213,18 +1212,22 @@ export const DataSyncTab: React.FC<DataSyncTabProps> = ({
                     {groupConflicts.map((conflict) => {
                       const humanLabel = getConflictHumanLabel(conflict);
                       const isExpanded = Boolean(expandedConflicts[conflict.id]);
-                      const triageClass = conflict.triageClass || 'REAL_OVERLAP';
+                      const triageClass = conflict.triageClass || 'BUSINESS_OVERLAP';
                       const triageLabel =
                         triageClass === 'ARBITRARY_ATTRIBUTION'
                           ? 'Arbitrary attribution'
                           : triageClass === 'NEWER_SUPERSET'
                           ? 'Newer superset'
-                          : 'Real overlap';
+                          : triageClass === 'ATTRIBUTION_OVERLAP'
+                          ? 'Attribution overlap'
+                          : 'Business overlap';
                       const triageBadgeClasses =
                         triageClass === 'ARBITRARY_ATTRIBUTION'
                           ? 'bg-sky-500/15 text-sky-800 dark:text-sky-200 border border-sky-500/25'
                           : triageClass === 'NEWER_SUPERSET'
                           ? 'bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-500/30'
+                          : triageClass === 'ATTRIBUTION_OVERLAP'
+                          ? 'bg-indigo-500/15 text-indigo-800 dark:text-indigo-200 border border-indigo-500/25'
                           : 'bg-rose-500/15 text-rose-800 dark:text-rose-200 border border-rose-500/25';
 
                       return (
