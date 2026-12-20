@@ -3,11 +3,17 @@ import { Invoice } from '../../models/invoice.ts';
 import { PurchaseBill } from '../../models/purchase.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { Voucher } from '../../core/accounting/voucherTypes.ts';
-import { toPaise, fromPaise } from '../../core/money.ts';
+import { fromPaise } from '../../core/money.ts';
 import { computePartyBalance } from '../../core/accounting/partyBalance.ts';
 import {
+  getCreditNoteParentOffsetPaiseMap,
+  getInvoiceNonCnPaidPaise,
+  getPurchasePaidPaise,
+  getVoucherAllocatedPaiseByDocumentId,
   matchUnallocatedReceipts,
   matchUnallocatedPaymentsToPurchases,
+  matchUnallocatedPaymentsToCreditNotes,
+  matchUnallocatedReceiptsToDebitNotes,
 } from '../../core/accounting/receiptInvoiceMatching.ts';
 
 export interface PassbookEntry {
@@ -94,16 +100,6 @@ export function comparePassbookEntries(
   return 0;
 }
 
-// Helper to get actual cash/bank/UPI paid amount on invoice (excluding CREDIT_NOTE tender which is already a passbook doc)
-function getNonCreditNotePaid(inv: Invoice): number {
-  if (inv.paymentSplits && inv.paymentSplits.length > 0) {
-    return inv.paymentSplits
-      .filter((s) => s.mode !== 'CREDIT' && s.mode !== 'CREDIT_NOTE')
-      .reduce((s, x) => s + (Number(x.amount) || 0), 0);
-  }
-  return inv.paidAmount || 0;
-}
-
 export function buildPartyPassbook({
   party,
   invoices = [],
@@ -179,8 +175,6 @@ export function buildPartyPassbook({
   });
 
   // Accounting Vouchers (Receipts / Payments)
-  const voucherReceiptContributions = new Map<string, number>();
-  const voucherPaymentContributions = new Map<string, number>();
   const partyVouchers: Voucher[] = [];
 
   vouchers.forEach((v) => {
@@ -214,28 +208,6 @@ export function buildPartyPassbook({
           : v.sourceDocumentNumber || '';
 
         if (v.voucherType === 'RECEIPT') {
-          const hasAllocations = Array.isArray(v.paymentAllocations) && v.paymentAllocations.length > 0;
-          const isExplicitAdvance = v.allocationMode === 'UNALLOCATED';
-          if (hasAllocations || isExplicitAdvance) {
-            let appliedToInvoicesPaise = 0;
-            for (const a of v.paymentAllocations || []) {
-              if (
-                (a.documentType === 'INVOICE' || a.documentType === 'CREDIT_NOTE') &&
-                !a.documentId?.startsWith('OPENING-BALANCE-')
-              ) {
-                appliedToInvoicesPaise += toPaise(Number(a.amount) || 0);
-              }
-            }
-            voucherReceiptContributions.set(v.id, (voucherReceiptContributions.get(v.id) || 0) + fromPaise(appliedToInvoicesPaise));
-          } else if (v.sourceDocumentType === 'INVOICE' && v.sourceDocumentId && !v.sourceDocumentId.startsWith('OPENING-BALANCE-')) {
-            voucherReceiptContributions.set(v.id, (voucherReceiptContributions.get(v.id) || 0) + (Number(v.totalAmount) || 0));
-          } else {
-            const isOpening = (v.sourceDocumentId && v.sourceDocumentId.startsWith('OPENING-BALANCE-')) ||
-              (v.sourceDocumentNumber === 'Opening Balance');
-            if (!isOpening) {
-              voucherReceiptContributions.set(v.id, (voucherReceiptContributions.get(v.id) || 0) + (Number(v.totalAmount) || 0));
-            }
-          }
           const desc = linkedDocsText
             ? (v.narration ? `${v.narration} (Linked: ${linkedDocsText})` : `Linked to: ${linkedDocsText}`)
             : (v.narration || (isSplitVoucher ? 'Split Payment received' : 'Payment received'));
@@ -254,28 +226,6 @@ export function buildPartyPassbook({
             rawVoucher: v,
           });
         } else if (v.voucherType === 'PAYMENT') {
-          const hasAllocations = Array.isArray(v.paymentAllocations) && v.paymentAllocations.length > 0;
-          const isExplicitAdvance = v.allocationMode === 'UNALLOCATED';
-          if (hasAllocations || isExplicitAdvance) {
-            let appliedToPurchasesPaise = 0;
-            for (const a of v.paymentAllocations || []) {
-              if (
-                (a.documentType === 'PURCHASE' || a.documentType === 'DEBIT_NOTE') &&
-                !a.documentId?.startsWith('OPENING-BALANCE-')
-              ) {
-                appliedToPurchasesPaise += toPaise(Number(a.amount) || 0);
-              }
-            }
-            voucherPaymentContributions.set(v.id, (voucherPaymentContributions.get(v.id) || 0) + fromPaise(appliedToPurchasesPaise));
-          } else if (v.sourceDocumentType === 'PURCHASE' && v.sourceDocumentId && !v.sourceDocumentId.startsWith('OPENING-BALANCE-')) {
-            voucherPaymentContributions.set(v.id, (voucherPaymentContributions.get(v.id) || 0) + (Number(v.totalAmount) || 0));
-          } else {
-            const isOpening = (v.sourceDocumentId && v.sourceDocumentId.startsWith('OPENING-BALANCE-')) ||
-              (v.sourceDocumentNumber === 'Opening Balance');
-            if (!isOpening) {
-              voucherPaymentContributions.set(v.id, (voucherPaymentContributions.get(v.id) || 0) + (Number(v.totalAmount) || 0));
-            }
-          }
           const desc = linkedDocsText
             ? (v.narration ? `${v.narration} (Linked: ${linkedDocsText})` : `Linked to: ${linkedDocsText}`)
             : (v.narration || (isSplitVoucher ? 'Split Payment disbursed' : 'Payment made'));
@@ -298,29 +248,79 @@ export function buildPartyPassbook({
     }
   });
 
-  // Account for upfront payments made directly on invoices/bills without separate vouchers
-  if (isCustomer) {
-    const { matchedInvoiceIds, matchedReceiptIds } = matchUnallocatedReceipts(partyInvoices, partyVouchers);
-    let totalVoucherReceipts = 0;
-    for (const [vId, amt] of voucherReceiptContributions) {
-      if (!matchedReceiptIds.has(vId)) {
-        totalVoucherReceipts += amt;
+  // Account for unvouchered direct payments on all active party documents (both sides, per-document)
+  const partyReceipts = partyVouchers.filter((v) => v.voucherType === 'RECEIPT');
+  const partyPayments = partyVouchers.filter((v) => v.voucherType === 'PAYMENT');
+
+  const allocatedInByDocId = getVoucherAllocatedPaiseByDocumentId(
+    partyReceipts,
+    'RECEIPT',
+    ['INVOICE', 'DEBIT_NOTE']
+  );
+  const allocatedOutByDocId = getVoucherAllocatedPaiseByDocumentId(
+    partyPayments,
+    'PAYMENT',
+    ['PURCHASE', 'CREDIT_NOTE']
+  );
+
+  const { matchedInvoiceIds, matchedReceiptIds } = matchUnallocatedReceipts(
+    partyInvoices,
+    partyReceipts
+  );
+  const { matchedDebitNoteIds } = matchUnallocatedReceiptsToDebitNotes(
+    partyPurchases,
+    partyReceipts.filter((v) => !matchedReceiptIds.has(v.id))
+  );
+  const { matchedPurchaseIds, matchedPaymentIds } = matchUnallocatedPaymentsToPurchases(
+    partyPurchases,
+    partyPayments
+  );
+  const { matchedCreditNoteIds } = matchUnallocatedPaymentsToCreditNotes(
+    partyInvoices,
+    partyPayments.filter((v) => !matchedPaymentIds.has(v.id))
+  );
+  const parentCnOffsetByCnId = getCreditNoteParentOffsetPaiseMap(
+    partyInvoices,
+    allocatedOutByDocId
+  );
+
+  for (const inv of partyInvoices) {
+    const paidPaise = getInvoiceNonCnPaidPaise(inv);
+    if (inv.invoiceType === 'CREDIT_NOTE') {
+      const parentCnOffsetPaise = parentCnOffsetByCnId.get(inv.id) || 0;
+      const directPaidPaise = matchedCreditNoteIds.has(inv.id)
+        ? 0
+        : Math.max(0, paidPaise - (allocatedOutByDocId.get(inv.id) || 0) - parentCnOffsetPaise);
+      if (directPaidPaise > 0) {
+        const nonCnSplits = inv.paymentSplits?.filter((s) => s.mode !== 'CREDIT' && s.mode !== 'CREDIT_NOTE') || [];
+        const hasSplits = nonCnSplits.length > 1;
+        const invMode = hasSplits
+          ? 'SPLIT'
+          : nonCnSplits.length === 1
+          ? nonCnSplits[0].mode
+          : (inv.paymentMode || 'Cash');
+        rawEntries.push({
+          id: `pay-inv-${inv.id}`,
+          rawId: inv.id,
+          date: inv.date,
+          createdAt: inv.createdAt,
+          docNumber: `PAY-${inv.invoiceNumber}`,
+          type: 'PAYMENT_OUT',
+          description: hasSplits
+            ? `Refund (Split on #${inv.invoiceNumber})`
+            : `Refund (${invMode} on #${inv.invoiceNumber})`,
+          debit: fromPaise(directPaidPaise),
+          credit: 0,
+          status: 'PAID',
+          paymentMode: invMode,
+          rawInvoice: inv,
+        });
       }
-    }
-    const totalPaidOnInvoices = partyInvoices
-      .filter((inv) => inv.invoiceType !== 'CREDIT_NOTE' && !matchedInvoiceIds.has(inv.id))
-      .reduce((s, inv) => s + getNonCreditNotePaid(inv), 0);
-    let unvoucheredPaid = fromPaise(Math.max(0, toPaise(totalPaidOnInvoices) - toPaise(totalVoucherReceipts)));
-
-    if (unvoucheredPaid > 0) {
-      const sortedInvs = [...partyInvoices]
-        .filter((inv) => inv.invoiceType !== 'CREDIT_NOTE' && !matchedInvoiceIds.has(inv.id) && getNonCreditNotePaid(inv) > 0)
-        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
-      for (const inv of sortedInvs) {
-        if (unvoucheredPaid <= 0) break;
-        const directPaid = getNonCreditNotePaid(inv);
-        const amt = Math.min(unvoucheredPaid, directPaid);
+    } else {
+      const directPaidPaise = matchedInvoiceIds.has(inv.id)
+        ? 0
+        : Math.max(0, paidPaise - (allocatedInByDocId.get(inv.id) || 0));
+      if (directPaidPaise > 0) {
         const nonCnSplits = inv.paymentSplits?.filter((s) => s.mode !== 'CREDIT' && s.mode !== 'CREDIT_NOTE') || [];
         const hasSplits = nonCnSplits.length > 1;
         const invMode = hasSplits
@@ -339,35 +339,46 @@ export function buildPartyPassbook({
             ? `Payment (Split on #${inv.invoiceNumber})`
             : `Payment (${invMode} on #${inv.invoiceNumber})`,
           debit: 0,
-          credit: amt,
+          credit: fromPaise(directPaidPaise),
           status: 'PAID',
           paymentMode: invMode,
           rawInvoice: inv,
         });
-        unvoucheredPaid = fromPaise(Math.max(0, toPaise(unvoucheredPaid) - toPaise(amt)));
       }
     }
-  } else {
-    const { matchedPurchaseIds, matchedPaymentIds } = matchUnallocatedPaymentsToPurchases(partyPurchases, partyVouchers);
-    let totalVoucherPayments = 0;
-    for (const [vId, amt] of voucherPaymentContributions) {
-      if (!matchedPaymentIds.has(vId)) {
-        totalVoucherPayments += amt;
+  }
+
+  for (const pur of partyPurchases) {
+    const paidPaise = getPurchasePaidPaise(pur);
+    if (pur.purchaseType === 'RETURN' || pur.noteType === 'D') {
+      const directPaidPaise = matchedDebitNoteIds.has(pur.id)
+        ? 0
+        : Math.max(0, paidPaise - (allocatedInByDocId.get(pur.id) || 0));
+      if (directPaidPaise > 0) {
+        const hasSplits = pur.paymentSplits && pur.paymentSplits.filter((s) => s.mode !== 'CREDIT').length > 1;
+        const purMode = hasSplits ? 'SPLIT' : (pur.paymentMode || 'Cash');
+        rawEntries.push({
+          id: `pay-pur-${pur.id}`,
+          rawId: pur.id,
+          date: pur.date,
+          createdAt: pur.createdAt,
+          docNumber: `PAY-${pur.billNumber}`,
+          type: 'PAYMENT_IN',
+          description: hasSplits
+            ? `Refund (Split on #${pur.billNumber})`
+            : `Refund (${pur.paymentMode || 'Cash'} on #${pur.billNumber})`,
+          debit: 0,
+          credit: fromPaise(directPaidPaise),
+          status: 'PAID',
+          paymentMode: purMode,
+          rawPurchase: pur,
+        });
       }
-    }
-    const totalPaidOnPurchases = partyPurchases
-      .filter((pur) => pur.purchaseType !== 'RETURN' && pur.noteType !== 'D' && !matchedPurchaseIds.has(pur.id))
-      .reduce((s, pur) => s + (pur.paidAmount || 0), 0);
-    let unvoucheredPaid = fromPaise(Math.max(0, toPaise(totalPaidOnPurchases) - toPaise(totalVoucherPayments)));
-
-    if (unvoucheredPaid > 0) {
-      const sortedPurs = [...partyPurchases]
-        .filter((pur) => pur.purchaseType !== 'RETURN' && pur.noteType !== 'D' && !matchedPurchaseIds.has(pur.id) && (pur.paidAmount || 0) > 0)
-        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
-      for (const pur of sortedPurs) {
-        if (unvoucheredPaid <= 0) break;
-        const amt = Math.min(unvoucheredPaid, pur.paidAmount || 0);
+    } else {
+      const directPaidPaise = matchedPurchaseIds.has(pur.id)
+        ? 0
+        : Math.max(0, paidPaise - (allocatedOutByDocId.get(pur.id) || 0));
+      if (directPaidPaise > 0) {
         const hasSplits = pur.paymentSplits && pur.paymentSplits.filter((s) => s.mode !== 'CREDIT').length > 1;
         const purMode = hasSplits ? 'SPLIT' : (pur.paymentMode || 'Cash');
         rawEntries.push({
@@ -380,13 +391,12 @@ export function buildPartyPassbook({
           description: hasSplits
             ? `Payment (Split on #${pur.billNumber})`
             : `Payment (${pur.paymentMode || 'Cash'} on #${pur.billNumber})`,
-          debit: amt,
+          debit: fromPaise(directPaidPaise),
           credit: 0,
           status: 'PAID',
           paymentMode: purMode,
           rawPurchase: pur,
         });
-        unvoucheredPaid = fromPaise(Math.max(0, toPaise(unvoucheredPaid) - toPaise(amt)));
       }
     }
   }

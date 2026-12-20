@@ -145,8 +145,10 @@ describe('Allocation Balance Repair & Save Path', () => {
     // Simulate corrupted/un-updated state where voucher was saved with skipDocumentUpdate
     db.savePaymentVoucher(vch, { skipDocumentUpdate: true });
 
+    // Under the link-independent ledger formula, the active ₹400 payment voucher
+    // is already reflected before repairing the stale bill's paidAmount/balanceAmount.
     const beforeNet = db.recalculatePartyBalance(sup.id);
-    expect(beforeNet).toBe(-1000);
+    expect(beforeNet).toBe(-600);
 
     const auditSpy = vi.spyOn(auditTrail, 'logEvent');
     const report = runAllocationBalanceRepair();
@@ -311,8 +313,10 @@ describe('Allocation Balance Repair & Save Path', () => {
     [b1, b2, b3, b4].forEach((b) => db.savePurchase(b, { skipSettlementDerivation: true }));
     db.savePaymentVoucher(vch, { skipDocumentUpdate: true });
 
+    // Under the link-independent ledger formula, Tara's active ₹40,000 payment voucher
+    // is already reflected before repairing the 4 stale bills' paidAmount/balanceAmount.
     const beforeNet = db.recalculatePartyBalance(sup.id);
-    expect(beforeNet).toBe(-154519);
+    expect(beforeNet).toBe(-114519);
 
     const report = runAllocationBalanceRepair();
     expect(report.purchasesRepaired).toBe(4);

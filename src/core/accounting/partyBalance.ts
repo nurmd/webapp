@@ -4,6 +4,10 @@ import type { PurchaseBill } from '../../models/purchase.ts';
 import type { Voucher } from './voucherTypes.ts';
 import { toPaise, fromPaise } from '../money.ts';
 import {
+  getCreditNoteParentOffsetPaiseMap,
+  getInvoiceNonCnPaidPaise,
+  getPurchasePaidPaise,
+  getVoucherAllocatedPaiseByDocumentId,
   matchUnallocatedReceipts,
   matchUnallocatedPaymentsToPurchases,
   matchUnallocatedPaymentsToCreditNotes,
@@ -31,6 +35,23 @@ export interface PartyBalanceBreakdown {
 
 /**
  * Single authoritative party balance engine (type-independent true net).
+ *
+ * Ledger-derived formula (link-independent):
+ *   net = opening
+ *       + sum_inv(inv.grandTotal - directPaid(inv))
+ *       - sum_cn(cn.grandTotal - directPaid(cn))
+ *       - sum_pur(pur.grandTotal - directPaid(pur))
+ *       + sum_dn(dn.grandTotal - directPaid(dn))
+ *       - sum_receipt_vouchers(v.totalAmount)
+ *       + sum_payment_vouchers(effectiveTotal(v))
+ *
+ * where directPaid(doc) is the unvouchered portion of doc's paid amount after
+ * subtracting explicit voucher allocations (including sourceDocumentId links)
+ * and exact same-day/same-paise matched unallocated vouchers, clamped at >= 0.
+ *
+ * Because every document enters at full grandTotal and every active voucher
+ * enters at full effectiveTotal, linking/unlinking or over-allocating a voucher
+ * only changes bookkeeping attribution and cannot change `net`.
  *
  * Sign convention for `net`:
  * - positive (> 0): party owes us (receivable)
@@ -66,174 +87,202 @@ export function computePartyBalance(
     }
   }
 
-  let balancePaise = openingPaise;
-
-  // 2. Sales Invoices (+) and Sales Credit Notes (-)
+  // Filter party documents
   const partyInvoices = invoices.filter(
     (inv) =>
       !inv.isCancelled &&
+      inv.invoiceType !== 'ESTIMATE' &&
+      inv.invoiceType !== 'SALES_ORDER' &&
+      inv.invoiceType !== 'DELIVERY_CHALLAN' &&
       (inv.partyId === party.id ||
         (inv.partyName && inv.partyName.trim().toLowerCase() === partyNameNorm))
   );
-  let unpaidInvoicesPaise = 0;
-  let unpaidCreditNotesPaise = 0;
-  let invoicePaidTotalPaise = 0;
 
-  for (const inv of partyInvoices) {
-    if (
-      inv.invoiceType === 'ESTIMATE' ||
-      inv.invoiceType === 'SALES_ORDER' ||
-      inv.invoiceType === 'DELIVERY_CHALLAN'
-    ) {
-      continue;
-    }
-    const unpaid =
-      typeof inv.balanceAmount === 'number'
-        ? inv.balanceAmount
-        : Math.max(0, inv.grandTotal - (inv.paidAmount || 0));
-    if (inv.invoiceType === 'CREDIT_NOTE') {
-      unpaidCreditNotesPaise += toPaise(unpaid);
-    } else {
-      unpaidInvoicesPaise += toPaise(unpaid);
-      const nonCnPaidPaise =
-        inv.paymentSplits && inv.paymentSplits.length > 0
-          ? inv.paymentSplits
-              .filter((s) => s.mode !== 'CREDIT' && s.mode !== 'CREDIT_NOTE')
-              .reduce((s, x) => s + toPaise(Number(x.amount) || 0), 0)
-          : toPaise(inv.paidAmount || 0);
-      invoicePaidTotalPaise += nonCnPaidPaise;
-    }
-  }
-  balancePaise += unpaidInvoicesPaise;
-  balancePaise -= unpaidCreditNotesPaise;
-
-  // 3. Purchase Bills (-) and Purchase Returns / Debit Notes (+)
   const partyPurchases = purchases.filter(
     (pur) =>
       !pur.isCancelled &&
+      pur.purchaseType !== 'PO' &&
+      pur.purchaseType !== 'CHALLAN' &&
       (pur.supplierId === party.id ||
         (pur.supplierName && pur.supplierName.trim().toLowerCase() === partyNameNorm))
   );
-  let unpaidPurchasesPaise = 0;
-  let unpaidDebitNotesPaise = 0;
-  let purchasePaidTotalPaise = 0;
-
-  for (const pur of partyPurchases) {
-    if (pur.purchaseType === 'PO' || pur.purchaseType === 'CHALLAN') {
-      continue;
-    }
-    const unpaid =
-      typeof pur.balanceAmount === 'number'
-        ? pur.balanceAmount
-        : Math.max(0, pur.grandTotal - (pur.paidAmount || 0));
-    if (pur.purchaseType === 'RETURN' || pur.noteType === 'D') {
-      unpaidDebitNotesPaise += toPaise(unpaid);
-    } else {
-      unpaidPurchasesPaise += toPaise(unpaid);
-      purchasePaidTotalPaise += toPaise(pur.paidAmount || 0);
-    }
-  }
-  balancePaise -= unpaidPurchasesPaise;
-  balancePaise += unpaidDebitNotesPaise;
 
   // Helper to match party vouchers
-  const matchesPartyVoucher = (v: Voucher) =>
+  const matchesPartyVoucher = (v: Voucher): boolean =>
     v.partyId === party.id ||
-    (v.partyName && v.partyName.trim().toLowerCase() === partyNameNorm) ||
+    (Boolean(v.partyName) && v.partyName!.trim().toLowerCase() === partyNameNorm) ||
     v.entries.some(
       (e) =>
         e.accountId === party.id ||
-        (e.accountName && e.accountName.toLowerCase() === partyNameNorm)
+        (Boolean(e.accountName) && e.accountName.toLowerCase() === partyNameNorm)
     );
 
-  // 4. RECEIPT Vouchers (-)
   const partyReceipts = vouchers.filter(
     (v) => !v.isCancelled && !v.isReversed && v.voucherType === 'RECEIPT' && matchesPartyVoucher(v)
   );
-  const { matchedReceiptIds } = matchUnallocatedReceipts(partyInvoices, partyReceipts);
-  const { matchedReceiptIds: matchedDnReceiptIds } = matchUnallocatedReceiptsToDebitNotes(
-    partyPurchases,
-    partyReceipts.filter((v) => !matchedReceiptIds.has(v.id))
-  );
-
-  let receiptsPaise = 0;
-  let openingAllocatedInPaise = 0;
-  let explicitAdvanceInPaise = 0;
-  let legacyReceiptTotalsPaise = 0;
-
-  for (const v of partyReceipts) {
-    if (matchedReceiptIds.has(v.id) || matchedDnReceiptIds.has(v.id)) continue;
-    const vTotalPaise = toPaise(Number(v.totalAmount) || 0);
-    receiptsPaise += vTotalPaise;
-    const hasAllocations = Array.isArray(v.paymentAllocations) && v.paymentAllocations.length > 0;
-    const isExplicitAdvance = v.allocationMode === 'UNALLOCATED';
-    if (hasAllocations || isExplicitAdvance) {
-      let totalAllocPaise = 0;
-      for (const alloc of v.paymentAllocations || []) {
-        const allocPaise = toPaise(Number(alloc.amount) || 0);
-        totalAllocPaise += allocPaise;
-        if (alloc.documentId?.startsWith('OPENING-BALANCE-')) {
-          openingAllocatedInPaise += allocPaise;
-        }
-      }
-      explicitAdvanceInPaise += Math.max(0, vTotalPaise - totalAllocPaise);
-    } else {
-      legacyReceiptTotalsPaise += vTotalPaise;
-    }
-  }
-
-  const legacyAdvanceInPaise = Math.max(0, legacyReceiptTotalsPaise - invoicePaidTotalPaise);
-  balancePaise -= openingAllocatedInPaise + explicitAdvanceInPaise + legacyAdvanceInPaise;
-
-  // 5. PAYMENT Vouchers (+)
   const partyPayments = vouchers.filter(
     (v) => !v.isCancelled && !v.isReversed && v.voucherType === 'PAYMENT' && matchesPartyVoucher(v)
   );
-  const { matchedPaymentIds } = matchUnallocatedPaymentsToPurchases(partyPurchases, partyPayments);
-  const { matchedPaymentIds: matchedCnPaymentIds } = matchUnallocatedPaymentsToCreditNotes(
+
+  // Explicit per-document allocations from active vouchers (capped per voucher)
+  const allocatedInByDocId = getVoucherAllocatedPaiseByDocumentId(
+    partyReceipts,
+    'RECEIPT',
+    ['INVOICE', 'DEBIT_NOTE']
+  );
+  const allocatedOutByDocId = getVoucherAllocatedPaiseByDocumentId(
+    partyPayments,
+    'PAYMENT',
+    ['PURCHASE', 'CREDIT_NOTE']
+  );
+
+  // Conservative exact same-day/same-paise matching for unallocated vouchers against unvouchered paid amounts
+  const { matchedReceiptIds, matchedInvoiceIds } = matchUnallocatedReceipts(
+    partyInvoices,
+    partyReceipts
+  );
+  const { matchedReceiptIds: matchedDnReceiptIds, matchedDebitNoteIds } =
+    matchUnallocatedReceiptsToDebitNotes(
+      partyPurchases,
+      partyReceipts.filter((v) => !matchedReceiptIds.has(v.id))
+    );
+  const { matchedPaymentIds, matchedPurchaseIds } = matchUnallocatedPaymentsToPurchases(
+    partyPurchases,
+    partyPayments
+  );
+  const { matchedCreditNoteIds } = matchUnallocatedPaymentsToCreditNotes(
     partyInvoices,
     partyPayments.filter((v) => !matchedPaymentIds.has(v.id))
   );
+  const parentCnOffsetByCnId = getCreditNoteParentOffsetPaiseMap(
+    partyInvoices,
+    allocatedOutByDocId
+  );
 
-  let openingAllocatedOutPaise = 0;
-  let explicitAdvanceOutPaise = 0;
-  let legacyPaymentTotalsPaise = 0;
+  // Build CHALLAN id lookup for GRN exclusion on payment vouchers
+  const challanIds = new Set<string>(
+    purchases
+      .filter((pur) => !pur.isCancelled && pur.purchaseType === 'CHALLAN')
+      .map((pur) => pur.id)
+  );
 
+  let balancePaise = openingPaise;
+  let unpaidInvoicesPaise = 0;
+  let unpaidCreditNotesPaise = 0;
+
+  // 2. Sales Invoices (+grandTotal - directPaid) and Sales Credit Notes (-grandTotal + directPaid)
+  for (const inv of partyInvoices) {
+    const hasGrandTotal = typeof inv.grandTotal === 'number';
+    const grandTotalPaise = hasGrandTotal
+      ? toPaise(inv.grandTotal)
+      : typeof inv.balanceAmount === 'number'
+      ? toPaise(inv.balanceAmount)
+      : 0;
+    const paidPaise = hasGrandTotal ? getInvoiceNonCnPaidPaise(inv) : 0;
+    const unpaid =
+      typeof inv.balanceAmount === 'number'
+        ? inv.balanceAmount
+        : Math.max(0, (inv.grandTotal || 0) - (inv.paidAmount || 0));
+
+    if (inv.invoiceType === 'CREDIT_NOTE') {
+      const allocatedPaise = allocatedOutByDocId.get(inv.id) || 0;
+      const parentCnOffsetPaise = parentCnOffsetByCnId.get(inv.id) || 0;
+      const directPaidPaise = matchedCreditNoteIds.has(inv.id)
+        ? 0
+        : Math.max(0, paidPaise - allocatedPaise - parentCnOffsetPaise);
+      balancePaise -= grandTotalPaise - directPaidPaise;
+      unpaidCreditNotesPaise += toPaise(unpaid);
+    } else {
+      const allocatedPaise = allocatedInByDocId.get(inv.id) || 0;
+      const directPaidPaise = matchedInvoiceIds.has(inv.id)
+        ? 0
+        : Math.max(0, paidPaise - allocatedPaise);
+      balancePaise += grandTotalPaise - directPaidPaise;
+      unpaidInvoicesPaise += toPaise(unpaid);
+    }
+  }
+
+  // 3. Purchase Bills (-grandTotal + directPaid) and Purchase Returns / Debit Notes (+grandTotal - directPaid)
+  for (const pur of partyPurchases) {
+    const hasGrandTotal = typeof pur.grandTotal === 'number';
+    const grandTotalPaise = hasGrandTotal
+      ? toPaise(pur.grandTotal)
+      : typeof pur.balanceAmount === 'number'
+      ? toPaise(pur.balanceAmount)
+      : 0;
+    const paidPaise = hasGrandTotal ? getPurchasePaidPaise(pur) : 0;
+
+    if (pur.purchaseType === 'RETURN' || pur.noteType === 'D') {
+      const allocatedPaise = allocatedInByDocId.get(pur.id) || 0;
+      const directPaidPaise = matchedDebitNoteIds.has(pur.id)
+        ? 0
+        : Math.max(0, paidPaise - allocatedPaise);
+      balancePaise += grandTotalPaise - directPaidPaise;
+    } else {
+      const allocatedPaise = allocatedOutByDocId.get(pur.id) || 0;
+      const directPaidPaise = matchedPurchaseIds.has(pur.id)
+        ? 0
+        : Math.max(0, paidPaise - allocatedPaise);
+      balancePaise -= grandTotalPaise - directPaidPaise;
+    }
+  }
+
+  // 4. Active RECEIPT Vouchers (-)
+  let receiptsPaise = 0;
+  let advancesInPaise = 0;
+  const activeInvoiceGrandTotalById = new Map<string, number>();
+  for (const inv of partyInvoices) {
+    if (inv.invoiceType !== 'CREDIT_NOTE') {
+      activeInvoiceGrandTotalById.set(inv.id, toPaise(Number(inv.grandTotal) || 0));
+    }
+  }
+  const activeDebitNoteGrandTotalById = new Map<string, number>();
+  for (const pur of partyPurchases) {
+    if (pur.purchaseType === 'RETURN' || pur.noteType === 'D') {
+      activeDebitNoteGrandTotalById.set(pur.id, toPaise(Number(pur.grandTotal) || 0));
+    }
+  }
+
+  for (const v of partyReceipts) {
+    const vTotalPaise = toPaise(Number(v.totalAmount) || 0);
+    balancePaise -= vTotalPaise;
+    if (matchedReceiptIds.has(v.id) || matchedDnReceiptIds.has(v.id)) continue;
+    receiptsPaise += vTotalPaise;
+
+    let appliedToActiveDocsPaise = 0;
+    if (Array.isArray(v.paymentAllocations) && v.paymentAllocations.length > 0) {
+      for (const alloc of v.paymentAllocations) {
+        if (!alloc.documentId || alloc.documentId.startsWith('OPENING-BALANCE-')) continue;
+        const docCap =
+          activeInvoiceGrandTotalById.get(alloc.documentId) ??
+          activeDebitNoteGrandTotalById.get(alloc.documentId);
+        if (docCap !== undefined) {
+          appliedToActiveDocsPaise += Math.min(toPaise(Number(alloc.amount) || 0), docCap);
+        }
+      }
+    } else if (v.sourceDocumentId && !v.sourceDocumentId.startsWith('OPENING-BALANCE-')) {
+      const docCap =
+        activeInvoiceGrandTotalById.get(v.sourceDocumentId) ??
+        activeDebitNoteGrandTotalById.get(v.sourceDocumentId);
+      if (docCap !== undefined) {
+        appliedToActiveDocsPaise += Math.min(vTotalPaise, docCap);
+      }
+    }
+    advancesInPaise += Math.max(0, vTotalPaise - appliedToActiveDocsPaise);
+  }
+
+  // 5. Active PAYMENT Vouchers (+), excluding non-payable GRN/CHALLAN allocations
   for (const v of partyPayments) {
-    if (matchedPaymentIds.has(v.id) || matchedCnPaymentIds.has(v.id)) continue;
     let grnAllocatedPaise = 0;
     for (const alloc of v.paymentAllocations || []) {
-      if (alloc.documentType === 'PURCHASE' && alloc.documentId) {
-        const pur = purchases.find((pp) => pp.id === alloc.documentId);
-        if (pur && pur.purchaseType === 'CHALLAN') {
-          grnAllocatedPaise += toPaise(Number(alloc.amount) || 0);
-        }
+      if (alloc.documentType === 'PURCHASE' && alloc.documentId && challanIds.has(alloc.documentId)) {
+        grnAllocatedPaise += toPaise(Number(alloc.amount) || 0);
       }
     }
     const effectiveTotalPaise = Math.max(0, toPaise(Number(v.totalAmount) || 0) - grnAllocatedPaise);
     if (effectiveTotalPaise <= 0) continue;
-    const hasAllocations = Array.isArray(v.paymentAllocations) && v.paymentAllocations.length > 0;
-    const isExplicitAdvance = v.allocationMode === 'UNALLOCATED';
-    if (hasAllocations || isExplicitAdvance) {
-      let totalAllocPaise = 0;
-      for (const alloc of v.paymentAllocations || []) {
-        const allocPaise = toPaise(Number(alloc.amount) || 0);
-        totalAllocPaise += allocPaise;
-        if (alloc.documentId?.startsWith('OPENING-BALANCE-')) {
-          openingAllocatedOutPaise += allocPaise;
-        }
-      }
-      explicitAdvanceOutPaise += Math.max(
-        0,
-        effectiveTotalPaise - Math.max(0, totalAllocPaise - grnAllocatedPaise)
-      );
-    } else {
-      legacyPaymentTotalsPaise += effectiveTotalPaise;
-    }
+    balancePaise += effectiveTotalPaise;
   }
-
-  const legacyAdvanceOutPaise = Math.max(0, legacyPaymentTotalsPaise - purchasePaidTotalPaise);
-  balancePaise += openingAllocatedOutPaise + explicitAdvanceOutPaise + legacyAdvanceOutPaise;
 
   const net = Math.round(fromPaise(balancePaise) * 100) / 100;
   const receivable = Math.max(0, net);
@@ -249,6 +298,6 @@ export function computePartyBalance(
     invoiceUnpaid: Math.round(fromPaise(unpaidInvoicesPaise) * 100) / 100,
     creditNotes: Math.round(fromPaise(unpaidCreditNotesPaise) * 100) / 100,
     receipts: Math.round(fromPaise(receiptsPaise) * 100) / 100,
-    advances: Math.round(fromPaise(explicitAdvanceInPaise + legacyAdvanceInPaise) * 100) / 100,
+    advances: Math.round(fromPaise(advancesInPaise) * 100) / 100,
   };
 }
