@@ -359,6 +359,18 @@ export function parseSplitsFromPurchase(
   ];
 }
 
+const GENERATED_SPLIT_NOTE_SEGMENT_RE = /^(?:Split Payment\s*[—–:-]|Split:\s*)/i;
+
+/**
+ * Returns true when `notes` contains a generated "Split Payment — ..." / "Split: ..." segment.
+ */
+export function hasGeneratedSplitNote(notes: string | undefined): boolean {
+  if (!notes) return false;
+  return notes
+    .split(/\s*\|\s*|\r?\n/)
+    .some((p) => GENERATED_SPLIT_NOTE_SEGMENT_RE.test(p.trim()));
+}
+
 /**
  * Removes generated "Split Payment — ..." / "Split: ..." segments from notes
  * while preserving any unrelated user-entered note lines/segments.
@@ -368,12 +380,7 @@ export function stripGeneratedSplitNote(notes: string | undefined): string | und
   const parts = notes
     .split(/\s*\|\s*|\r?\n/)
     .map((p) => p.trim())
-    .filter(
-      (p) =>
-        p.length > 0 &&
-        !/^Split Payment\s*[—:-]/i.test(p) &&
-        !/^Split:\s*/i.test(p)
-    );
+    .filter((p) => p.length > 0 && !GENERATED_SPLIT_NOTE_SEGMENT_RE.test(p));
   return parts.length > 0 ? parts.join(' | ') : undefined;
 }
 

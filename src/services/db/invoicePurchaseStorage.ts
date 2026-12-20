@@ -235,8 +235,8 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
         summary = `Updated invoice #${invoice.invoiceNumber} for ${invoice.partyName}`;
       }
     }
-    auditTrail
-      .logEvent({
+    try {
+      const logResult = auditTrail.logEvent({
         userId: auditUser.userId,
         userName: auditUser.userName,
         userRole: auditUser.userRole,
@@ -246,8 +246,13 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
         previousSnapshot: prevInvoice ? JSON.parse(JSON.stringify(prevInvoice)) : undefined,
         newSnapshot: JSON.parse(JSON.stringify(invoice)),
         summary,
-      })
-      .catch((err) => console.error('Audit log failed for saveInvoice:', err));
+      });
+      void Promise.resolve(logResult).catch((err) =>
+        console.error('Audit log failed for saveInvoice:', err)
+      );
+    } catch (err) {
+      console.error('Audit log failed synchronously for saveInvoice:', err);
+    }
 
     this.notifyListeners();
   }

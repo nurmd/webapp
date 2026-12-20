@@ -60,12 +60,15 @@ import { db } from '../services/db.ts';
 import { auditTrail } from '../services/auditTrail.ts';
 import {
   derivePaymentSettlement,
+  hasGeneratedSplitNote,
   stripGeneratedSplitNote,
 } from '../core/accounting/paymentSplitUtils.ts';
+import { threeWayMerge } from '../core/sync/threeWayMerge.ts';
 import { createSalesInvoiceVoucher } from '../core/accounting/ledger.ts';
 import { computePartyBalance } from '../core/accounting/partyBalance.ts';
 import {
   CREDIT_INVOICE_STALE_TENDER_REPAIR_MARKER_KEY,
+  CREDIT_INVOICE_STALE_TENDER_REPAIR_V1_MARKER_KEY,
   runCreditInvoiceStaleTenderRepair,
 } from '../services/db/creditInvoiceStaleTenderRepair.ts';
 import type { Party } from '../models/party.ts';
@@ -298,9 +301,9 @@ describe('runCreditInvoiceStaleTenderRepair (Suresh & Rita fixtures)', () => {
 
   it('repairs only stale-tender UNPAID credit invoices, moves Suresh 2525 -> 2975, rebooks VCH-SAL, leaves Rita CN split untouched, and is idempotent', () => {
     const suresh = makeParty('PTY-SURESH', 'Suresh');
-    const raslia = makeParty('PTY-RASLIA', 'Rita');
+    const rita = makeParty('PTY-RITA', 'Rita');
     db.saveParty(suresh);
-    db.saveParty(raslia);
+    db.saveParty(rita);
 
     // Other legitimate unpaid bill for Suresh (2525)
     const sureshOther = makeInvoice(suresh, {
@@ -340,8 +343,8 @@ describe('runCreditInvoiceStaleTenderRepair (Suresh & Rita fixtures)', () => {
     });
 
     // Rita legitimate CREDIT_NOTE split invoice (must NOT be touched)
-    const rasliaInv = makeInvoice(raslia, {
-      id: 'INV-RASLIA-0037',
+    const ritaInv = makeInvoice(rita, {
+      id: 'INV-RITA-0037',
       invoiceNumber: 'INV/26-27/0037',
       grandTotal: 800,
       paidAmount: 0,
@@ -367,7 +370,7 @@ describe('runCreditInvoiceStaleTenderRepair (Suresh & Rita fixtures)', () => {
 
     db.saveInvoice(sureshOther, { skipSettlementDerivation: true, skipParentReconciliation: true });
     db.saveInvoice(sureshBad, { skipSettlementDerivation: true, skipParentReconciliation: true });
-    db.saveInvoice(rasliaInv, { skipSettlementDerivation: true, skipParentReconciliation: true });
+    db.saveInvoice(ritaInv, { skipSettlementDerivation: true, skipParentReconciliation: true });
     db.saveInvoice(cancelledBad, { skipSettlementDerivation: true, skipParentReconciliation: true });
     db.saveVoucher(badVoucher);
 
@@ -396,7 +399,7 @@ describe('runCreditInvoiceStaleTenderRepair (Suresh & Rita fixtures)', () => {
     expect(fixedInv.paidAmount).toBe(0);
     expect(fixedInv.balanceAmount).toBe(450);
     expect(fixedInv.paymentSplits).toMatchObject([{ id: 'split-credit', mode: 'CREDIT', amount: 450 }]);
-    expect(fixedInv.notes).toBeUndefined();
+    expect(fixedInv.notes).toBe('');
 
     // Rebooked voucher debits Suresh 450, credits ACC_SALES 450, no ACC_CASH
     const fixedVch = db.getVouchers().find((v) => v.id === 'VCH-SAL-INV-2627-2026-6264')!;
@@ -411,9 +414,9 @@ describe('runCreditInvoiceStaleTenderRepair (Suresh & Rita fixtures)', () => {
     ).toBe(2975);
 
     // Rita CREDIT_NOTE split invoice untouched
-    const rasliaAfter = db.getInvoices().find((i) => i.id === 'INV-RASLIA-0037')!;
-    expect(rasliaAfter.paymentSplits).toMatchObject([{ id: 's-cn', mode: 'CREDIT_NOTE', amount: 300 }]);
-    expect(rasliaAfter.notes).toBe('CN link');
+    const ritaAfter = db.getInvoices().find((i) => i.id === 'INV-RITA-0037')!;
+    expect(ritaAfter.paymentSplits).toMatchObject([{ id: 's-cn', mode: 'CREDIT_NOTE', amount: 300 }]);
+    expect(ritaAfter.notes).toBe('CN link');
 
     // Cancelled invoice untouched
     const cancelledAfter = db.getInvoices().find((i) => i.id === 'INV-CANCELLED-BAD')!;
@@ -441,5 +444,203 @@ describe('runCreditInvoiceStaleTenderRepair (Suresh & Rita fixtures)', () => {
       affectedPartyIds: [],
     });
     expect(auditSpy).not.toHaveBeenCalled();
+  });
+
+  it('v2 strips surviving generated split notes on already-credit invoices without touching splits, voucher, or balance', () => {
+    const suresh = makeParty('PTY-SURESH', 'Suresh');
+    db.saveParty(suresh);
+
+    const priorTimestamp = '2026-12-20T10:56:18.564Z';
+    const noteOnlyInv = makeInvoice(suresh, {
+      id: 'INV-2627-2026-6264',
+      invoiceNumber: 'INV-2627-2026-6264',
+      date: '2026-10-10',
+      grandTotal: 450,
+      paidAmount: 0,
+      balanceAmount: 450,
+      paymentStatus: 'UNPAID',
+      paymentMode: 'CREDIT',
+      paymentSplits: [{ id: 'custom-credit-1', mode: 'CREDIT', amount: 450 }],
+      notes: 'Split Payment — Cash ₹450',
+      updatedAt: priorTimestamp,
+    });
+
+    const mixedNoteInv = makeInvoice(suresh, {
+      id: 'INV-MIXED-NOTE',
+      invoiceNumber: 'INV-MIXED-NOTE',
+      date: '2026-10-11',
+      grandTotal: 300,
+      paidAmount: 0,
+      balanceAmount: 300,
+      paymentStatus: 'UNPAID',
+      paymentMode: 'CREDIT',
+      paymentSplits: [{ id: 'split-credit', mode: 'CREDIT', amount: 300 }],
+      notes: 'Call before delivery | Split Payment — Cash ₹300',
+      updatedAt: priorTimestamp,
+    });
+
+    const userNoteOnlyInv = makeInvoice(suresh, {
+      id: 'INV-USER-NOTE',
+      invoiceNumber: 'INV-USER-NOTE',
+      date: '2026-10-12',
+      grandTotal: 200,
+      paidAmount: 0,
+      balanceAmount: 200,
+      paymentStatus: 'UNPAID',
+      paymentMode: 'CREDIT',
+      paymentSplits: [{ id: 'split-credit', mode: 'CREDIT', amount: 200 }],
+      notes: '  Keep this user note  ',
+      updatedAt: priorTimestamp,
+    });
+
+    const salesVoucher = createSalesInvoiceVoucher({
+      id: 'VCH-SAL-INV-2627-2026-6264',
+      invoiceNumber: noteOnlyInv.invoiceNumber,
+      date: noteOnlyInv.date,
+      customerName: suresh.name,
+      customerId: suresh.id,
+      taxableAmount: 450,
+      grandTotal: 450,
+      isCashSale: false,
+      paymentSplits: noteOnlyInv.paymentSplits,
+    });
+
+    db.saveInvoice(noteOnlyInv, { skipSettlementDerivation: true, skipParentReconciliation: true });
+    db.saveInvoice(mixedNoteInv, { skipSettlementDerivation: true, skipParentReconciliation: true });
+    db.saveInvoice(userNoteOnlyInv, { skipSettlementDerivation: true, skipParentReconciliation: true });
+    db.saveVoucher(salesVoucher);
+
+    // Seed v1 marker to prove v1 alone does NOT block v2
+    testStorage.setItem(CREDIT_INVOICE_STALE_TENDER_REPAIR_V1_MARKER_KEY, '2026-12-20T10:56:18.564Z');
+    const balanceBefore = db.getParties().find((p) => p.id === suresh.id)!.currentBalance;
+    const voucherBefore = JSON.stringify(db.getVouchers().find((v) => v.id === salesVoucher.id));
+
+    expect(CREDIT_INVOICE_STALE_TENDER_REPAIR_MARKER_KEY).toBe(
+      'gst_credit_invoice_stale_tender_repair_v2'
+    );
+    expect(hasGeneratedSplitNote('Split Payment — Cash ₹450')).toBe(true);
+    expect(hasGeneratedSplitNote('  Keep this user note  ')).toBe(false);
+
+    const report = runCreditInvoiceStaleTenderRepair();
+    expect(report).toEqual({
+      skipped: false,
+      invoicesRepaired: 2,
+      vouchersRebooked: 0,
+      repairedInvoiceIds: ['INV-MIXED-NOTE', 'INV-2627-2026-6264'],
+      affectedPartyIds: [],
+    });
+
+    const fixed1 = db.getInvoices().find((i) => i.id === 'INV-2627-2026-6264')!;
+    expect(fixed1.notes).toBe('');
+    expect(fixed1.paymentSplits).toMatchObject([{ id: 'custom-credit-1', mode: 'CREDIT', amount: 450 }]);
+    expect(Date.parse(fixed1.updatedAt)).toBeGreaterThan(Date.parse(priorTimestamp));
+
+    const fixed2 = db.getInvoices().find((i) => i.id === 'INV-MIXED-NOTE')!;
+    expect(fixed2.notes).toBe('Call before delivery');
+    expect(Date.parse(fixed2.updatedAt)).toBeGreaterThan(Date.parse(priorTimestamp));
+
+    const untouched = db.getInvoices().find((i) => i.id === 'INV-USER-NOTE')!;
+    expect(untouched.notes).toBe('  Keep this user note  ');
+    expect(untouched.updatedAt).toBe(priorTimestamp);
+
+    // Voucher and balance completely untouched
+    expect(JSON.stringify(db.getVouchers().find((v) => v.id === salesVoucher.id))).toBe(voucherBefore);
+    expect(db.getParties().find((p) => p.id === suresh.id)!.currentBalance).toBe(balanceBefore);
+
+    // Second run is skipped (idempotent)
+    const report2 = runCreditInvoiceStaleTenderRepair();
+    expect(report2).toEqual({
+      skipped: true,
+      invoicesRepaired: 0,
+      vouchersRebooked: 0,
+      repairedInvoiceIds: [],
+      affectedPartyIds: [],
+    });
+  });
+
+  it('still records the v2 marker when auditTrail.logEvent throws synchronously', () => {
+    const suresh = makeParty('PTY-SURESH', 'Suresh');
+    db.saveParty(suresh);
+    const badInv = makeInvoice(suresh, {
+      id: 'INV-AUDIT-THROW',
+      invoiceNumber: 'INV-AUDIT-THROW',
+      grandTotal: 450,
+      paidAmount: 0,
+      balanceAmount: 450,
+      paymentStatus: 'UNPAID',
+      paymentMode: 'CREDIT',
+      paymentSplits: [{ id: 'split-credit', mode: 'CREDIT', amount: 450 }],
+      notes: 'Split Payment — Cash ₹450',
+    });
+    db.saveInvoice(badInv, { skipSettlementDerivation: true, skipParentReconciliation: true });
+
+    vi.spyOn(auditTrail, 'logEvent').mockImplementation(() => {
+      throw new Error('audit sink unavailable');
+    });
+
+    const report = runCreditInvoiceStaleTenderRepair();
+    expect(report.invoicesRepaired).toBe(1);
+    expect(testStorage.getItem(CREDIT_INVOICE_STALE_TENDER_REPAIR_MARKER_KEY)).toBeTruthy();
+    expect(db.getInvoices().find((i) => i.id === 'INV-AUDIT-THROW')!.notes).toBe('');
+
+    // Does not re-run forever
+    expect(runCreditInvoiceStaleTenderRepair().skipped).toBe(true);
+  });
+
+  it('threeWayMerge preserves repaired credit fields and never silently reintroduces stale split notes', () => {
+    const oldDoc: Record<string, unknown> = {
+      id: 'INV-2627-2026-6264',
+      paymentMode: 'CASH',
+      paymentStatus: 'PAID',
+      paidAmount: 450,
+      balanceAmount: 0,
+      paymentSplits: [{ id: 's-cash', mode: 'CASH', amount: 450, accountId: 'ACC_CASH' }],
+      notes: 'Split Payment — Cash ₹450',
+      updatedAt: '2026-10-10T10:00:00.000Z',
+    };
+    const repairedLocalWithEmptyNote: Record<string, unknown> = {
+      id: 'INV-2627-2026-6264',
+      paymentMode: 'CREDIT',
+      paymentStatus: 'UNPAID',
+      paidAmount: 0,
+      balanceAmount: 450,
+      paymentSplits: [{ id: 'split-credit', mode: 'CREDIT', amount: 450 }],
+      notes: '',
+      updatedAt: '2026-12-20T11:40:00.000Z',
+    };
+    const repairedLocalWithoutNote: Record<string, unknown> = {
+      id: 'INV-2627-2026-6264',
+      paymentMode: 'CREDIT',
+      paymentStatus: 'UNPAID',
+      paidAmount: 0,
+      balanceAmount: 450,
+      paymentSplits: [{ id: 'split-credit', mode: 'CREDIT', amount: 450 }],
+      updatedAt: '2026-12-20T11:40:00.000Z',
+    };
+
+    // Case 1: base = remote = old invoice, local = v2 repaired (notes: '')
+    const res1 = threeWayMerge(oldDoc, repairedLocalWithEmptyNote, oldDoc);
+    expect(res1.conflictingFields).toEqual([]);
+    expect(res1.merged).not.toBeNull();
+    expect(res1.merged!.paymentMode).toBe('CREDIT');
+    expect(res1.merged!.paymentStatus).toBe('UNPAID');
+    expect(res1.merged!.paidAmount).toBe(0);
+    expect(res1.merged!.balanceAmount).toBe(450);
+    expect(res1.merged!.paymentSplits).toEqual([{ id: 'split-credit', mode: 'CREDIT', amount: 450 }]);
+    expect(res1.merged!.notes).toBe('');
+    expect(res1.merged!.updatedAt).toBe('2026-12-20T11:40:00.000Z');
+
+    // Case 2: base = remote = old invoice, local = repaired with notes omitted
+    const res2 = threeWayMerge(oldDoc, repairedLocalWithoutNote, oldDoc);
+    expect(res2.conflictingFields).toEqual([]);
+    expect(res2.merged).not.toBeNull();
+    expect(res2.merged!.notes).toBeUndefined();
+
+    // Case 3: base lacked notes, remote added stale split note, local explicitly stripped to ''
+    const baseNoNotes: Record<string, unknown> = { ...oldDoc };
+    delete baseNoNotes.notes;
+    const res3 = threeWayMerge(baseNoNotes, repairedLocalWithEmptyNote, oldDoc);
+    expect(res3.merged).toBeNull();
+    expect(res3.conflictingFields).toContain('notes');
   });
 });
