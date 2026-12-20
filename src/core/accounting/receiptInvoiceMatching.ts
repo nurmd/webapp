@@ -249,35 +249,70 @@ function matchOneToOneByExactPaise(
   return { matchedVoucherIds, matchedDocumentIds };
 }
 
+export interface UnallocatedReceiptMatchResult {
+  matchedReceiptIds: Set<string>;
+  matchedInvoiceIds: Set<string>;
+  /**
+   * Per-invoice matched paid reduction in paise (whole-paid, split, and pool matches).
+   * Capped so `allocated + matchedPaidByInvoiceId` never exceeds `getInvoiceNonCnPaidPaise(inv)`.
+   */
+  matchedPaidByInvoiceId: Map<string, number>;
+}
+
+interface InvoiceSplitCandidate {
+  key: string;
+  invoiceId: string;
+  date: string;
+  dateMs: number;
+  paise: number;
+  splitIndex: number;
+}
+
 /**
  * Conservative one-to-one matcher linking unallocated receipt vouchers
- * (no paymentAllocations entries) to active paid sales invoices with the exact
- * same paid amount in paise, preferring the smallest absolute date difference.
+ * (no paymentAllocations entries) to active paid sales invoices:
+ *  0. Exact whole-paid unvouchered amount match (nearest date, one-to-one).
+ *  A. Exact single non-credit payment-split match (invoice dated <= receipt date,
+ *     nearest date, deterministic tie-break by invoice id then split index).
+ *  B. Exact pool-sum match against all remaining unvouchered invoice paid
+ *     remainders dated <= receipt date (deterministic fixed-point loop).
  *
- * Prevents an unallocated receipt that represents an invoice's own payment
- * from being double-counted as a customer advance.
+ * Prevents unallocated receipts that represent invoice/split payments from
+ * being double-counted as customer advances.
  */
 export function matchUnallocatedReceipts(
   invoices: Invoice[],
   receipts: Voucher[]
-): { matchedReceiptIds: Set<string>; matchedInvoiceIds: Set<string> } {
+): UnallocatedReceiptMatchResult {
   const allocatedByInvId = getVoucherAllocatedPaiseByDocumentId(receipts, 'RECEIPT', ['INVOICE']);
-  const eligibleInvoices = invoices
-    .filter(
-      (inv) =>
-        !inv.isCancelled &&
-        inv.invoiceType !== 'ESTIMATE' &&
-        inv.invoiceType !== 'SALES_ORDER' &&
-        inv.invoiceType !== 'DELIVERY_CHALLAN' &&
-        inv.invoiceType !== 'CREDIT_NOTE' &&
-        Boolean(inv.date)
-    )
-    .map((inv) => ({
-      id: inv.id,
-      date: inv.date,
-      paise: Math.max(0, getInvoiceNonCnPaidPaise(inv) - (allocatedByInvId.get(inv.id) || 0)),
-    }))
-    .filter((doc) => doc.paise > 0);
+  const activeInvoices = invoices.filter(
+    (inv) =>
+      !inv.isCancelled &&
+      inv.invoiceType !== 'ESTIMATE' &&
+      inv.invoiceType !== 'SALES_ORDER' &&
+      inv.invoiceType !== 'DELIVERY_CHALLAN' &&
+      inv.invoiceType !== 'CREDIT_NOTE' &&
+      Boolean(inv.date)
+  );
+
+  const remainingByInvId = new Map<string, number>();
+  const matchedPaidByInvoiceId = new Map<string, number>();
+  const eligibleInvoices: DatedPaiseItem[] = [];
+
+  for (const inv of activeInvoices) {
+    const remainingPaise = Math.max(
+      0,
+      getInvoiceNonCnPaidPaise(inv) - (allocatedByInvId.get(inv.id) || 0)
+    );
+    remainingByInvId.set(inv.id, remainingPaise);
+    if (remainingPaise > 0) {
+      eligibleInvoices.push({
+        id: inv.id,
+        date: inv.date,
+        paise: remainingPaise,
+      });
+    }
+  }
 
   const eligibleReceipts = receipts
     .filter((v) => isEligibleUnallocatedVoucher(v, 'RECEIPT'))
@@ -287,14 +322,135 @@ export function matchUnallocatedReceipts(
       paise: toPaise(Number(v.totalAmount) || 0),
     }));
 
+  // Pass 0: existing exact whole-paid match (nearest date, strictly one-to-one)
   const { matchedVoucherIds, matchedDocumentIds } = matchOneToOneByExactPaise(
     eligibleInvoices,
     eligibleReceipts
   );
 
+  for (const invId of matchedDocumentIds) {
+    const fullRemaining = remainingByInvId.get(invId) || 0;
+    if (fullRemaining > 0) {
+      matchedPaidByInvoiceId.set(invId, fullRemaining);
+    }
+    remainingByInvId.set(invId, 0);
+  }
+
+  // Build non-credit payment split candidates for Step A
+  const splitCandidates: InvoiceSplitCandidate[] = [];
+  for (const inv of activeInvoices) {
+    if (!Array.isArray(inv.paymentSplits) || inv.paymentSplits.length === 0) continue;
+    const invDateMs = parseCalendarDateMs(inv.date);
+    if (!Number.isFinite(invDateMs)) continue;
+    for (let idx = 0; idx < inv.paymentSplits.length; idx += 1) {
+      const split = inv.paymentSplits[idx];
+      if (!split || split.mode === 'CREDIT' || split.mode === 'CREDIT_NOTE') continue;
+      const splitPaise = toPaise(Number(split.amount) || 0);
+      if (splitPaise <= 0) continue;
+      splitCandidates.push({
+        key: `${inv.id}#${idx}`,
+        invoiceId: inv.id,
+        date: inv.date,
+        dateMs: invDateMs,
+        paise: splitPaise,
+        splitIndex: idx,
+      });
+    }
+  }
+
+  const sortedUnmatchedReceipts = (): DatedPaiseItem[] =>
+    eligibleReceipts
+      .filter((v) => !matchedVoucherIds.has(v.id))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+
+  const usedSplitKeys = new Set<string>();
+  const maxIterations = Math.max(1, eligibleReceipts.length + 1);
+
+  for (let iter = 0; iter < maxIterations; iter += 1) {
+    let madeProgress = false;
+
+    // Step A: exact single non-credit split match (invoice.date <= receipt.date)
+    for (const vch of sortedUnmatchedReceipts()) {
+      const vchMs = parseCalendarDateMs(vch.date);
+      if (!Number.isFinite(vchMs)) continue;
+
+      let best: { candidate: InvoiceSplitCandidate; diffMs: number } | null = null;
+      for (const candidate of splitCandidates) {
+        if (usedSplitKeys.has(candidate.key)) continue;
+        if (candidate.paise !== vch.paise) continue;
+        if (candidate.dateMs > vchMs) continue;
+        const remaining = remainingByInvId.get(candidate.invoiceId) || 0;
+        if (remaining < candidate.paise) continue;
+
+        const diffMs = vchMs - candidate.dateMs;
+        if (
+          !best ||
+          diffMs < best.diffMs ||
+          (diffMs === best.diffMs &&
+            (candidate.invoiceId.localeCompare(best.candidate.invoiceId) < 0 ||
+              (candidate.invoiceId === best.candidate.invoiceId &&
+                candidate.splitIndex < best.candidate.splitIndex)))
+        ) {
+          best = { candidate, diffMs };
+        }
+      }
+
+      if (best) {
+        const { invoiceId, key, paise } = best.candidate;
+        const remaining = remainingByInvId.get(invoiceId) || 0;
+        const newRemaining = Math.max(0, remaining - paise);
+        usedSplitKeys.add(key);
+        matchedVoucherIds.add(vch.id);
+        remainingByInvId.set(invoiceId, newRemaining);
+        matchedPaidByInvoiceId.set(
+          invoiceId,
+          (matchedPaidByInvoiceId.get(invoiceId) || 0) + paise
+        );
+        if (newRemaining === 0) {
+          matchedDocumentIds.add(invoiceId);
+        }
+        madeProgress = true;
+      }
+    }
+
+    // Step B: exact pool-sum match over remaining invoices dated <= receipt.date
+    for (const vch of sortedUnmatchedReceipts()) {
+      const vchMs = parseCalendarDateMs(vch.date);
+      if (!Number.isFinite(vchMs)) continue;
+
+      const poolInvoices: Array<{ id: string; remaining: number }> = [];
+      let poolSumPaise = 0;
+      for (const inv of activeInvoices) {
+        const invMs = parseCalendarDateMs(inv.date);
+        if (!Number.isFinite(invMs) || invMs > vchMs) continue;
+        const remaining = remainingByInvId.get(inv.id) || 0;
+        if (remaining > 0) {
+          poolInvoices.push({ id: inv.id, remaining });
+          poolSumPaise += remaining;
+        }
+      }
+
+      if (poolSumPaise > 0 && poolSumPaise === vch.paise) {
+        matchedVoucherIds.add(vch.id);
+        for (const item of poolInvoices) {
+          remainingByInvId.set(item.id, 0);
+          matchedPaidByInvoiceId.set(
+            item.id,
+            (matchedPaidByInvoiceId.get(item.id) || 0) + item.remaining
+          );
+          matchedDocumentIds.add(item.id);
+        }
+        madeProgress = true;
+      }
+    }
+
+    if (!madeProgress) break;
+  }
+
   return {
     matchedReceiptIds: matchedVoucherIds,
     matchedInvoiceIds: matchedDocumentIds,
+    matchedPaidByInvoiceId,
   };
 }
 

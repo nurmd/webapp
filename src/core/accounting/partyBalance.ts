@@ -136,8 +136,8 @@ export function computePartyBalance(
     ['PURCHASE', 'CREDIT_NOTE']
   );
 
-  // Conservative exact same-day/same-paise matching for unallocated vouchers against unvouchered paid amounts
-  const { matchedReceiptIds, matchedInvoiceIds } = matchUnallocatedReceipts(
+  // Conservative exact/split/pool matching for unallocated vouchers against unvouchered paid amounts
+  const { matchedReceiptIds, matchedInvoiceIds, matchedPaidByInvoiceId } = matchUnallocatedReceipts(
     partyInvoices,
     partyReceipts
   );
@@ -194,9 +194,10 @@ export function computePartyBalance(
       unpaidCreditNotesPaise += toPaise(unpaid);
     } else {
       const allocatedPaise = allocatedInByDocId.get(inv.id) || 0;
+      const matchedReductionPaise = matchedPaidByInvoiceId.get(inv.id) || 0;
       const directPaidPaise = matchedInvoiceIds.has(inv.id)
         ? 0
-        : Math.max(0, paidPaise - allocatedPaise);
+        : Math.max(0, paidPaise - allocatedPaise - matchedReductionPaise);
       balancePaise += grandTotalPaise - directPaidPaise;
       unpaidInvoicesPaise += toPaise(unpaid);
     }
