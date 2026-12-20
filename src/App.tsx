@@ -49,6 +49,7 @@ import { BankAccount, CashBankTransaction } from './models/bankAccount.ts';
 import { rbac, UserProfile } from './services/rbac.ts';
 import { runAccountAttributionMigration, ensurePrimaryBankDefault } from './services/db/accountAttributionMigration.ts';
 import { runAllocationBalanceRepair } from './services/db/allocationBalanceRepair.ts';
+import { runCreditInvoiceStaleTenderRepair } from './services/db/creditInvoiceStaleTenderRepair.ts';
 import { runSplitAccountConsistencyRepair } from './services/db/splitAccountConsistencyRepair.ts';
 import { updateService, AppReleaseInfo, CURRENT_APP_VERSION } from './services/updateService.ts';
 import {
@@ -441,6 +442,7 @@ export const App: React.FC = () => {
       runAccountAttributionMigration();
       ensurePrimaryBankDefault();
       runAllocationBalanceRepair();
+      runCreditInvoiceStaleTenderRepair();
       runSplitAccountConsistencyRepair();
     } catch (err) {
       console.warn('Failed to run account attribution migration on startup:', err);
@@ -742,6 +744,9 @@ export const App: React.FC = () => {
       return;
     }
 
+    // Use the settlement-normalized persisted invoice so edits to CREDIT never leak stale tenders into VCH-SAL
+    const savedInvoice = db.getInvoices().find((i) => i.id === newInvoice.id) || newInvoice;
+
     // Auto-create Double-Entry Accounting Voucher for Sales (only for taxable sales, not quotes or orders)
     const existingVoucher = db.getVouchers().find(
       (v) =>
@@ -749,25 +754,25 @@ export const App: React.FC = () => {
         !v.isCancelled &&
         v.voucherType === 'SALES' &&
         !v.voucherNumber.startsWith('VCH-REV-') &&
-        (v.referenceNo === newInvoice.invoiceNumber || v.voucherNumber === `VCH-SAL-${newInvoice.invoiceNumber}`)
+        (v.referenceNo === savedInvoice.invoiceNumber || v.voucherNumber === `VCH-SAL-${savedInvoice.invoiceNumber}`)
     );
 
-    if (!isOrderOrEstimate && !newInvoice.isCancelled) {
+    if (!isOrderOrEstimate && !savedInvoice.isCancelled) {
       const voucher = createSalesInvoiceVoucher({
         id: existingVoucher?.id,
-        invoiceNumber: newInvoice.invoiceNumber,
-        date: newInvoice.date,
-        customerName: newInvoice.partyName,
-        customerId: newInvoice.partyId || 'ACC_CASH',
-        taxableAmount: newInvoice.totalTaxableAmount,
-        cgstAmount: newInvoice.totalCgst,
-        sgstAmount: newInvoice.totalSgst,
-        igstAmount: newInvoice.totalIgst,
-        cessAmount: newInvoice.totalCess,
-        grandTotal: newInvoice.grandTotal,
-        isCashSale: newInvoice.paymentMode === 'CASH',
-        roundOff: newInvoice.roundOff,
-        paymentSplits: newInvoice.paymentSplits,
+        invoiceNumber: savedInvoice.invoiceNumber,
+        date: savedInvoice.date,
+        customerName: savedInvoice.partyName,
+        customerId: savedInvoice.partyId || 'ACC_CASH',
+        taxableAmount: savedInvoice.totalTaxableAmount,
+        cgstAmount: savedInvoice.totalCgst,
+        sgstAmount: savedInvoice.totalSgst,
+        igstAmount: savedInvoice.totalIgst,
+        cessAmount: savedInvoice.totalCess,
+        grandTotal: savedInvoice.grandTotal,
+        isCashSale: savedInvoice.paymentMode === 'CASH',
+        roundOff: savedInvoice.roundOff,
+        paymentSplits: savedInvoice.paymentSplits,
       });
       db.saveVoucher(voucher);
     } else if (existingVoucher) {
@@ -885,7 +890,7 @@ export const App: React.FC = () => {
         // Only reconcile/create/update/reverse source vouchers when paymentChanged is true
         if (existingSourceVoucher) {
           reconcileInvoiceSourceVoucher({
-            newInvoice,
+            newInvoice: savedInvoice,
             existingSourceVoucher,
             otherActiveLinked,
             otherAllocatedTotal,
@@ -897,20 +902,20 @@ export const App: React.FC = () => {
       // If !options?.paymentChanged and not cancelled/order: plain save leaves linked vouchers untouched
     }
 
-    if (newInvoice.partyId) {
-      db.recalculatePartyBalance(newInvoice.partyId);
+    if (savedInvoice.partyId) {
+      db.recalculatePartyBalance(savedInvoice.partyId);
     }
     if (partyMovedWithPayments) {
-      showToast(`Invoice party updated to ${newInvoice.partyName} and linked payments reassigned.`);
+      showToast(`Invoice party updated to ${savedInvoice.partyName} and linked payments reassigned.`);
     }
     setIsStandardInvoiceOpen(false);
     setIsTableGridInvoiceOpen(false);
     setEditingInvoice(null);
     if (options?.openPrint) {
-      setPrintInvoice(newInvoice);
+      setPrintInvoice(savedInvoice);
     }
     if (options?.openPreview !== false) {
-      setPreviewInvoice(newInvoice);
+      setPreviewInvoice(savedInvoice);
     }
   }, [showToast]);
 

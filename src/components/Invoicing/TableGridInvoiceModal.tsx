@@ -7,7 +7,11 @@ import { normalizeInvoiceLineItem, RawLineItem, derivePaymentStatus } from '../.
 import { addDaysToISODate, todayLocalISODate } from '../../core/utils/localDate.ts';
 import { SYSTEM_WALK_IN_PARTY_ID, SYSTEM_WALK_IN_PARTY_NAME } from '../../core/utils/systemParties.ts';
 import { exclusiveFromInclusive, inclusiveFromExclusive } from '../../core/gst/pricing.ts';
-import { parseSplitsFromInvoice, formatSplitNotes } from '../../core/accounting/paymentSplitUtils.ts';
+import {
+  parseSplitsFromInvoice,
+  formatSplitNotes,
+  stripGeneratedSplitNote,
+} from '../../core/accounting/paymentSplitUtils.ts';
 import { calculateInvoice } from '../../core/gst/calculator.ts';
 import { validateSingleInvoice } from '../../core/gst/gstrValidator.ts';
 import { amountInWords } from '../../core/utils/currencyWords.ts';
@@ -1289,7 +1293,10 @@ export const TableGridInvoiceModal: React.FC<TableGridInvoiceModalProps> = ({
 
     const isMultiTender = nonCreditSplits.length > 1;
     const splitNote = isMultiTender ? formatSplitNotes(paymentSplits, balanceDue) : '';
-    const paymentNotes = splitNote || initialInvoice?.notes;
+    const paymentNotes =
+      autoPaymentStatus === 'UNPAID'
+        ? stripGeneratedSplitNote(initialInvoice?.notes)
+        : splitNote || initialInvoice?.notes;
 
     return {
       paymentMode: resolvedPaymentMode,

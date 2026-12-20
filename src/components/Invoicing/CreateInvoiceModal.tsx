@@ -324,9 +324,9 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
       grandTotal: finalizedTotals.grandTotal,
       amountInWords: amountInWords(finalizedTotals.grandTotal),
       paymentMode,
-      paymentStatus: 'PAID',
-      paidAmount: finalizedTotals.grandTotal,
-      balanceAmount: 0,
+      paymentStatus: paymentMode === 'CREDIT' && finalizedTotals.grandTotal > 0 ? 'UNPAID' : 'PAID',
+      paidAmount: paymentMode === 'CREDIT' ? 0 : finalizedTotals.grandTotal,
+      balanceAmount: paymentMode === 'CREDIT' ? finalizedTotals.grandTotal : 0,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };

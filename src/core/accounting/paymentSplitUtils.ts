@@ -360,6 +360,24 @@ export function parseSplitsFromPurchase(
 }
 
 /**
+ * Removes generated "Split Payment — ..." / "Split: ..." segments from notes
+ * while preserving any unrelated user-entered note lines/segments.
+ */
+export function stripGeneratedSplitNote(notes: string | undefined): string | undefined {
+  if (!notes) return notes;
+  const parts = notes
+    .split(/\s*\|\s*|\r?\n/)
+    .map((p) => p.trim())
+    .filter(
+      (p) =>
+        p.length > 0 &&
+        !/^Split Payment\s*[—:-]/i.test(p) &&
+        !/^Split:\s*/i.test(p)
+    );
+  return parts.length > 0 ? parts.join(' | ') : undefined;
+}
+
+/**
  * Creates human-readable notes detailing the split breakdown.
  */
 export function formatSplitNotes(splits: PaymentSplit[], balanceDue: number): string {
@@ -414,6 +432,31 @@ export function derivePaymentSettlement(doc: {
   bankAccounts?: BankAccount[];
 }): DerivedPaymentSettlement {
   const grandTotalPaise = Math.max(0, readPaiseOr(doc, 'grandTotal', 0));
+
+  // Explicit Credit/Unpaid edit wins over any stale non-credit paymentSplits or generated split note
+  const incomingModeUpper = (doc.paymentMode || '').toUpperCase();
+  const isExplicitCredit =
+    incomingModeUpper === 'CREDIT' &&
+    (doc.paymentStatus === 'UNPAID' ||
+      doc.paymentStatus === undefined ||
+      (typeof doc.paidAmount === 'number' && readPaiseOr(doc, 'paidAmount') <= 0));
+
+  if (isExplicitCredit) {
+    return {
+      paidAmount: 0,
+      balanceAmount: fromPaise(grandTotalPaise),
+      paymentStatus: grandTotalPaise <= 0 ? 'PAID' : 'UNPAID',
+      paymentMode: 'CREDIT',
+      paymentSplits: [
+        {
+          id: 'split-credit',
+          mode: 'CREDIT',
+          amount: fromPaise(grandTotalPaise),
+        },
+      ],
+      notes: stripGeneratedSplitNote(doc.notes),
+    };
+  }
 
   // 1. Calculate raw total paid from explicit payment splits if present
   let rawPaidPaise: number;
