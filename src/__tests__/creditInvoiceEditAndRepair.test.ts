@@ -196,11 +196,11 @@ describe('CASH invoice edited to CREDIT rebooks VCH-SAL voucher to party receiva
   });
 
   it('normalizes invoice and replaces existing active VCH-SAL voucher without ACC_CASH debit or duplicates', () => {
-    const subash = makeParty('PTY-SUBASH', 'Subash');
-    db.saveParty(subash);
+    const suresh = makeParty('PTY-SURESH', 'Suresh');
+    db.saveParty(suresh);
 
     // 1. Original CASH sale + VCH-SAL debiting ACC_CASH
-    const cashInv = makeInvoice(subash, {
+    const cashInv = makeInvoice(suresh, {
       id: 'INV-CASH-1',
       invoiceNumber: 'INV-2627-0001',
       grandTotal: 450,
@@ -215,7 +215,7 @@ describe('CASH invoice edited to CREDIT rebooks VCH-SAL voucher to party receiva
       invoiceNumber: cashInv.invoiceNumber,
       date: cashInv.date,
       customerName: cashInv.partyName,
-      customerId: subash.id,
+      customerId: suresh.id,
       taxableAmount: 450,
       grandTotal: 450,
       isCashSale: true,
@@ -282,13 +282,13 @@ describe('CASH invoice edited to CREDIT rebooks VCH-SAL voucher to party receiva
     const vch = activeSalesVouchers[0];
     expect(vch.id).toBe(originalSalesVoucher.id);
     expect(vch.entries.some((e) => e.accountId === 'ACC_CASH')).toBe(false);
-    expect(vch.entries.find((e) => e.accountId === subash.id)?.debit).toBe(450);
+    expect(vch.entries.find((e) => e.accountId === suresh.id)?.debit).toBe(450);
     expect(vch.entries.find((e) => e.accountId === 'ACC_SALES')?.credit).toBe(450);
-    expect(db.recalculatePartyBalance(subash.id)).toBe(450);
+    expect(db.recalculatePartyBalance(suresh.id)).toBe(450);
   });
 });
 
-describe('runCreditInvoiceStaleTenderRepair (Subash & Raslia fixtures)', () => {
+describe('runCreditInvoiceStaleTenderRepair (Suresh & Rita fixtures)', () => {
   beforeEach(() => {
     testStorage.clear();
     inMemoryDocs.clear();
@@ -296,16 +296,16 @@ describe('runCreditInvoiceStaleTenderRepair (Subash & Raslia fixtures)', () => {
     vi.restoreAllMocks();
   });
 
-  it('repairs only stale-tender UNPAID credit invoices, moves Subash 2525 -> 2975, rebooks VCH-SAL, leaves Raslia CN split untouched, and is idempotent', () => {
-    const subash = makeParty('PTY-SUBASH', 'Subash');
-    const raslia = makeParty('PTY-RASLIA', 'Raslia');
-    db.saveParty(subash);
+  it('repairs only stale-tender UNPAID credit invoices, moves Suresh 2525 -> 2975, rebooks VCH-SAL, leaves Rita CN split untouched, and is idempotent', () => {
+    const suresh = makeParty('PTY-SURESH', 'Suresh');
+    const raslia = makeParty('PTY-RASLIA', 'Rita');
+    db.saveParty(suresh);
     db.saveParty(raslia);
 
-    // Other legitimate unpaid bill for Subash (2525)
-    const subashOther = makeInvoice(subash, {
-      id: 'INV-SUBASH-OTHER',
-      invoiceNumber: 'INV-SUBASH-OTHER',
+    // Other legitimate unpaid bill for Suresh (2525)
+    const sureshOther = makeInvoice(suresh, {
+      id: 'INV-SURESH-OTHER',
+      invoiceNumber: 'INV-SURESH-OTHER',
       grandTotal: 2525,
       paidAmount: 0,
       balanceAmount: 2525,
@@ -313,8 +313,8 @@ describe('runCreditInvoiceStaleTenderRepair (Subash & Raslia fixtures)', () => {
       paymentMode: 'CREDIT',
       paymentSplits: [{ id: 'split-credit', mode: 'CREDIT', amount: 2525 }],
     });
-    // Corrupted Subash invoice INV-2627-2026-6264 (skip derivation to seed exact device record)
-    const subashBad = makeInvoice(subash, {
+    // Corrupted Suresh invoice INV-2627-2026-6264 (skip derivation to seed exact device record)
+    const sureshBad = makeInvoice(suresh, {
       id: 'INV-2627-2026-6264',
       invoiceNumber: 'INV-2627-2026-6264',
       date: '2026-10-10',
@@ -329,17 +329,17 @@ describe('runCreditInvoiceStaleTenderRepair (Subash & Raslia fixtures)', () => {
     // Stale VCH-SAL debiting ACC_CASH 450
     const badVoucher = createSalesInvoiceVoucher({
       id: 'VCH-SAL-INV-2627-2026-6264',
-      invoiceNumber: subashBad.invoiceNumber,
-      date: subashBad.date,
-      customerName: subash.name,
-      customerId: subash.id,
+      invoiceNumber: sureshBad.invoiceNumber,
+      date: sureshBad.date,
+      customerName: suresh.name,
+      customerId: suresh.id,
       taxableAmount: 450,
       grandTotal: 450,
       isCashSale: true,
-      paymentSplits: subashBad.paymentSplits,
+      paymentSplits: sureshBad.paymentSplits,
     });
 
-    // Raslia legitimate CREDIT_NOTE split invoice (must NOT be touched)
+    // Rita legitimate CREDIT_NOTE split invoice (must NOT be touched)
     const rasliaInv = makeInvoice(raslia, {
       id: 'INV-RASLIA-0037',
       invoiceNumber: 'INV/26-27/0037',
@@ -353,7 +353,7 @@ describe('runCreditInvoiceStaleTenderRepair (Subash & Raslia fixtures)', () => {
     });
 
     // Cancelled invoice with stale CASH split (must NOT be touched)
-    const cancelledBad = makeInvoice(subash, {
+    const cancelledBad = makeInvoice(suresh, {
       id: 'INV-CANCELLED-BAD',
       invoiceNumber: 'INV-CANCELLED-BAD',
       isCancelled: true,
@@ -365,15 +365,15 @@ describe('runCreditInvoiceStaleTenderRepair (Subash & Raslia fixtures)', () => {
       paymentSplits: [{ id: 'sc', mode: 'CASH', amount: 200, accountId: 'ACC_CASH' }],
     });
 
-    db.saveInvoice(subashOther, { skipSettlementDerivation: true, skipParentReconciliation: true });
-    db.saveInvoice(subashBad, { skipSettlementDerivation: true, skipParentReconciliation: true });
+    db.saveInvoice(sureshOther, { skipSettlementDerivation: true, skipParentReconciliation: true });
+    db.saveInvoice(sureshBad, { skipSettlementDerivation: true, skipParentReconciliation: true });
     db.saveInvoice(rasliaInv, { skipSettlementDerivation: true, skipParentReconciliation: true });
     db.saveInvoice(cancelledBad, { skipSettlementDerivation: true, skipParentReconciliation: true });
     db.saveVoucher(badVoucher);
 
-    // Before repair: Subash erroneously shows 2525 because stale CASH split suppresses the 450
+    // Before repair: Suresh erroneously shows 2525 because stale CASH split suppresses the 450
     expect(
-      computePartyBalance(subash, { invoices: db.getInvoices(), vouchers: db.getVouchers() }).net
+      computePartyBalance(suresh, { invoices: db.getInvoices(), vouchers: db.getVouchers() }).net
     ).toBe(2525);
 
     const auditSpy = vi.spyOn(auditTrail, 'logEvent');
@@ -384,12 +384,12 @@ describe('runCreditInvoiceStaleTenderRepair (Subash & Raslia fixtures)', () => {
       invoicesRepaired: 1,
       vouchersRebooked: 1,
       repairedInvoiceIds: ['INV-2627-2026-6264'],
-      affectedPartyIds: ['PTY-SUBASH'],
+      affectedPartyIds: ['PTY-SURESH'],
     });
     expect(auditSpy).toHaveBeenCalled();
     expect(testStorage.getItem(CREDIT_INVOICE_STALE_TENDER_REPAIR_MARKER_KEY)).toBeTruthy();
 
-    // Repaired Subash invoice
+    // Repaired Suresh invoice
     const fixedInv = db.getInvoices().find((i) => i.id === 'INV-2627-2026-6264')!;
     expect(fixedInv.paymentMode).toBe('CREDIT');
     expect(fixedInv.paymentStatus).toBe('UNPAID');
@@ -398,19 +398,19 @@ describe('runCreditInvoiceStaleTenderRepair (Subash & Raslia fixtures)', () => {
     expect(fixedInv.paymentSplits).toMatchObject([{ id: 'split-credit', mode: 'CREDIT', amount: 450 }]);
     expect(fixedInv.notes).toBeUndefined();
 
-    // Rebooked voucher debits Subash 450, credits ACC_SALES 450, no ACC_CASH
+    // Rebooked voucher debits Suresh 450, credits ACC_SALES 450, no ACC_CASH
     const fixedVch = db.getVouchers().find((v) => v.id === 'VCH-SAL-INV-2627-2026-6264')!;
     expect(fixedVch.entries.some((e) => e.accountId === 'ACC_CASH')).toBe(false);
-    expect(fixedVch.entries.find((e) => e.accountId === subash.id)?.debit).toBe(450);
+    expect(fixedVch.entries.find((e) => e.accountId === suresh.id)?.debit).toBe(450);
     expect(fixedVch.entries.find((e) => e.accountId === 'ACC_SALES')?.credit).toBe(450);
 
-    // Subash balance moves 2525 -> 2975
-    expect(db.getParties().find((p) => p.id === subash.id)!.currentBalance).toBe(2975);
+    // Suresh balance moves 2525 -> 2975
+    expect(db.getParties().find((p) => p.id === suresh.id)!.currentBalance).toBe(2975);
     expect(
-      computePartyBalance(subash, { invoices: db.getInvoices(), vouchers: db.getVouchers() }).net
+      computePartyBalance(suresh, { invoices: db.getInvoices(), vouchers: db.getVouchers() }).net
     ).toBe(2975);
 
-    // Raslia CREDIT_NOTE split invoice untouched
+    // Rita CREDIT_NOTE split invoice untouched
     const rasliaAfter = db.getInvoices().find((i) => i.id === 'INV-RASLIA-0037')!;
     expect(rasliaAfter.paymentSplits).toMatchObject([{ id: 's-cn', mode: 'CREDIT_NOTE', amount: 300 }]);
     expect(rasliaAfter.notes).toBe('CN link');
