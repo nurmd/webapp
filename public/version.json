@@ -1,15 +1,15 @@
 {
-  "version": "1.3.3",
+  "version": "1.3.4",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-20T09:08:13.733Z",
+  "buildTime": "2026-12-20T12:01:12.203Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
-    "derived fields must not drive conflict classification",
-    "separate attribution overlap from business overlap in conflict triage",
-    "triage conflicts read-only so review is a decision, not a hunt",
-    "auto-merge conflicts that touch disjoint fields",
-    "record the link-independent party balance formula",
-    "party balance is independent of whether a payment is linked"
+    "v2 credit repair cleans surviving split notes and marks reliably",
+    "use synthetic party names in credit-edit repair fixture",
+    "editing a bill to Credit clears stale tenders and rebooks its sales voucher",
+    "match unlinked receipts against bill payment splits and split pools",
+    "match exact-amount receipts across dates and order linked payments after their bill",
+    "derived fields must not drive conflict classification"
   ]
 }
