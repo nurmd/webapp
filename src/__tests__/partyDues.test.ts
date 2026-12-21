@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { computePartyDues } from '../core/accounting/partyDues.ts';
 import { computePartyBalance } from '../core/accounting/partyBalance.ts';

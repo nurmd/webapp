@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { CompanyProfile } from '../models/company.ts';
 import { Party } from '../models/party.ts';

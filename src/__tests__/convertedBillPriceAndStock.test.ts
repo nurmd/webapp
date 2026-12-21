@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { db } from '../services/db.ts';
 import type { InventoryItem } from '../models/item.ts';

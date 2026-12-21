@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { validateGstin, calculateGstinChecksum } from '@/core/gst/validator';
 import { getStateByCode, getStateList } from '@/core/gst/stateCodes';

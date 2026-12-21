@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { formatThermalReceiptText, ThermalReceiptData } from '../core/printer/escpos.ts';
 import { buildThermalReceiptBinary } from '../core/printer/escposBinary.ts';

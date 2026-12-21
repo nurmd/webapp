@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { isItemInBills, getActiveItems } from '@/core/utils/itemStatus';
 import { isItemDisabled, isItemActive } from '@/models/item';

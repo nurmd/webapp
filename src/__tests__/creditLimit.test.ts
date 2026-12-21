@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { evaluateCreditLimit, formatCreditLimitMessage } from '../core/parties/creditLimit.ts';
 import { SYSTEM_WALK_IN_PARTY_ID } from '../core/utils/systemParties.ts';

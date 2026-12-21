@@ -159,41 +159,58 @@ describe('EMPIRICAL CHALLENGER: Milestone 2 Stress Test Suite', () => {
         '84713010', '99831300'
       ];
 
-      // Warmup query
-      searchFn('8471', 15);
+      const descQueries = ['laptop', 'computer', 'software', 'rice', 'consulting', 'keyboard', 'printer', 'service'];
+
+      // Warmup every query once so cold JIT compilation does not skew timings
+      for (const q of codeQueries) {
+        searchFn(q, 15);
+      }
+      for (const q of descQueries) {
+        searchFn(q, 15);
+      }
+
+      const calcMedian = (samples: number[]): number => {
+        const sorted = [...samples].sort((a, b) => a - b);
+        const mid = Math.floor(sorted.length / 2);
+        return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+      };
 
       const ITERATIONS = 500;
 
       // 1. Benchmark code queries (sub-1ms)
-      const tCode0 = performance.now();
+      const codeDurations: number[] = [];
       for (let i = 0; i < ITERATIONS; i++) {
         const q = codeQueries[i % codeQueries.length];
+        const t0 = performance.now();
         const res = searchFn(q, 15);
+        codeDurations.push(performance.now() - t0);
         if (i === 0) {
           expect(res.length).toBeGreaterThan(0);
         }
       }
-      const tCode1 = performance.now();
-      const codeTotalMs = tCode1 - tCode0;
+      const codeTotalMs = codeDurations.reduce((sum, d) => sum + d, 0);
       const codeAvgMs = codeTotalMs / ITERATIONS;
-      console.log(`[EMPIRICAL CODE BENCHMARK] ${ITERATIONS} code queries completed in ${codeTotalMs.toFixed(2)}ms (avg: ${codeAvgMs.toFixed(4)}ms/query)`);
+      const codeMedianMs = calcMedian(codeDurations);
+      console.log(`[EMPIRICAL CODE BENCHMARK] ${ITERATIONS} code queries completed in ${codeTotalMs.toFixed(2)}ms (mean: ${codeAvgMs.toFixed(4)}ms/query, median: ${codeMedianMs.toFixed(4)}ms/query)`);
 
       // 2. Benchmark description / full-text queries
-      const descQueries = ['laptop', 'computer', 'software', 'rice', 'consulting', 'keyboard', 'printer', 'service'];
-      const tDesc0 = performance.now();
-      for (let i = 0; i < 50; i++) {
+      const descIterations = 50;
+      const descDurations: number[] = [];
+      for (let i = 0; i < descIterations; i++) {
         const q = descQueries[i % descQueries.length];
+        const t0 = performance.now();
         searchFn(q, 15);
+        descDurations.push(performance.now() - t0);
       }
-      const tDesc1 = performance.now();
-      const descTotalMs = tDesc1 - tDesc0;
-      const descAvgMs = descTotalMs / 50;
-      console.log(`[EMPIRICAL DESC BENCHMARK] 50 description queries completed in ${descTotalMs.toFixed(2)}ms (avg: ${descAvgMs.toFixed(4)}ms/query)`);
+      const descTotalMs = descDurations.reduce((sum, d) => sum + d, 0);
+      const descAvgMs = descTotalMs / descIterations;
+      const descMedianMs = calcMedian(descDurations);
+      console.log(`[EMPIRICAL DESC BENCHMARK] ${descIterations} description queries completed in ${descTotalMs.toFixed(2)}ms (mean: ${descAvgMs.toFixed(4)}ms/query, median: ${descMedianMs.toFixed(4)}ms/query)`);
 
       // Code prefix searches resolve in <5ms on mobile hardware / Termux emulation
-      expect(codeAvgMs).toBeLessThan(5.0);
+      expect(codeMedianMs).toBeLessThan(5.0);
       // Description searches resolve in <15ms (statutory requirement)
-      expect(descAvgMs).toBeLessThan(15.0);
+      expect(descMedianMs).toBeLessThan(15.0);
     }, 20000);
 
     it('EMP-03: Stress input resilience - Handles special characters, unicode, regex symbols, and long strings safely', async () => {

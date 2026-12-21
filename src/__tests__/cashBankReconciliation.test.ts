@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { computeCashBankSummary } from '../core/accounting/cashBankCalculator.ts';
 import {

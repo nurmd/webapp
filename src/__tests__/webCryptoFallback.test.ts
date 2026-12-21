@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 class TestStorage implements Storage {
@@ -143,19 +144,20 @@ describe('Web Crypto Fallback & Pure-JS SHA-256 Resilience (R1)', () => {
       expect(digest).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
     });
 
-    it('hashPin works correctly without crypto.subtle and matches standard RBAC hashes', async () => {
-      const salt = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
-      const pin = '1234';
-      const hash = await hashPin(pin, salt);
-      expect(hash).toBe('d65725d3fa3cf0e4f4da0ae39f4d9de1aceeb1a72a28da7c15b8dc92be4b25f0');
-    });
-
-    it('RBAC authentication succeeds without throwing TypeError or locking user out', async () => {
-      // Reset lockout state
+    it('RBAC authentication and fallback hashPin succeed without crypto.subtle and match known PBKDF2 vector', async () => {
+      // Single unmocked 100k pure-JS PBKDF2 fallback run proving BOTH:
+      // 1) exact digest parity with the known secure PBKDF2 vector for owner salt + PIN '1234'
+      // 2) end-to-end RBAC verifyPin & transparent migration without crypto.subtle
       testStorage.clear();
+      rbac.reloadFromStorage();
       const authResult = await rbac.verifyPin('user_owner', '1234');
       expect(authResult).toBe(true);
       expect(rbac.getActiveUser()?.role).toBe('OWNER');
+
+      const savedUsers = JSON.parse(testStorage.getItem('vyapar_custom_users') || '[]');
+      const owner = savedUsers.find((u: { id: string; pinHash?: string; pinAlgo?: string }) => u.id === 'user_owner');
+      expect(owner?.pinAlgo).toBe('pbkdf2');
+      expect(owner?.pinHash).toBe('d65725d3fa3cf0e4f4da0ae39f4d9de1aceeb1a72a28da7c15b8dc92be4b25f0');
     });
 
     it('Audit trail computeSha256Hex and logging work without Node crypto or crypto.subtle', async () => {
