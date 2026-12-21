@@ -15,6 +15,7 @@ import {
   buildPaymentSlipHtml,
 } from '../core/printer/paymentSlip.ts';
 import { PaymentReceiptSlipModal } from '../components/Parties/PaymentReceiptSlipModal.tsx';
+import { ThermalPrintSheet } from '../components/Printing/ThermalPrintSheet.tsx';
 import { VoucherEditorModal } from '../components/Parties/VoucherEditorModal.tsx';
 import { PaymentTransactionsView } from '../components/Payments/PaymentTransactionsView.tsx';
 import { CashBankTransactionDetailModal } from '../components/CashBank/CashBankTransactionDetailModal.tsx';
@@ -966,5 +967,70 @@ describe('Payment Slip Suite', () => {
     expect(text).not.toContain('Against #INV-88');
     expect(text).not.toContain('Customer Sign');
     expect(text).not.toContain('Auth Signatory');
+  });
+
+  it('12. ThermalPrintSheet supports custom buildBinary, onSystemPrint button, and shareEnabled: false', async () => {
+    const customBytes = new Uint8Array([0x1b, 0x40, 0x4f, 0x4b, 0x0a]);
+    const buildBinary = vi.fn().mockReturnValue(customBytes);
+    const onSystemPrint = vi.fn();
+    const printToBluetoothDevice = vi.fn().mockReturnValue('SUCCESS');
+    const originalBridge = (window as any).AndroidBridge;
+
+    (window as any).AndroidBridge = {
+      checkBluetoothStatus: vi.fn().mockReturnValue('ENABLED'),
+      getPairedPrinters: vi.fn().mockReturnValue(
+        JSON.stringify([{ name: 'POS-80', address: '11:22:33:44:55:66' }])
+      ),
+      printToBluetoothDevice,
+    };
+
+    try {
+      act(() => {
+        root!.render(
+          <ThermalPrintSheet
+            title="Custom Slip"
+            subtitle="SUB-1"
+            buildText={(w) => `WIDTH=${w}`}
+            buildBinary={buildBinary}
+            fileNamePrefix="Custom-1"
+            initialWidth={48}
+            shareEnabled={false}
+            printButtonTestId="custom-bt-print"
+            systemPrintButtonTestId="custom-sys-print"
+            onSystemPrint={onSystemPrint}
+            onFallbackPrint={onSystemPrint}
+            onClose={() => {}}
+          />
+        );
+      });
+
+      // shareEnabled: false hides share button
+      expect(container!.querySelector('[data-testid="share-thermal-image"]')).toBeNull();
+
+      // onSystemPrint renders System Print button and passes live width
+      const sysBtn = container!.querySelector('[data-testid="custom-sys-print"]') as HTMLButtonElement;
+      expect(sysBtn).not.toBeNull();
+      act(() => {
+        sysBtn.click();
+      });
+      expect(onSystemPrint).toHaveBeenCalledTimes(1);
+      expect(onSystemPrint).toHaveBeenCalledWith(48);
+
+      // Custom buildBinary is used for Bluetooth payload
+      const btBtn = container!.querySelector('[data-testid="custom-bt-print"]') as HTMLButtonElement;
+      await act(async () => {
+        btBtn.click();
+      });
+      expect(buildBinary).toHaveBeenCalledTimes(1);
+      expect(buildBinary).toHaveBeenCalledWith(48);
+      const expectedBase64 = btoa(String.fromCharCode(...Array.from(customBytes)));
+      expect(printToBluetoothDevice).toHaveBeenCalledWith('11:22:33:44:55:66', expectedBase64);
+    } finally {
+      if (originalBridge === undefined) {
+        delete (window as any).AndroidBridge;
+      } else {
+        (window as any).AndroidBridge = originalBridge;
+      }
+    }
   });
 });

@@ -19,13 +19,22 @@ import { showAppToast } from '../../services/toast.ts';
 export interface ThermalPrintSheetProps {
   title: string;
   subtitle: string;
-  receiptData: ThermalReceiptData;
+  receiptData?: ThermalReceiptData;
   buildText: (width: 32 | 48) => string;
+  buildBinary?: (width: 32 | 48) => Uint8Array;
   fileNamePrefix: string;
+  initialWidth?: 32 | 48;
   sharePhone?: string;
+  shareEnabled?: boolean;
   enableUpiQr?: boolean;
   showAmounts?: boolean;
-  onFallbackPrint?: () => void;
+  backPriority?: number;
+  printButtonLabel?: string;
+  printButtonTestId?: string;
+  systemPrintButtonTestId?: string;
+  successMessage?: string;
+  onSystemPrint?: (width: 32 | 48) => void;
+  onFallbackPrint?: (width: 32 | 48) => void;
   onClose: () => void;
 }
 
@@ -34,26 +43,42 @@ export const ThermalPrintSheet: React.FC<ThermalPrintSheetProps> = ({
   subtitle,
   receiptData,
   buildText,
+  buildBinary,
   fileNamePrefix,
+  initialWidth,
   sharePhone,
+  shareEnabled = true,
   enableUpiQr = false,
   showAmounts = true,
+  backPriority = 30,
+  printButtonLabel = 'Print Receipt',
+  printButtonTestId,
+  systemPrintButtonTestId,
+  successMessage = 'Receipt printed successfully!',
+  onSystemPrint,
   onFallbackPrint,
   onClose,
 }) => {
   useBackNavigation(() => {
     onClose();
     return true;
-  }, true, 30);
+  }, true, backPriority);
 
-  const [width, setWidth] = useState<32 | 48>(() => getThermalPaperWidth());
+  const [width, setWidth] = useState<32 | 48>(() =>
+    initialWidth === 32 || initialWidth === 48 ? initialWidth : getThermalPaperWidth()
+  );
   const [isPrinting, setIsPrinting] = useState(false);
   const [isSharingImage, setIsSharingImage] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
   const thermalPreviewRef = useRef<HTMLDivElement>(null);
+  const skipInitialPersistRef = useRef(initialWidth === 32 || initialWidth === 48);
 
   useEffect(() => {
+    if (skipInitialPersistRef.current) {
+      skipInitialPersistRef.current = false;
+      return;
+    }
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('printer_paper_width', width.toString());
@@ -71,6 +96,24 @@ export const ThermalPrintSheet: React.FC<ThermalPrintSheetProps> = ({
   );
 
   const [printersList, setPrintersList] = useState<{ name: string; address: string }[]>([]);
+
+  const resolveBinary = (): Uint8Array => {
+    if (buildBinary) {
+      return buildBinary(width);
+    }
+    if (!receiptData) {
+      throw new Error('No printable receipt data provided.');
+    }
+    return buildThermalReceiptBinary(receiptData, {
+      width,
+      kickDrawer: thermalSettings.kickDrawer,
+      printQr: showAmounts && thermalSettings.showUpiQr && Boolean(enableUpiQr),
+      autoCut: thermalSettings.autoCut,
+      extraFeedLines: thermalSettings.extraFeedLines,
+      showPartyBalance: showAmounts && thermalSettings.showPartyBalance,
+      showAmounts,
+    });
+  };
 
   const handleBluetoothPrint = async (macAddress?: string) => {
     const androidBridge = (window as any).AndroidBridge;
@@ -115,20 +158,12 @@ export const ThermalPrintSheet: React.FC<ThermalPrintSheetProps> = ({
       setIsError(false);
 
       try {
-        const binary = buildThermalReceiptBinary(receiptData, {
-          width,
-          kickDrawer: thermalSettings.kickDrawer,
-          printQr: showAmounts && thermalSettings.showUpiQr && Boolean(enableUpiQr),
-          autoCut: thermalSettings.autoCut,
-          extraFeedLines: thermalSettings.extraFeedLines,
-          showPartyBalance: showAmounts && thermalSettings.showPartyBalance,
-          showAmounts,
-        });
+        const binary = resolveBinary();
         const base64Data = btoa(String.fromCharCode.apply(null, binary as unknown as number[]));
 
         const res = androidBridge.printToBluetoothDevice(macAddress, base64Data);
         if (res === 'SUCCESS') {
-          setStatusMessage('Receipt printed successfully!');
+          setStatusMessage(successMessage);
           setTimeout(() => onClose(), 1500);
         } else {
           setIsError(true);
@@ -151,19 +186,11 @@ export const ThermalPrintSheet: React.FC<ThermalPrintSheetProps> = ({
       setIsError(false);
 
       try {
-        const binary = buildThermalReceiptBinary(receiptData, {
-          width,
-          kickDrawer: thermalSettings.kickDrawer,
-          printQr: showAmounts && thermalSettings.showUpiQr && Boolean(enableUpiQr),
-          autoCut: thermalSettings.autoCut,
-          extraFeedLines: thermalSettings.extraFeedLines,
-          showPartyBalance: showAmounts && thermalSettings.showPartyBalance,
-          showAmounts,
-        });
+        const binary = resolveBinary();
 
         const res = await printViaWebBluetooth(binary);
         if (res.success) {
-          setStatusMessage('Receipt printed successfully!');
+          setStatusMessage(successMessage);
           setTimeout(() => onClose(), 1500);
         } else {
           setIsError(true);
@@ -178,10 +205,10 @@ export const ThermalPrintSheet: React.FC<ThermalPrintSheetProps> = ({
       return;
     }
 
-    // Fallback: A4 callback if provided, otherwise native current page print
+    // Fallback: A4 / system callback if provided, otherwise native current page print
     if (onFallbackPrint) {
       onClose();
-      onFallbackPrint();
+      onFallbackPrint(width);
       return;
     }
     printCurrentPage(fileNamePrefix, 'default');
@@ -354,12 +381,12 @@ export const ThermalPrintSheet: React.FC<ThermalPrintSheetProps> = ({
 
         {/* Footer Actions */}
         <div className="p-3 sm:p-4 border-t border-outline-variant/20 bg-surface-container-low/50 flex items-center justify-end gap-2 flex-wrap">
-          {onFallbackPrint && (
+          {onFallbackPrint && onFallbackPrint !== onSystemPrint && (
             <button
               type="button"
               onClick={() => {
                 onClose();
-                onFallbackPrint();
+                onFallbackPrint(width);
               }}
               className="px-3 py-2 rounded-xl bg-surface-container text-on-surface border border-outline-variant/30 text-xs font-bold hover:bg-surface-container-high active:scale-95 transition-all cursor-pointer flex items-center gap-1.5"
               title="Print or save as full A4 / PDF"
@@ -368,26 +395,40 @@ export const ThermalPrintSheet: React.FC<ThermalPrintSheetProps> = ({
               <span>A4 / PDF</span>
             </button>
           )}
-          <button
-            type="button"
-            data-testid="share-thermal-image"
-            disabled={isSharingImage}
-            onClick={handleShareImage}
-            className="px-3.5 py-2 rounded-xl bg-[#25D366] hover:bg-[#20ba59] disabled:opacity-50 text-white text-xs font-bold shadow-xs active:scale-95 transition-all cursor-pointer flex items-center gap-1.5"
-            title="Share receipt as image to WhatsApp"
-          >
-            {isSharingImage ? (
-              <>
-                <span className="material-symbols-outlined text-[16px] animate-spin">progress_activity</span>
-                <span>Generating...</span>
-              </>
-            ) : (
-              <>
-                <span className="material-symbols-outlined text-[16px]">share</span>
-                <span>Share Image</span>
-              </>
-            )}
-          </button>
+          {onSystemPrint && (
+            <button
+              type="button"
+              data-testid={systemPrintButtonTestId}
+              onClick={() => onSystemPrint(width)}
+              className="px-3.5 py-2 rounded-xl border border-outline-variant/30 bg-surface-container-low hover:bg-surface-container-high text-on-surface font-bold text-xs flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+              title="System Print / Save PDF"
+            >
+              <span className="material-symbols-outlined text-[16px]">description</span>
+              <span>System Print</span>
+            </button>
+          )}
+          {shareEnabled && (
+            <button
+              type="button"
+              data-testid="share-thermal-image"
+              disabled={isSharingImage}
+              onClick={handleShareImage}
+              className="px-3.5 py-2 rounded-xl bg-[#25D366] hover:bg-[#20ba59] disabled:opacity-50 text-white text-xs font-bold shadow-xs active:scale-95 transition-all cursor-pointer flex items-center gap-1.5"
+              title="Share receipt as image to WhatsApp"
+            >
+              {isSharingImage ? (
+                <>
+                  <span className="material-symbols-outlined text-[16px] animate-spin">progress_activity</span>
+                  <span>Generating...</span>
+                </>
+              ) : (
+                <>
+                  <span className="material-symbols-outlined text-[16px]">share</span>
+                  <span>Share Image</span>
+                </>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -397,12 +438,13 @@ export const ThermalPrintSheet: React.FC<ThermalPrintSheetProps> = ({
           </button>
           <button
             type="button"
+            data-testid={printButtonTestId}
             disabled={isPrinting}
             onClick={() => handleBluetoothPrint()}
             className="flex-1 sm:flex-initial px-5 py-2.5 bg-secondary text-on-secondary rounded-xl text-xs font-bold shadow-md hover:bg-secondary/90 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2"
           >
             <span className="material-symbols-outlined text-[18px]">print</span>
-            <span>{isPrinting ? 'Printing...' : 'Print Receipt'}</span>
+            <span>{isPrinting ? 'Printing...' : printButtonLabel}</span>
           </button>
         </div>
       </div>
