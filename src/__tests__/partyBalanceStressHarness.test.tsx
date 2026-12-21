@@ -853,7 +853,7 @@ describe('Empirical Adversarial Stress Suite: Party Balance Recalculation & Perf
         return sorted[Math.floor(sorted.length / 2)];
       };
 
-      const baseMedianMs = measureMedianSyncMs(500, 500, 3);
+      const baseMedianMs = measureMedianSyncMs(500, 500, 5);
 
       // Verify exactness on the 1,000-entity dataset before scaling up
       const updatedParties = db.getParties();
@@ -863,15 +863,16 @@ describe('Empirical Adversarial Stress Suite: Party Balance Recalculation & Perf
       expect(updatedParties[499].currentBalance).toBe(1680);
 
       // Doubled dataset: 1,000 Parties + 1,000 Invoices = 2,000 entities
-      const doubledMedianMs = measureMedianSyncMs(1000, 1000, 3);
+      const doubledMedianMs = measureMedianSyncMs(1000, 1000, 5);
       const scalingRatio = doubledMedianMs / Math.max(baseMedianMs, 0.1);
       console.log(
         `[PARTY SYNC SCALING] 1000-entity median: ${baseMedianMs.toFixed(2)}ms, 2000-entity median: ${doubledMedianMs.toFixed(2)}ms, ratio: ${scalingRatio.toFixed(2)}x`
       );
 
-      // Linear single-pass execution must complete swiftly (median < 250ms) and scale linearly (< 3x when doubled)
+      // Linear single-pass execution must complete swiftly (median < 250ms) and scale linearly (< 3.5x when doubled;
+      // quadratic would exceed 4x, while the margin absorbs GC/storage jitter under parallel coverage runs)
       expect(baseMedianMs).toBeLessThan(250);
-      expect(scalingRatio).toBeLessThan(3);
+      expect(scalingRatio).toBeLessThan(3.5);
     });
   });
 
