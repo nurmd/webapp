@@ -837,22 +837,41 @@ describe('Empirical Adversarial Stress Suite: Party Balance Recalculation & Perf
       db.syncAllPartyBalances();
 
       // Stress Benchmark: 500 Parties + 500 Invoices = 1,000 entities
-      const { parties: benchParties, invoices: benchInvoices } = generateDataset(500, 500);
-      localStorage.setItem(STORAGE_KEY_PARTIES, JSON.stringify(benchParties));
-      localStorage.setItem(STORAGE_KEY_INVOICES, JSON.stringify(benchInvoices));
+      const measureMedianSyncMs = (partyCount: number, invoiceCount: number, runs = 3): number => {
+        const { parties: dsParties, invoices: dsInvoices } = generateDataset(partyCount, invoiceCount);
+        const rawParties = JSON.stringify(dsParties);
+        localStorage.setItem(STORAGE_KEY_INVOICES, JSON.stringify(dsInvoices));
+        const durations: number[] = [];
+        for (let r = 0; r < runs; r++) {
+          // Reset party balances before each run so syncAllPartyBalances executes the full write path
+          localStorage.setItem(STORAGE_KEY_PARTIES, rawParties);
+          const startTime = performance.now();
+          db.syncAllPartyBalances();
+          durations.push(performance.now() - startTime);
+        }
+        const sorted = [...durations].sort((a, b) => a - b);
+        return sorted[Math.floor(sorted.length / 2)];
+      };
 
-      const startTime = performance.now();
-      db.syncAllPartyBalances();
-      const elapsedMs = performance.now() - startTime;
+      const baseMedianMs = measureMedianSyncMs(500, 500, 3);
 
-      // Linear single-pass execution must complete swiftly (< 250ms on mobile/termux, usually < 30ms)
-      expect(elapsedMs).toBeLessThan(250);
-
+      // Verify exactness on the 1,000-entity dataset before scaling up
       const updatedParties = db.getParties();
       expect(updatedParties.length).toBe(500);
       // Each party has opening balance 1000 + 1 unpaid invoice balance 680 = 1680
       expect(updatedParties[0].currentBalance).toBe(1680);
       expect(updatedParties[499].currentBalance).toBe(1680);
+
+      // Doubled dataset: 1,000 Parties + 1,000 Invoices = 2,000 entities
+      const doubledMedianMs = measureMedianSyncMs(1000, 1000, 3);
+      const scalingRatio = doubledMedianMs / Math.max(baseMedianMs, 0.1);
+      console.log(
+        `[PARTY SYNC SCALING] 1000-entity median: ${baseMedianMs.toFixed(2)}ms, 2000-entity median: ${doubledMedianMs.toFixed(2)}ms, ratio: ${scalingRatio.toFixed(2)}x`
+      );
+
+      // Linear single-pass execution must complete swiftly (median < 250ms) and scale linearly (< 3x when doubled)
+      expect(baseMedianMs).toBeLessThan(250);
+      expect(scalingRatio).toBeLessThan(3);
     });
   });
 
