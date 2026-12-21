@@ -1,5 +1,6 @@
 // @vitest-environment node
 // @vitest-environment node
+// @vitest-environment node
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 class TestStorage implements Storage {

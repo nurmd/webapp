@@ -1,8 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { PurchaseBill } from '../../models/purchase.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { formatINR, formatDate } from '../../core/utils/formatters.ts';
-import { getWhatsAppShareUrl } from '../../core/utils/upiAndShare.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import {
   DatePreset,
@@ -12,7 +11,13 @@ import {
 } from '../../core/utils/dateFilters.ts';
 import { DateFilterModal } from '../Common/DateFilterModal.tsx';
 import { ConfirmDeleteModal } from '../Common/ConfirmDeleteModal.tsx';
-import { canConvertPurchaseOrder, convertPurchaseOrderToBill } from '../../core/utils/documentConversion.ts';
+import {
+  canConvertPurchaseOrder,
+  canConvertPurchaseOrderToChallan,
+  convertPurchaseOrderToBill,
+  convertPurchaseOrderToChallan,
+} from '../../core/utils/documentConversion.ts';
+import { printPurchaseBill, printPurchaseOrderThermal } from '../../core/utils/purchaseDocumentPrinter.ts';
 import { notifyDocumentSaved } from '../../services/saveConfirmation.ts';
 import { showAppToast } from '../../services/toast.ts';
 import { db } from '../../services/db.ts';
@@ -42,7 +47,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [activeTab, setActiveTab] = useState<'ALL' | 'PENDING' | 'FULFILLED' | 'CANCELLED'>('ALL');
   const [search, setSearch] = useState('');
   const [confirmConvertPo, setConfirmConvertPo] = useState<PurchaseBill | null>(null);
+  const [confirmConvertGrnPo, setConfirmConvertGrnPo] = useState<PurchaseBill | null>(null);
   const [docToDelete, setDocToDelete] = useState<PurchaseBill | null>(null);
+  const [openMenu, setOpenMenu] = useState<{ id: string; kind: 'PRINT' | 'STATUS' } | null>(null);
 
   // Sorting
   const [sortBy, setSortBy] = useState<LedgerSortOption>('NEWEST');
@@ -53,7 +60,36 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [customEnd, setCustomEnd] = useState<string>('');
   const [isDateModalOpen, setIsDateModalOpen] = useState(false);
 
+  useEffect(() => {
+    if (!openMenu) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-po-popover-root="true"]')) {
+        setOpenMenu(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [openMenu]);
+
   useBackNavigation(() => {
+    if (openMenu) {
+      setOpenMenu(null);
+      return true;
+    }
+    if (confirmConvertGrnPo) {
+      setConfirmConvertGrnPo(null);
+      return true;
+    }
     if (confirmConvertPo) {
       setConfirmConvertPo(null);
       return true;
@@ -67,7 +103,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       return true;
     }
     return false;
-  }, isDateModalOpen || !!confirmConvertPo || !!docToDelete, 20);
+  }, isDateModalOpen || !!confirmConvertPo || !!confirmConvertGrnPo || !!docToDelete || !!openMenu, 20);
 
   // 1. Filter only Purchase Orders
   const purchaseOrders = useMemo(() => {
@@ -86,7 +122,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
   // KPI Metrics
   const totalValue = dateFiltered.reduce((sum, po) => sum + po.grandTotal, 0);
-  const pendingOrders = dateFiltered.filter((po) => !po.isConverted && po.orderStatus !== 'CANCELLED');
+  const pendingOrders = dateFiltered.filter(
+    (po) => !po.isConverted && po.orderStatus !== 'CANCELLED' && po.orderStatus !== 'FULFILLED'
+  );
   const pendingValue = pendingOrders.reduce((sum, po) => sum + po.grandTotal, 0);
   const fulfilledOrders = dateFiltered.filter((po) => po.isConverted || po.orderStatus === 'FULFILLED');
   const fulfilledValue = fulfilledOrders.reduce((sum, po) => sum + po.grandTotal, 0);
@@ -103,7 +141,9 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
       if (!matchesSearch) return false;
 
-      if (activeTab === 'PENDING') return !po.isConverted && po.orderStatus !== 'CANCELLED';
+      if (activeTab === 'PENDING') {
+        return !po.isConverted && po.orderStatus !== 'CANCELLED' && po.orderStatus !== 'FULFILLED';
+      }
       if (activeTab === 'FULFILLED') return po.isConverted || po.orderStatus === 'FULFILLED';
       if (activeTab === 'CANCELLED') return po.orderStatus === 'CANCELLED';
       return true;
@@ -134,21 +174,44 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
     }
   };
 
-  const handleCancelPo = async (po: PurchaseBill) => {
+  // 1-Tap Convert to Inward Purchase Challan (GRN)
+  const handleConvertPoToGrn = async (po: PurchaseBill) => {
+    try {
+      const challan = await convertPurchaseOrderToChallan(po, company);
+      notifyDocumentSaved({ kind: 'Purchase Challan', number: challan.billNumber });
+      showAppToast(`PO #${po.billNumber} received as GRN #${challan.billNumber}.`);
+      if (onRefresh) onRefresh();
+    } catch (err: any) {
+      console.error('Failed to convert purchase order to GRN:', err);
+      showAppToast(err.message || 'Failed to receive PO as GRN.');
+    }
+  };
+
+  const handleUpdatePoStatus = async (
+    po: PurchaseBill,
+    nextStatus: 'PENDING' | 'FULFILLED' | 'CANCELLED'
+  ) => {
+    if (po.isConverted) return;
     try {
       const updated: PurchaseBill = {
         ...po,
-        orderStatus: 'CANCELLED',
-        isCancelled: true,
+        orderStatus: nextStatus,
+        isCancelled: nextStatus === 'CANCELLED',
         updatedAt: new Date().toISOString(),
       };
       await db.savePurchase(updated);
       notifyDocumentSaved({ kind: 'Purchase Order', number: po.billNumber });
-      showAppToast(`Purchase Order #${po.billNumber} cancelled.`);
+      const msg =
+        nextStatus === 'CANCELLED'
+          ? `Purchase Order #${po.billNumber} cancelled.`
+          : nextStatus === 'FULFILLED'
+          ? `Purchase Order #${po.billNumber} marked as fulfilled.`
+          : `Purchase Order #${po.billNumber} reopened.`;
+      showAppToast(msg);
       if (onRefresh) onRefresh();
     } catch (err) {
-      console.error('Failed to cancel PO:', err);
-      showAppToast('Failed to cancel PO.');
+      console.error('Failed to update PO status:', err);
+      showAppToast('Failed to update PO status.');
     }
   };
 
@@ -289,11 +352,18 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
             )}
           </div>
         ) : (
-          sortedOrders.map((po) => (
+          sortedOrders.map((po) => {
+            const isPrintOpen = openMenu?.id === po.id && openMenu.kind === 'PRINT';
+            const isStatusOpen = openMenu?.id === po.id && openMenu.kind === 'STATUS';
+            const showGrnBtn = canConvertPurchaseOrderToChallan(po);
+            const showBillBtn = canConvertPurchaseOrder(po);
+            return (
             <div
               key={po.id}
               onClick={() => onViewPurchase?.(po)}
-              className="bg-surface-container-lowest rounded-xl p-3 sm:p-4 shadow-xs border border-outline-variant/20 flex flex-col gap-2 hover:border-secondary/40 active:scale-[0.99] transition-all cursor-pointer"
+              className={`relative bg-surface-container-lowest rounded-xl p-3 sm:p-4 shadow-xs border border-outline-variant/20 flex flex-col gap-2 hover:border-secondary/40 active:scale-[0.99] transition-all cursor-pointer ${
+                isPrintOpen || isStatusOpen ? 'z-30' : ''
+              }`}
             >
               {/* Line 1: Supplier Name & Order Total */}
               <div className="flex items-center justify-between gap-2">
@@ -305,8 +375,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </span>
               </div>
 
-              {/* Line 2: PO # & Status Badge */}
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+              {/* Line 2: PO # & Status Badge + Conversion Actions */}
+              <div className="flex flex-wrap items-center gap-1.5 py-0.5">
                 <span className="text-[10px] font-semibold text-secondary shrink-0 bg-secondary/10 px-1.5 py-0.2 rounded font-mono whitespace-nowrap">
                   #{po.billNumber}
                 </span>
@@ -317,35 +387,75 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                     className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 whitespace-nowrap shrink-0"
                   >
                     <span className="material-symbols-outlined text-[12px]">inventory</span>
-                    <span>Inwarded {po.convertedToBillNumber ? `(#${po.convertedToBillNumber})` : ''}</span>
+                    <span>
+                      {po.convertedToChallanNumber
+                        ? `GRN (#${po.convertedToChallanNumber})`
+                        : `Inwarded ${po.convertedToBillNumber ? `(#${po.convertedToBillNumber})` : ''}`.trim()}
+                    </span>
                   </span>
                 ) : po.orderStatus === 'CANCELLED' ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border border-slate-300 dark:border-slate-700 whitespace-nowrap shrink-0">
+                  <span
+                    data-testid="po-cancelled-badge"
+                    className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border border-slate-300 dark:border-slate-700 whitespace-nowrap shrink-0"
+                  >
                     <span className="material-symbols-outlined text-[12px]">cancel</span>
                     <span>Cancelled</span>
                   </span>
+                ) : po.orderStatus === 'FULFILLED' ? (
+                  <span
+                    data-testid="po-fulfilled-badge"
+                    className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 whitespace-nowrap shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[12px]">check_circle</span>
+                    <span>Fulfilled</span>
+                  </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200 dark:border-amber-800 whitespace-nowrap shrink-0">
+                  <span
+                    data-testid="po-pending-badge"
+                    className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200 dark:border-amber-800 whitespace-nowrap shrink-0"
+                  >
                     <span className="material-symbols-outlined text-[12px]">schedule</span>
                     <span>Pending Receipt</span>
                   </span>
                 )}
 
-                {/* 1-Tap Convert to Inward Purchase Bill */}
-                {canConvertPurchaseOrder(po) && (
-                  <button
-                    type="button"
-                    data-testid="convert-po-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setConfirmConvertPo(po);
-                    }}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-md bg-secondary text-on-secondary shadow-xs hover:bg-secondary/90 active:scale-95 transition-all cursor-pointer ml-auto"
-                    title="Inward goods and convert PO to Purchase Bill"
-                  >
-                    <span className="material-symbols-outlined text-[12px]">inventory_2</span>
-                    <span>Inward Bill</span>
-                  </button>
+                {/* 1-Tap Conversions (hidden once converted or non-convertible) */}
+                {(showGrnBtn || showBillBtn) && (
+                  <div className="flex items-center gap-1.5 ml-auto shrink-0">
+                    {showGrnBtn && (
+                      <button
+                        type="button"
+                        data-testid="convert-po-grn-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenMenu(null);
+                          setConfirmConvertGrnPo(po);
+                        }}
+                        className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border border-secondary/40 bg-secondary/10 text-secondary hover:bg-secondary/20 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                        title="Receive goods as GRN (Purchase Challan)"
+                      >
+                        <span className="material-symbols-outlined text-[12px]">move_to_inbox</span>
+                        <span>Receive GRN</span>
+                      </button>
+                    )}
+
+                    {showBillBtn && (
+                      <button
+                        type="button"
+                        data-testid="convert-po-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenMenu(null);
+                          setConfirmConvertPo(po);
+                        }}
+                        className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-md bg-secondary text-on-secondary shadow-xs hover:bg-secondary/90 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                        title="Inward goods and convert PO to Purchase Bill"
+                      >
+                        <span className="material-symbols-outlined text-[12px]">inventory_2</span>
+                        <span>Inward Bill</span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -363,15 +473,70 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-0.5 shrink-0">
+                  {/* Print Menu */}
+                  <div className="relative" data-po-popover-root="true">
+                    <button
+                      type="button"
+                      data-testid="print-po-btn"
+                      aria-label="Print PO"
+                      aria-haspopup="menu"
+                      aria-expanded={isPrintOpen}
+                      title="Print PO"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenMenu(isPrintOpen ? null : { id: po.id, kind: 'PRINT' });
+                      }}
+                      className="p-1 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">print</span>
+                    </button>
+
+                    {isPrintOpen && (
+                      <div
+                        role="menu"
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute right-0 bottom-full mb-1 z-40 min-w-[144px] rounded-lg border border-outline-variant/40 bg-surface-container-lowest shadow-lg py-1"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="po-print-a4"
+                          onClick={() => {
+                            setOpenMenu(null);
+                            printPurchaseBill(company, po);
+                          }}
+                          className="w-full px-3 py-1.5 text-left text-xs font-semibold text-on-surface hover:bg-surface-container-high flex items-center gap-2 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[15px] text-secondary">description</span>
+                          <span>A4 Print</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="po-print-thermal"
+                          onClick={() => {
+                            setOpenMenu(null);
+                            printPurchaseOrderThermal(company, po);
+                          }}
+                          className="w-full px-3 py-1.5 text-left text-xs font-semibold text-on-surface hover:bg-surface-container-high flex items-center gap-2 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[15px] text-secondary">receipt_long</span>
+                          <span>Thermal Print</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
                   {onEditPurchase && !po.isConverted && po.orderStatus !== 'CANCELLED' && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
+                        setOpenMenu(null);
                         onEditPurchase(po);
                       }}
-                      className="p-1 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors"
+                      className="p-1 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors cursor-pointer"
                       title="Edit PO"
                       aria-label="Edit PO"
                     >
@@ -379,28 +544,88 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                     </button>
                   )}
 
-                  {!po.isConverted && po.orderStatus !== 'CANCELLED' && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleCancelPo(po);
-                      }}
-                      className="p-1 text-amber-600 hover:bg-amber-50 rounded-md transition-colors"
-                      title="Cancel PO"
-                      aria-label="Cancel PO"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">block</span>
-                    </button>
+                  {/* Status Action Menu (hidden for converted POs) */}
+                  {!po.isConverted && (
+                    <div className="relative" data-po-popover-root="true">
+                      <button
+                        type="button"
+                        data-testid="po-status-menu-btn"
+                        aria-label="Change PO status"
+                        aria-haspopup="menu"
+                        aria-expanded={isStatusOpen}
+                        title="Change PO status"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenMenu(isStatusOpen ? null : { id: po.id, kind: 'STATUS' });
+                        }}
+                        className="p-1 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">more_vert</span>
+                      </button>
+
+                      {isStatusOpen && (
+                        <div
+                          role="menu"
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute right-0 bottom-full mb-1 z-40 min-w-[152px] rounded-lg border border-outline-variant/40 bg-surface-container-lowest shadow-lg py-1"
+                        >
+                          {po.orderStatus === 'CANCELLED' || po.orderStatus === 'FULFILLED' ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              data-testid="po-status-reopen"
+                              onClick={() => {
+                                setOpenMenu(null);
+                                handleUpdatePoStatus(po, 'PENDING');
+                              }}
+                              className="w-full px-3 py-1.5 text-left text-xs font-semibold text-on-surface hover:bg-surface-container-high flex items-center gap-2 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[15px] text-amber-600">restart_alt</span>
+                              <span>Reopen PO</span>
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                data-testid="po-status-fulfill"
+                                onClick={() => {
+                                  setOpenMenu(null);
+                                  handleUpdatePoStatus(po, 'FULFILLED');
+                                }}
+                                className="w-full px-3 py-1.5 text-left text-xs font-semibold text-on-surface hover:bg-surface-container-high flex items-center gap-2 cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-[15px] text-emerald-600">check_circle</span>
+                                <span>Mark Fulfilled</span>
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                data-testid="po-status-cancel"
+                                onClick={() => {
+                                  setOpenMenu(null);
+                                  handleUpdatePoStatus(po, 'CANCELLED');
+                                }}
+                                className="w-full px-3 py-1.5 text-left text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 flex items-center gap-2 cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-[15px]">block</span>
+                                <span>Cancel PO</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   )}
 
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
+                      setOpenMenu(null);
                       setDocToDelete(po);
                     }}
-                    className="p-1 text-error/70 hover:text-error hover:bg-error-container/20 rounded-md transition-colors"
+                    className="p-1 text-error/70 hover:text-error hover:bg-error-container/20 rounded-md transition-colors cursor-pointer"
                     title="Delete PO"
                     aria-label="Delete PO"
                   >
@@ -409,7 +634,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                 </div>
               </div>
             </div>
-          ))
+            );
+          })
         )}
       </div>
 
@@ -440,6 +666,25 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
         }}
         accentColor="secondary"
       />
+
+      {/* Convert PO to GRN Confirmation Modal */}
+      {confirmConvertGrnPo && (
+        <ConfirmDeleteModal
+          isOpen={!!confirmConvertGrnPo}
+          title="Receive PO as GRN (Purchase Challan)?"
+          description={`Are you sure you want to receive Purchase Order #${confirmConvertGrnPo.billNumber} from ${confirmConvertGrnPo.supplierName} as a GRN? This will create a Purchase Challan and increment inventory stock once without posting supplier payable.`}
+          confirmText="Receive GRN"
+          confirmButtonClass="bg-secondary text-on-secondary hover:bg-secondary/90"
+          icon="move_to_inbox"
+          iconBgClass="bg-secondary/15 text-secondary"
+          onConfirm={async () => {
+            const po = confirmConvertGrnPo;
+            setConfirmConvertGrnPo(null);
+            await handleConvertPoToGrn(po);
+          }}
+          onClose={() => setConfirmConvertGrnPo(null)}
+        />
+      )}
 
       {/* Convert PO Confirmation Modal */}
       {confirmConvertPo && (

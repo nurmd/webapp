@@ -14,6 +14,10 @@ export interface ConvertPurchaseOrderOptions {
   customBillNumber?: string;
 }
 
+export interface ConvertPurchaseOrderToChallanOptions {
+  customChallanNumber?: string;
+}
+
 /**
  * Checks if a given sales document is eligible for 1-tap conversion to a Tax Invoice.
  * Non-tax Quotations/Estimates, Delivery Challans, and Sales Orders are eligible if not already cancelled or converted.
@@ -189,6 +193,93 @@ export async function convertPurchaseOrderToBill(
   await db.savePurchase(updatedSourcePo);
 
   return newBill;
+}
+
+/**
+ * Checks if a given Purchase Order is eligible for 1-tap conversion to a Purchase Challan (GRN).
+ */
+export function canConvertPurchaseOrderToChallan(po: PurchaseBill): boolean {
+  return canConvertPurchaseOrder(po);
+}
+
+/**
+ * Converts a Purchase Order (PO) into an inward Purchase Challan (GRN).
+ * - Generates next sequential Purchase Challan number (e.g. PCH-2026-001).
+ * - Sets purchaseType to 'CHALLAN' and challanStatus to 'RECEIVED' (increments stock once, no supplier payable posting).
+ * - Marks source PO as converted/fulfilled with bidirectional challan references.
+ */
+export async function convertPurchaseOrderToChallan(
+  sourcePo: PurchaseBill,
+  company: CompanyProfile,
+  options: ConvertPurchaseOrderToChallanOptions = {}
+): Promise<PurchaseBill> {
+  if (!canConvertPurchaseOrderToChallan(sourcePo)) {
+    throw new Error(`Purchase Order ${sourcePo.billNumber} cannot be converted (already converted or cancelled).`);
+  }
+
+  const existingPurchases = db.getPurchases().map((p) => ({ id: p.id, invoiceNumber: p.billNumber }));
+  const nextNumber =
+    options.customChallanNumber ||
+    generateNextDocumentNumber('PURCHASE_CHALLAN', company, existingPurchases);
+
+  const now = new Date().toISOString();
+  const todayDateStr = todayLocalISODate();
+
+  const newChallanId = `pur_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+
+  // Clone items with fresh ids
+  const clonedItems = sourcePo.items.map((item, idx) => ({
+    ...item,
+    id: `item_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 5)}`,
+  }));
+
+  const newChallan: PurchaseBill = {
+    ...sourcePo,
+    id: newChallanId,
+    billNumber: nextNumber,
+    purchaseType: 'CHALLAN',
+    challanStatus: 'RECEIVED',
+    orderStatus: undefined,
+    date: todayDateStr,
+    dueDate: sourcePo.dueDate || todayDateStr,
+    items: clonedItems,
+    paidAmount: 0,
+    balanceAmount: 0,
+    paidAmountPaise: 0,
+    balanceAmountPaise: 0,
+    paymentMode: 'CREDIT',
+    paymentStatus: 'UNPAID',
+    paymentSplits: [],
+    notes: sourcePo.notes
+      ? `${sourcePo.notes}\n(Received from PO #${sourcePo.billNumber})`
+      : `Received from Purchase Order #${sourcePo.billNumber}`,
+    createdAt: now,
+    updatedAt: now,
+    isCancelled: false,
+    isConverted: false,
+    convertedToBillId: undefined,
+    convertedToBillNumber: undefined,
+    convertedToChallanId: undefined,
+    convertedToChallanNumber: undefined,
+    convertedFromPoId: sourcePo.id,
+    convertedFromPoNumber: sourcePo.billNumber,
+  };
+
+  // 1. Save inward Purchase Challan (db.savePurchase increments stock once without posting supplier payable)
+  await db.savePurchase(newChallan);
+
+  // 2. Mark source PO as fulfilled and converted to GRN
+  const updatedSourcePo: PurchaseBill = {
+    ...sourcePo,
+    isConverted: true,
+    orderStatus: 'FULFILLED',
+    convertedToChallanId: newChallan.id,
+    convertedToChallanNumber: newChallan.billNumber,
+    updatedAt: now,
+  };
+  await db.savePurchase(updatedSourcePo);
+
+  return newChallan;
 }
 
 export interface ConvertPurchaseChallanOptions {

@@ -140,6 +140,10 @@ gst-billing-app/
   - Immutable follow-up state helpers (`snoozeParty`, `clearSnooze`, `setFollowupNote`, `isSnoozed`) persisted under `localStorage` key `gst_collection_followups`.
   - `CollectionsModal` opens from the `Collections` chip in `PartiesView`'s receivables card when the queue is non-empty, supporting one-tap WhatsApp reminders (`buildWhatsAppSendUrl`), 7-day snooze with `Show snoozed (N)` toggle, and inline follow-up notes.
 
+- **Purchase Order Actions & PO → GRN Conversion (`src/core/utils/documentConversion.ts`, `src/components/Orders/PurchaseOrdersView.tsx`, `src/models/purchase.ts`)**:
+  - `canConvertPurchaseOrderToChallan` / `convertPurchaseOrderToChallan` convert a pending, unconverted PO into a `CHALLAN` (`challanStatus: 'RECEIVED'`, `PURCHASE_CHALLAN` number series, cloned item IDs, `paidAmount: 0`, `balanceAmount: 0`, `paymentMode: 'CREDIT'`, `paymentStatus: 'UNPAID'`, `paymentSplits: []`, `convertedFromPoId/Number`), incrementing stock once with zero supplier payable posting, and marking the source PO `isConverted: true`, `orderStatus: 'FULFILLED'`, `convertedToChallanId/Number`. Subsequent GRN → Bill conversion skips duplicate stock incrementation.
+  - `PurchaseOrdersView` cards expose inline Escape/back-dismissible menus for Print (`A4 Print` via `printPurchaseBill`, `Thermal Print` via `printPurchaseOrderThermal`) and Status changes (`Cancel PO` / `Mark Fulfilled` when pending, `Reopen PO` clearing `isCancelled` when cancelled or unconverted fulfilled; hidden once converted), plus `Receive GRN` alongside `Inward Bill` (both hidden after either conversion, badge displays `GRN (#...)` or `Inwarded (#...)`).
+
 ### C. Double-Entry Accounting & Ledger (`src/core/accounting/`, `src/components/Parties/usePartyPassbook.ts`, `src/core/utils/systemParties.ts`)
 - **Signed Party Balances**:
   - `TO_RECEIVE` / Customer receivable: Positive balance (`+`).

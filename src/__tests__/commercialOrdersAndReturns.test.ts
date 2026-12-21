@@ -16,7 +16,10 @@ import {
   canConvertToInvoice,
   convertDocumentToTaxInvoice,
   canConvertPurchaseOrder,
+  canConvertPurchaseOrderToChallan,
   convertPurchaseOrderToBill,
+  convertPurchaseOrderToChallan,
+  convertPurchaseChallanToBill,
 } from '../core/utils/documentConversion.ts';
 
 // Setup isolated Mock Storage
@@ -427,6 +430,96 @@ describe('Commercial Orders & Returns Architecture Tests', () => {
       // Supplier payable balance should increase by 47200 (stored as negative for payable)
       const supplierAfterInward = db.getParties().find((p) => p.id === sampleSupplier.id);
       expect(supplierAfterInward?.currentBalance).toBe(-47200);
+    });
+
+    it('converts a PO to a GRN (CHALLAN) once, preserves cloned ids & stock, refuses cancelled/converted, and keeps stock unchanged on GRN -> Bill', async () => {
+      const poItem: PurchaseItemEntry = {
+        id: 'orig_po_item_1',
+        itemId: sampleItem.id,
+        name: sampleItem.name,
+        hsnSacCode: sampleItem.hsnSacCode,
+        quantity: 15,
+        unit: sampleItem.unit,
+        unitPrice: 2000,
+        taxableAmount: 30000,
+        gstRate: 18,
+        cgstAmount: 2700,
+        sgstAmount: 2700,
+        igstAmount: 0,
+        cessAmount: 0,
+        totalAmount: 35400,
+      };
+
+      const po = createTestPurchase({
+        id: 'po_grn_01',
+        billNumber: 'PO-2026-0020',
+        purchaseType: 'PO',
+        items: [poItem],
+        totalGrossAmount: 30000,
+        totalTaxableAmount: 30000,
+        totalCgst: 2700,
+        totalSgst: 2700,
+        totalTax: 5400,
+        grandTotal: 35400,
+        paidAmount: 5000,
+        balanceAmount: 30400,
+        paymentMode: 'UPI',
+        paymentStatus: 'PARTIAL',
+        orderStatus: 'PENDING',
+      });
+      db.savePurchase(po);
+
+      // Cancelled PO cannot be converted to GRN
+      const cancelledPo = createTestPurchase({
+        ...po,
+        id: 'po_grn_cancelled',
+        billNumber: 'PO-2026-0021',
+        orderStatus: 'CANCELLED',
+        isCancelled: true,
+      });
+      expect(canConvertPurchaseOrderToChallan(cancelledPo)).toBe(false);
+      await expect(convertPurchaseOrderToChallan(cancelledPo, sampleCompany)).rejects.toThrow();
+
+      // Pending PO converts cleanly to CHALLAN (GRN)
+      expect(canConvertPurchaseOrderToChallan(po)).toBe(true);
+      const challan = await convertPurchaseOrderToChallan(po, sampleCompany);
+
+      expect(challan.id).toMatch(/^pur_/);
+      expect(challan.id).not.toBe(po.id);
+      expect(challan.purchaseType).toBe('CHALLAN');
+      expect(challan.challanStatus).toBe('RECEIVED');
+      expect(challan.billNumber).toMatch(/^PCH-/);
+      expect(challan.convertedFromPoId).toBe(po.id);
+      expect(challan.convertedFromPoNumber).toBe(po.billNumber);
+      expect(challan.paidAmount).toBe(0);
+      expect(challan.balanceAmount).toBe(0);
+      expect(challan.paymentMode).toBe('CREDIT');
+      expect(challan.paymentStatus).toBe('UNPAID');
+      expect(challan.paymentSplits).toEqual([]);
+      expect(challan.items[0].id).toBeTruthy();
+      expect(challan.items[0].id).not.toBe(poItem.id);
+
+      // Stock incremented once (+15) and supplier payable remains 0
+      expect(db.getItems().find((i) => i.id === sampleItem.id)?.currentStock).toBe(65);
+      expect(db.getParties().find((p) => p.id === sampleSupplier.id)?.currentBalance).toBe(0);
+
+      // Source PO marked fulfilled/converted with challan link and cannot be converted again
+      const refreshedPo = db.getPurchases().find((p) => p.id === po.id)!;
+      expect(refreshedPo.isConverted).toBe(true);
+      expect(refreshedPo.orderStatus).toBe('FULFILLED');
+      expect(refreshedPo.convertedToChallanId).toBe(challan.id);
+      expect(refreshedPo.convertedToChallanNumber).toBe(challan.billNumber);
+      expect(canConvertPurchaseOrder(refreshedPo)).toBe(false);
+      expect(canConvertPurchaseOrderToChallan(refreshedPo)).toBe(false);
+      await expect(convertPurchaseOrderToChallan(refreshedPo, sampleCompany)).rejects.toThrow();
+      await expect(convertPurchaseOrderToBill(refreshedPo, sampleCompany)).rejects.toThrow();
+
+      // Subsequent GRN -> Purchase Bill conversion keeps stock unchanged (65) and posts supplier payable (-35400)
+      const bill = await convertPurchaseChallanToBill(challan, sampleCompany);
+      expect(bill.purchaseType).toBe('BILL');
+      expect(bill.convertedFromChallanId).toBe(challan.id);
+      expect(db.getItems().find((i) => i.id === sampleItem.id)?.currentStock).toBe(65);
+      expect(db.getParties().find((p) => p.id === sampleSupplier.id)?.currentBalance).toBe(-35400);
     });
   });
 

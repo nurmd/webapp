@@ -140,9 +140,11 @@ export interface PurchaseBill {
   importType?: 'GOODS' | 'SERVICES';           // Import classification
 
   // --- Document Conversion & Flow Tracking ---
-  isConverted?: boolean;                       // True if this PO or Challan has been converted into a Purchase Bill
+  isConverted?: boolean;                       // True if this PO or Challan has been converted into a Purchase Bill or GRN
   convertedToBillId?: string;                  // Resulting Purchase Bill ID
   convertedToBillNumber?: string;              // Resulting Purchase Bill Number (e.g. PUR-001)
+  convertedToChallanId?: string;               // Resulting Purchase Challan (GRN) ID
+  convertedToChallanNumber?: string;           // Resulting Purchase Challan (GRN) Number (e.g. PCH-2026-001)
   convertedFromPoId?: string;                  // Source PO ID
   convertedFromPoNumber?: string;              // Source PO Number
   convertedFromChallanId?: string;             // Source Purchase Challan ID
