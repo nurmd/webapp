@@ -217,7 +217,10 @@ describe('ReorderModal UI integration in InventoryView', () => {
       );
     });
 
-    const reorderBtn = container.querySelector('[data-testid="reorder-button"]') as HTMLButtonElement;
+    const valuationCard = container.querySelector('[data-testid="stock-valuation-card"]');
+    expect(valuationCard).not.toBeNull();
+    expect(container.querySelectorAll('[data-testid="reorder-button"]')).toHaveLength(1);
+    const reorderBtn = valuationCard!.querySelector('[data-testid="reorder-button"]') as HTMLButtonElement;
     expect(reorderBtn).not.toBeNull();
 
     await act(async () => {

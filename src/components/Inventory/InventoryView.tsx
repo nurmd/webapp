@@ -493,9 +493,12 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
       <div className="flex flex-col w-full max-w-7xl mx-auto md:px-6">
         {/* Top Stock Value & Financial Valuation Summary (Tactile Fintech Card) */}
         <section className="px-margin-mobile pt-space-sm pb-space-xs">
-          <div className="bg-surface-container-lowest text-on-surface rounded-xl p-space-md shadow-sm border border-outline-variant/30 relative overflow-hidden">
-            <div className="flex items-center justify-between">
-              <div className="flex flex-col">
+          <div
+            data-testid="stock-valuation-card"
+            className="bg-surface-container-lowest text-on-surface rounded-xl p-space-md shadow-sm border border-outline-variant/30 relative overflow-hidden"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-col min-w-0">
                 <span className="font-label-sm text-label-sm text-slate-600 uppercase tracking-wider font-bold">
                   Total Stock Value
                 </span>
@@ -505,20 +508,33 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
                   </span>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setFilterStockStatus(filterStockStatus === 'LOW_STOCK' ? 'ALL' : 'LOW_STOCK');
-                }}
-                className={`min-h-[36px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer active:scale-95 ${
-                  filterStockStatus === 'LOW_STOCK'
-                    ? 'bg-secondary text-on-secondary shadow-sm'
-                    : 'bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 shadow-xs'
-                }`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                <span>{lowStockCount} Need Restock</span>
-              </button>
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterStockStatus(filterStockStatus === 'LOW_STOCK' ? 'ALL' : 'LOW_STOCK');
+                  }}
+                  className={`min-h-[36px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer active:scale-95 ${
+                    filterStockStatus === 'LOW_STOCK'
+                      ? 'bg-secondary text-on-secondary shadow-sm'
+                      : 'bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 shadow-xs'
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                  <span>{lowStockCount} Need Restock</span>
+                </button>
+                {lowStockCount > 0 && (
+                  <button
+                    type="button"
+                    data-testid="reorder-button"
+                    onClick={() => setIsReorderModalOpen(true)}
+                    className="min-h-[36px] flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold bg-secondary text-on-secondary shadow-sm cursor-pointer active:scale-95 transition-all whitespace-nowrap"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">shopping_cart_checkout</span>
+                    <span>Reorder</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </section>
@@ -785,18 +801,6 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
             >
               Need Restock ({lowStockCount})
             </button>
-
-            {lowStockCount > 0 && (
-              <button
-                type="button"
-                data-testid="reorder-button"
-                onClick={() => setIsReorderModalOpen(true)}
-                className="px-3.5 py-1.5 rounded-full font-label-sm text-label-sm whitespace-nowrap shadow-sm bg-secondary text-on-secondary flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
-              >
-                <span className="material-symbols-outlined text-[15px]">shopping_cart_checkout</span>
-                <span>Reorder</span>
-              </button>
-            )}
 
             {disabledItemsCount > 0 && (
               <button
