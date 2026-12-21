@@ -17,7 +17,8 @@ import {
   convertPurchaseOrderToBill,
   convertPurchaseOrderToChallan,
 } from '../../core/utils/documentConversion.ts';
-import { printPurchaseBill, printPurchaseOrderThermal } from '../../core/utils/purchaseDocumentPrinter.ts';
+import { printPurchaseBill } from '../../core/utils/purchaseDocumentPrinter.ts';
+import { PurchaseOrderThermalPrintModal } from '../Printing/PurchaseOrderThermalPrintModal.tsx';
 import { notifyDocumentSaved } from '../../services/saveConfirmation.ts';
 import { showAppToast } from '../../services/toast.ts';
 import { db } from '../../services/db.ts';
@@ -49,6 +50,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [confirmConvertPo, setConfirmConvertPo] = useState<PurchaseBill | null>(null);
   const [confirmConvertGrnPo, setConfirmConvertGrnPo] = useState<PurchaseBill | null>(null);
   const [docToDelete, setDocToDelete] = useState<PurchaseBill | null>(null);
+  const [thermalPo, setThermalPo] = useState<PurchaseBill | null>(null);
   const [openMenu, setOpenMenu] = useState<{ id: string; kind: 'PRINT' | 'STATUS' } | null>(null);
 
   // Sorting
@@ -517,7 +519,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                           data-testid="po-print-thermal"
                           onClick={() => {
                             setOpenMenu(null);
-                            printPurchaseOrderThermal(company, po);
+                            setThermalPo(po);
                           }}
                           className="w-full px-3 py-1.5 text-left text-xs font-semibold text-on-surface hover:bg-surface-container-high flex items-center gap-2 cursor-pointer"
                         >
@@ -720,6 +722,15 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
             showAppToast('Purchase Order deleted.');
           }}
           onClose={() => setDocToDelete(null)}
+        />
+      )}
+
+      {/* PO Thermal Print Modal */}
+      {thermalPo && (
+        <PurchaseOrderThermalPrintModal
+          bill={thermalPo}
+          company={company}
+          onClose={() => setThermalPo(null)}
         />
       )}
     </div>

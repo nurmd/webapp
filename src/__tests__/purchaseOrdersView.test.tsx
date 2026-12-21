@@ -48,6 +48,7 @@ vi.mock('../services/pouchdb.ts', () => ({
 
 import { PurchaseOrdersView } from '../components/Orders/PurchaseOrdersView.tsx';
 import * as purchaseDocumentPrinter from '../core/utils/purchaseDocumentPrinter.ts';
+import * as printBridge from '../core/utils/printBridge.ts';
 import * as documentConversion from '../core/utils/documentConversion.ts';
 import * as toastService from '../services/toast.ts';
 import { db } from '../services/db.ts';
@@ -190,49 +191,61 @@ describe('PurchaseOrdersView actions (print, status, PO -> GRN)', () => {
     return onRefresh;
   };
 
-  it('opens print popover menu, closes on Escape, and dispatches both A4 and Thermal printers', () => {
+  it('opens print popover menu, closes on Escape, dispatches A4 printer, and opens in-app thermal modal without system print', () => {
     const po = makePo();
     const a4Spy = vi.spyOn(purchaseDocumentPrinter, 'printPurchaseBill').mockImplementation(() => {});
-    const thermalSpy = vi
-      .spyOn(purchaseDocumentPrinter, 'printPurchaseOrderThermal')
-      .mockImplementation(() => {});
+    const htmlPrintSpy = vi.spyOn(printBridge, 'printHtmlDocument').mockImplementation(() => {});
+    const windowPrintSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
 
-    renderWithPurchases([po]);
+    try {
+      renderWithPurchases([po]);
 
-    const printBtn = container.querySelector('[data-testid="print-po-btn"]') as HTMLButtonElement;
-    expect(printBtn).not.toBeNull();
+      const printBtn = container.querySelector('[data-testid="print-po-btn"]') as HTMLButtonElement;
+      expect(printBtn).not.toBeNull();
 
-    // Open and close with Escape
-    act(() => {
-      printBtn.click();
-    });
-    expect(container.querySelector('[data-testid="po-print-a4"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="po-print-thermal"]')).not.toBeNull();
+      // Open and close with Escape
+      act(() => {
+        printBtn.click();
+      });
+      expect(container.querySelector('[data-testid="po-print-a4"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="po-print-thermal"]')).not.toBeNull();
 
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    });
-    expect(container.querySelector('[data-testid="po-print-a4"]')).toBeNull();
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      });
+      expect(container.querySelector('[data-testid="po-print-a4"]')).toBeNull();
 
-    // A4 Print
-    act(() => {
-      printBtn.click();
-    });
-    act(() => {
-      (container.querySelector('[data-testid="po-print-a4"]') as HTMLButtonElement).click();
-    });
-    expect(a4Spy).toHaveBeenCalledTimes(1);
-    expect(a4Spy).toHaveBeenCalledWith(mockCompany, po);
+      // A4 Print
+      act(() => {
+        printBtn.click();
+      });
+      act(() => {
+        (container.querySelector('[data-testid="po-print-a4"]') as HTMLButtonElement).click();
+      });
+      expect(a4Spy).toHaveBeenCalledTimes(1);
+      expect(a4Spy).toHaveBeenCalledWith(mockCompany, po);
 
-    // Thermal Print
-    act(() => {
-      printBtn.click();
-    });
-    act(() => {
-      (container.querySelector('[data-testid="po-print-thermal"]') as HTMLButtonElement).click();
-    });
-    expect(thermalSpy).toHaveBeenCalledTimes(1);
-    expect(thermalSpy).toHaveBeenCalledWith(mockCompany, po);
+      // Thermal Print opens PurchaseOrderThermalPrintModal instead of system print
+      act(() => {
+        printBtn.click();
+      });
+      act(() => {
+        (container.querySelector('[data-testid="po-print-thermal"]') as HTMLButtonElement).click();
+      });
+      expect(container.textContent).toContain('Thermal Purchase Order');
+      expect(container.textContent).toContain(`PO #${po.billNumber}`);
+      expect(htmlPrintSpy).not.toHaveBeenCalled();
+      expect(windowPrintSpy).not.toHaveBeenCalled();
+
+      // Dismiss modal
+      act(() => {
+        (container.querySelector('button[aria-label="Close"]') as HTMLButtonElement).click();
+      });
+      expect(container.textContent).not.toContain('Thermal Purchase Order');
+    } finally {
+      htmlPrintSpy.mockRestore();
+      windowPrintSpy.mockRestore();
+    }
   });
 
   it('supports Cancel, Mark Fulfilled, Reopen from Cancelled/Fulfilled, and hides status menu for converted POs', async () => {
