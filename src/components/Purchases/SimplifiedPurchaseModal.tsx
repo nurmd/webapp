@@ -3,7 +3,7 @@ import { PurchaseBill } from '../../models/purchase.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
 import { ConfirmDeleteModal } from '../Common/ConfirmDeleteModal.tsx';
-import { printPurchaseBill } from '../../core/utils/purchaseDocumentPrinter.ts';
+import { printPurchaseBill, printPurchaseOrderThermal } from '../../core/utils/purchaseDocumentPrinter.ts';
 import { generatePdfNative } from '../../core/utils/printBridge.ts';
 import { PurchaseDocumentModal } from './PurchaseDocumentModal.tsx';
 import { DocumentLineItemsGrid } from '../Common/Billing/DocumentLineItemsGrid.tsx';
@@ -143,6 +143,19 @@ export const SimplifiedPurchaseModal: React.FC<SimplifiedPurchaseModalProps> = (
         <span className="material-symbols-outlined text-[16px]">print</span>
         <span>Print</span>
       </button>
+
+      {isPo && (
+        <button
+          type="button"
+          data-testid="po-thermal-print"
+          onClick={() => printPurchaseOrderThermal(company, bill)}
+          className="min-h-[40px] py-2 px-3 rounded-xl bg-surface-container-lowest text-on-surface border border-outline-variant/30 font-bold text-xs flex items-center justify-center hover:bg-surface-container active:scale-95 transition-all cursor-pointer"
+          title="Print PO on thermal roll"
+          aria-label="Print PO on thermal roll"
+        >
+          <span className="material-symbols-outlined text-[16px]">receipt_long</span>
+        </button>
+      )}
 
       {/* Return Items (Debit Note) */}
       {!isReturn && !bill.isCancelled && (

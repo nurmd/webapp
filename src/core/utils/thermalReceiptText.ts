@@ -1,4 +1,5 @@
 import { Invoice } from '../../models/invoice.ts';
+import { PurchaseBill } from '../../models/purchase.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import {
   formatThermalReceiptText,
@@ -113,4 +114,64 @@ export function buildThermalReceiptText(
   return formatThermalReceiptText(receiptData, width, {
     showPartyBalance: thermalSettings.showPartyBalance,
   });
+}
+
+/**
+ * Builds structured thermal receipt data for a Purchase Order (quantities only, no amounts).
+ */
+export function buildPurchaseOrderThermalReceiptData(
+  bill: PurchaseBill,
+  company: CompanyProfile
+): ThermalReceiptData {
+  const thermalSettings = printSettingsService.getSettings().thermal;
+  const firstNoteLine = bill.notes ? bill.notes.split(/\r?\n/)[0].trim() : '';
+  const party = bill.supplierId
+    ? db.getParties().find((p) => p.id === bill.supplierId) || null
+    : null;
+
+  return {
+    companyName: thermalSettings.customStoreName || company.tradeName || company.businessName,
+    companyAddress: thermalSettings.showAddress ? company.address : '',
+    gstin: thermalSettings.showGstin ? company.gstin : '',
+    isGst: company.isGstEnabled !== false,
+    phone: thermalSettings.showPhone ? company.phone : '',
+    receiptTitle: 'PURCHASE ORDER',
+    invoiceNo: bill.billNumber,
+    date: bill.date,
+    partyLabel: 'Supplier',
+    customerName: bill.supplierName,
+    customerPhone: party?.phone || undefined,
+    items: (bill.items || []).map((i) => ({
+      name: i.name,
+      qty: i.quantity,
+      unit: i.unit || undefined,
+      rate: 0,
+      amount: 0,
+    })),
+    taxableAmount: 0,
+    totalDiscount: 0,
+    cgstAmount: 0,
+    sgstAmount: 0,
+    igstAmount: 0,
+    totalCess: 0,
+    shippingAmount: 0,
+    roundOff: 0,
+    grandTotal: 0,
+    terms: firstNoteLine || 'Please supply the above items as per agreed rates.',
+  };
+}
+
+/**
+ * Builds formatted monospace Purchase Order slip text (no money amounts) for 32 or 48 column rolls.
+ */
+export function buildPurchaseOrderThermalText(
+  bill: PurchaseBill,
+  company: CompanyProfile,
+  width: 32 | 48
+): string {
+  return formatThermalReceiptText(
+    buildPurchaseOrderThermalReceiptData(bill, company),
+    width,
+    { showAmounts: false, showPartyBalance: false }
+  );
 }

@@ -9,12 +9,14 @@ export interface ThermalReceiptData {
   receiptTitle?: string;
   invoiceNo: string;
   date: string;
+  partyLabel?: string;
   customerName?: string;
   customerPhone?: string;
   totalCess?: number;
   items: Array<{
     name: string;
     qty: number;
+    unit?: string;
     rate: number;
     rateInclusive?: number;
     cessRate?: number;
@@ -47,8 +49,10 @@ export interface ThermalReceiptData {
 export function formatThermalReceiptText(
   data: ThermalReceiptData,
   width: 32 | 48 = 32,
-  options: { showPartyBalance?: boolean } = {}
+  options: { showPartyBalance?: boolean; showAmounts?: boolean } = {}
 ): string {
+  const showAmounts = options.showAmounts !== false;
+  const fitLine = (str: string) => (!showAmounts && str.length > width ? str.substring(0, width) : str);
   const padCenter = (str: string, len: number) => {
     if (str.length >= len) return str.substring(0, len);
     const left = Math.floor((len - str.length) / 2);
@@ -100,10 +104,10 @@ export function formatThermalReceiptText(
     lines.push(padRow(`${docLabel}: ${data.invoiceNo}`, `${dateLabel}: ${data.date}`, width));
   }
   if (data.customerName) {
-    lines.push(`Customer: ${data.customerName}`);
+    lines.push(fitLine(`${data.partyLabel || 'Customer'}: ${data.customerName}`));
   }
   if (data.customerPhone) {
-    lines.push(`Mobile  : ${data.customerPhone}`);
+    lines.push(fitLine(`Mobile  : ${data.customerPhone}`));
   }
   if (isChallan && data.challanPurpose) {
     lines.push(`Purpose : ${data.challanPurpose}`);
@@ -118,7 +122,27 @@ export function formatThermalReceiptText(
   );
 
   // Columnar Items Table
-  if (width === 32) {
+  if (!showAmounts) {
+    if (width === 32) {
+      lines.push('ITEM DESCRIPTION');
+      lines.push('QTY'.padStart(width));
+      lines.push(line);
+
+      for (const item of data.items) {
+        const qtyText = item.unit ? `${item.qty} ${item.unit}` : `${item.qty}`;
+        lines.push(item.name.substring(0, width));
+        lines.push(qtyText.padStart(width).substring(0, width));
+      }
+    } else {
+      lines.push(padRow('ITEM DESCRIPTION', 'QTY', width));
+      lines.push(line);
+
+      for (const item of data.items) {
+        const qtyText = item.unit ? `${item.qty} ${item.unit}` : `${item.qty}`;
+        lines.push(fitLine(padRow(item.name, qtyText, width)));
+      }
+    }
+  } else if (width === 32) {
     // 32-column: Two-line presentation for readable item names and dedicated columns
     // Header: QTY (6), RATE (10), TOTAL (12)
     lines.push('ITEM DESCRIPTION');
@@ -186,6 +210,7 @@ export function formatThermalReceiptText(
   }
   lines.push(line);
 
+  if (showAmounts) {
   // Totals & Taxes
   lines.push(padRow(data.isCompositionScheme ? 'Subtotal:' : data.gstin ? 'Subtotal (Taxable):' : 'Subtotal:', `Rs. ${readRupeeOr(data, 'taxableAmount', data.taxableAmount).toFixed(2)}`, width));
   if (data.totalDiscount && data.totalDiscount > 0) {
@@ -239,6 +264,7 @@ export function formatThermalReceiptText(
     if (data.upiId) {
       lines.push(padCenter(`Pay via UPI: ${data.upiId}`, width));
     }
+  }
   }
   lines.push(padCenter(data.terms || 'Thank you! Visit again.', width));
   if (data.stateName) {

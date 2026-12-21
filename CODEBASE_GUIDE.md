@@ -127,6 +127,10 @@ gst-billing-app/
   - Pure engine exporting `buildReorderSuggestions` and `groupReorderSuggestionsBySupplier` for active low/out-of-stock items (`isItemNeedingRestock`), scanning active inward purchases (`BILL`/`CHALLAN`) newest first (`date`, then `createdAt`) with sub-unit rate normalization and fallback to `item.purchasePrice`.
   - `ReorderModal` opens from Inventory's `Reorder` button (visible only when `lowStockCount > 0`), groups lines by supplier (`No supplier history` group disabled), builds normalized `purchaseType: 'PO'` drafts via `calculateInvoice` + `normalizePurchaseLineItem`, and saves via `db.savePurchase` without touching stock.
 
+- **Purchase Order Thermal Print (`src/core/printer/escpos.ts`, `src/core/utils/thermalReceiptText.ts`, `src/core/utils/purchaseDocumentPrinter.ts`, `SimplifiedPurchaseModal.tsx`)**:
+  - `ThermalReceiptData` accepts optional `partyLabel` and item `unit`; `formatThermalReceiptText` supports `options.showAmounts === false` (defaults unchanged/byte-identical) to emit store header, title, meta, party, item names + qty/unit, and terms without any rates, taxes, or totals.
+  - `buildPurchaseOrderThermalReceiptData` / `buildPurchaseOrderThermalText`, `generatePurchaseOrderThermalHtml` (`58mm` for width 32, `80mm` for width 48, escaped `<pre>`), and `printPurchaseOrderThermal` power the PO-only `[data-testid="po-thermal-print"]` button in `SimplifiedPurchaseModal`.
+
 ### C. Double-Entry Accounting & Ledger (`src/core/accounting/`, `src/components/Parties/usePartyPassbook.ts`, `src/core/utils/systemParties.ts`)
 - **Signed Party Balances**:
   - `TO_RECEIVE` / Customer receivable: Positive balance (`+`).

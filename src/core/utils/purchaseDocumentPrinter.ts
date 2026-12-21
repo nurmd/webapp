@@ -3,6 +3,8 @@ import { CompanyProfile } from '../../models/company.ts';
 import { formatINR, formatDate } from './formatters.ts';
 import { printHtmlDocument, escapeHtml } from './printBridge.ts';
 import { readRupeeOr } from '../accounting/paisePersistence.ts';
+import { buildPurchaseOrderThermalText } from './thermalReceiptText.ts';
+import { getThermalPaperWidth } from '../../services/printSettingsService.ts';
 
 export function generatePurchaseBillHtml(company: CompanyProfile, bill: PurchaseBill): string {
   const companyName = escapeHtml(company.tradeName || company.businessName || 'Business Enterprise');
@@ -279,4 +281,37 @@ export function generatePurchaseBillHtml(company: CompanyProfile, bill: Purchase
 export function printPurchaseBill(company: CompanyProfile, bill: PurchaseBill): void {
   const html = generatePurchaseBillHtml(company, bill);
   printHtmlDocument(html, `Purchase-${bill.billNumber || bill.id}`, 'A4');
+}
+
+export function generatePurchaseOrderThermalHtml(
+  company: CompanyProfile,
+  bill: PurchaseBill,
+  width: 32 | 48
+): string {
+  const paperMm = width === 32 ? '58mm' : '80mm';
+  const text = buildPurchaseOrderThermalText(bill, company, width);
+  const title = escapeHtml(`PO - #${bill.billNumber || bill.id}`);
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${title}</title>
+  <style>
+    @page { size: ${paperMm} auto; margin: 2mm; }
+    body { margin: 0; padding: 2mm; background: #fff; color: #000; }
+    pre { margin: 0; font-family: "Courier New", Courier, monospace; font-size: ${width === 32 ? '11px' : '12px'}; line-height: 1.25; white-space: pre-wrap; word-break: break-word; }
+  </style>
+</head>
+<body><pre>${escapeHtml(text)}</pre></body>
+</html>`;
+}
+
+export function printPurchaseOrderThermal(
+  company: CompanyProfile,
+  bill: PurchaseBill,
+  width?: 32 | 48
+): void {
+  const resolvedWidth = width ?? getThermalPaperWidth();
+  const html = generatePurchaseOrderThermalHtml(company, bill, resolvedWidth);
+  printHtmlDocument(html, `PO-Thermal-${bill.billNumber || bill.id}`, 'default');
 }
