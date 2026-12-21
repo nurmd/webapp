@@ -21,6 +21,8 @@ import {
 import { PartyDetailPage } from './PartyDetailPage.tsx';
 import { AddEditPartyModal } from './AddEditPartyModal.tsx';
 import { PartyGroupsCategoriesModal } from './modals/PartyGroupsCategoriesModal.tsx';
+import { CollectionsModal } from './CollectionsModal.tsx';
+import { buildCollectionsQueue } from '../../core/accounting/collectionsQueue.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { getStateList } from '../../core/gst/stateCodes.ts';
 import { isValidGstin, extractStateCodeFromGstin, extractPanFromGstin } from '../../core/gst/gstinUtils.ts';
@@ -107,6 +109,16 @@ const PartiesViewComponent: React.FC<PartiesViewProps> = ({
   const [selectedGroupId, setSelectedGroupId] = useState<string>('ALL');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('ALL');
   const [isGroupsModalOpen, setIsGroupsModalOpen] = useState(false);
+  const [isCollectionsModalOpen, setIsCollectionsModalOpen] = useState(false);
+
+  const collectionsEntries = useMemo(
+    () =>
+      buildCollectionsQueue({
+        invoices: invoices && invoices.length > 0 ? invoices : storeInvoices,
+        parties,
+      }),
+    [invoices, storeInvoices, parties]
+  );
 
   // Auto-reset stale filter if the selected group or category is deleted/synced away
   useEffect(() => {
@@ -563,6 +575,20 @@ const PartiesViewComponent: React.FC<PartiesViewProps> = ({
             <span className="text-[10px] text-on-surface-variant font-medium mt-0.5 truncate">
               {overdueCustomersCount} customers have dues
             </span>
+            {collectionsEntries.length > 0 && (
+              <button
+                type="button"
+                data-testid="open-collections-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsCollectionsModalOpen(true);
+                }}
+                className="mt-1.5 self-start px-2.5 py-0.5 rounded-full bg-secondary/10 hover:bg-secondary/20 text-secondary text-[10px] font-bold flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+              >
+                <span className="material-symbols-outlined text-[12px]">notifications_active</span>
+                <span>Collections ({collectionsEntries.length})</span>
+              </button>
+            )}
           </div>
 
           {/* You'll Give (Payables) */}
@@ -1063,6 +1089,14 @@ const PartiesViewComponent: React.FC<PartiesViewProps> = ({
       <PartyGroupsCategoriesModal
         isOpen={isGroupsModalOpen}
         onClose={() => setIsGroupsModalOpen(false)}
+      />
+
+      {/* Overdue Collections Queue Modal */}
+      <CollectionsModal
+        isOpen={isCollectionsModalOpen}
+        entries={collectionsEntries}
+        companyName={company.tradeName || company.businessName}
+        onClose={() => setIsCollectionsModalOpen(false)}
       />
     </div>
   );

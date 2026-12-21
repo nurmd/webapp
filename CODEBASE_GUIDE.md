@@ -135,6 +135,11 @@ gst-billing-app/
   - Pure module exporting `buildPurchaseRateHistory` (active `BILL`/`CHALLAN` lines, sub-unit rate normalization, simple-average `avgRate`, newest-first timeline) and `compareRatesBySupplier` (sorted ascending by `lastRate`).
   - `ItemDetailSheet` shows a `Last buy` hint and `trending_up` button opening `PurchaseRateHistoryModal`, both gated by `isBuyPriceVisible(item.id)`.
 
+- **Overdue Collections Queue (`src/core/accounting/collectionsQueue.ts`, `src/core/utils/collectionFollowups.ts`, `src/components/Parties/CollectionsModal.tsx`)**:
+  - Pure queue builder exporting `buildCollectionsQueue`, `buildCollectionReminderMessage`, and `summarizeCollectionsQueue` (skipping cancelled/CN/non-sale/settled/walk-in docs, reusing `aging.ts`).
+  - Immutable follow-up state helpers (`snoozeParty`, `clearSnooze`, `setFollowupNote`, `isSnoozed`) persisted under `localStorage` key `gst_collection_followups`.
+  - `CollectionsModal` opens from the `Collections` chip in `PartiesView`'s receivables card when the queue is non-empty, supporting one-tap WhatsApp reminders (`buildWhatsAppSendUrl`), 7-day snooze with `Show snoozed (N)` toggle, and inline follow-up notes.
+
 ### C. Double-Entry Accounting & Ledger (`src/core/accounting/`, `src/components/Parties/usePartyPassbook.ts`, `src/core/utils/systemParties.ts`)
 - **Signed Party Balances**:
   - `TO_RECEIVE` / Customer receivable: Positive balance (`+`).
