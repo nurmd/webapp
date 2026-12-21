@@ -28,6 +28,7 @@ import { ItemDetailSheet, ItemTransactionRecord, ItemTransactionType } from './I
 import { ConfirmDeleteModal } from '../Common/ConfirmDeleteModal.tsx';
 import { BarcodeLabelModal } from './BarcodeLabelModal.tsx';
 import { MarginAlertsModal } from './MarginAlertsModal.tsx';
+import { ReorderModal } from './ReorderModal.tsx';
 
 const SimplifiedInvoiceModal = React.lazy(() =>
   import('../Invoicing/SimplifiedInvoiceModal.tsx').then((m) => ({ default: m.SimplifiedInvoiceModal }))
@@ -96,6 +97,7 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
   const [isBarcodeModalOpen, setIsBarcodeModalOpen] = useState(false);
   const [barcodeModalInitialItem, setBarcodeModalInitialItem] = useState<InventoryItem | undefined>(undefined);
   const [isMarginAlertsOpen, setIsMarginAlertsOpen] = useState(false);
+  const [isReorderModalOpen, setIsReorderModalOpen] = useState(false);
   const [dbItems, setDbItems] = useState<InventoryItem[]>(items);
   const company = companyProfile;
 
@@ -124,9 +126,10 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
     if (isModalOpen) { setIsModalOpen(false); return true; }
     if (isFilterModalOpen) { setIsFilterModalOpen(false); return true; }
     if (isMarginAlertsOpen) { setIsMarginAlertsOpen(false); return true; }
+    if (isReorderModalOpen) { setIsReorderModalOpen(false); return true; }
     if (adjustmentItem !== null) { setAdjustmentItem(null); return true; }
     return false;
-  }, isModalOpen || isFilterModalOpen || isMarginAlertsOpen || adjustmentItem !== null || previewInvoice !== null || previewPurchase !== null, 20);
+  }, isModalOpen || isFilterModalOpen || isMarginAlertsOpen || isReorderModalOpen || adjustmentItem !== null || previewInvoice !== null || previewPurchase !== null, 20);
 
   // Priority 15: Sub-view sheet back navigation (Item details & transaction passbook)
   useBackNavigation(() => {
@@ -783,6 +786,18 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
               Need Restock ({lowStockCount})
             </button>
 
+            {lowStockCount > 0 && (
+              <button
+                type="button"
+                data-testid="reorder-button"
+                onClick={() => setIsReorderModalOpen(true)}
+                className="px-3.5 py-1.5 rounded-full font-label-sm text-label-sm whitespace-nowrap shadow-sm bg-secondary text-on-secondary flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+              >
+                <span className="material-symbols-outlined text-[15px]">shopping_cart_checkout</span>
+                <span>Reorder</span>
+              </button>
+            )}
+
             {disabledItemsCount > 0 && (
               <button
                 className={`px-3.5 py-1.5 rounded-full font-label-sm text-label-sm whitespace-nowrap shadow-sm flex items-center gap-1.5 cursor-pointer transition-colors ${
@@ -1013,6 +1028,15 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
         thresholdPercent={DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT}
         onApply={handleApplyMarginSalePrice}
         onClose={() => setIsMarginAlertsOpen(false)}
+      />
+
+      {/* 10. Low-Stock Reorder to PO Draft Modal */}
+      <ReorderModal
+        isOpen={isReorderModalOpen}
+        items={dbItems.length > 0 ? dbItems : items}
+        purchases={allPurchases}
+        company={company}
+        onClose={() => setIsReorderModalOpen(false)}
       />
     </div>
   );

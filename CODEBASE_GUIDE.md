@@ -123,6 +123,10 @@ gst-billing-app/
   - `MarginAlertsModal` lists active items with positive purchase & sale prices below the margin threshold, sorted ascending by margin percent then name, with a one-tap `Set sale price` action (updating `salePriceInclusive` when `salePriceMode === 'INCLUSIVE'`).
   - `InventoryView` subscribes to `db` changes inside `useEffect` (no render-time storage reads) and renders a compact alert banner above the catalog when alerts exist; `App.tsx handleSavePurchase` diffs items before/after `db.savePurchase` and shows a non-blocking toast when price changes push items below the threshold.
 
+- **One-Tap Reorder (`src/core/inventory/reorderEngine.ts`, `src/components/Inventory/ReorderModal.tsx`)**:
+  - Pure engine exporting `buildReorderSuggestions` and `groupReorderSuggestionsBySupplier` for active low/out-of-stock items (`isItemNeedingRestock`), scanning active inward purchases (`BILL`/`CHALLAN`) newest first (`date`, then `createdAt`) with sub-unit rate normalization and fallback to `item.purchasePrice`.
+  - `ReorderModal` opens from Inventory's `Reorder` button (visible only when `lowStockCount > 0`), groups lines by supplier (`No supplier history` group disabled), builds normalized `purchaseType: 'PO'` drafts via `calculateInvoice` + `normalizePurchaseLineItem`, and saves via `db.savePurchase` without touching stock.
+
 ### C. Double-Entry Accounting & Ledger (`src/core/accounting/`, `src/components/Parties/usePartyPassbook.ts`, `src/core/utils/systemParties.ts`)
 - **Signed Party Balances**:
   - `TO_RECEIVE` / Customer receivable: Positive balance (`+`).
