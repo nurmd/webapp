@@ -12,7 +12,6 @@ import { toPaise, fromPaise } from '../../core/money.ts';
 import {
   PassbookEntry,
   comparePassbookEntries,
-  buildPassbookDocAnchors,
   buildPartyPassbook,
   computePartyLiveBalance,
 } from './partyPassbook.ts';
@@ -189,8 +188,7 @@ export function usePartyPassbook({
     });
 
     if (txnSortOrder === 'NEWEST') {
-      const docAnchors = buildPassbookDocAnchors(passbook);
-      return [...matches].sort((a, b) => comparePassbookEntries(a, b, true, docAnchors));
+      return [...matches].sort((a, b) => comparePassbookEntries(a, b, true));
     }
     return matches;
   }, [passbook, txnFilter, dateFilter, searchTxn, txnSortOrder]);

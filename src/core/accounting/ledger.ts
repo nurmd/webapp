@@ -453,6 +453,17 @@ export function createPurchaseInvoiceVoucher(params: {
 }
 
 /**
+ * Returns an ISO timestamp exactly 1 second (1000ms) after the given document createdAt,
+ * so upfront payment vouchers naturally sort newer than their parent document in passbooks.
+ * Falls back to `Date.now() + 1000` when the base timestamp is missing or invalid.
+ */
+export function getLinkedPaymentCreatedAt(documentCreatedAt?: string): string {
+  const baseMs = documentCreatedAt ? new Date(documentCreatedAt).getTime() : NaN;
+  const resolvedBaseMs = Number.isFinite(baseMs) ? baseMs : Date.now();
+  return new Date(resolvedBaseMs + 1000).toISOString();
+}
+
+/**
  * Generates automated Double-Entry Journal Voucher for Payment Received (Receipt Voucher / Payment In).
  * Debit: Cash/Bank Account
  * Credit: Customer Ledger Account

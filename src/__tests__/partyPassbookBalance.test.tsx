@@ -9,9 +9,9 @@ import {
 } from '../components/Parties/usePartyPassbook.ts';
 import {
   buildPartyPassbook,
-  buildPassbookDocAnchors,
   formatRunningBalanceLabel,
 } from '../components/Parties/partyPassbook.ts';
+import { getLinkedPaymentCreatedAt } from '../core/accounting/ledger.ts';
 import type { Invoice } from '../models/invoice.ts';
 import { PartyPassbookTable } from '../components/Parties/PartyPassbookTable.tsx';
 import { formatINR } from '../core/utils/formatters.ts';
@@ -317,7 +317,7 @@ describe('linked invoice and payment passbook ordering', () => {
     updatedAt: createdAt,
   });
 
-  it('orders same-day invoice then linked payment in ascending and keeps invoice above payment in descending', () => {
+  it('sorts same-day linked payment strictly by its own stored createdAt timestamp', () => {
     const inv = makeInv('INV-ORD-1', '2026-11-10', '2026-11-10T10:05:00.000Z', 1000, 1000);
     const linkedRcpt: Voucher = {
       id: 'VCH-ORD-1',
@@ -344,24 +344,23 @@ describe('linked invoice and payment passbook ordering', () => {
       invoices: [inv, otherInv],
       vouchers: [linkedRcpt],
     });
-    expect(asc.map((e) => e.id)).toEqual(['sale-INV-ORD-2', 'sale-INV-ORD-1', 'vchr-VCH-ORD-1']);
+    expect(asc.map((e) => e.id)).toEqual(['vchr-VCH-ORD-1', 'sale-INV-ORD-2', 'sale-INV-ORD-1']);
     expect(asc.find((e) => e.id === 'vchr-VCH-ORD-1')?.date).toBe('2026-11-10');
     expect(asc[asc.length - 1].runningBalance).toBe(500);
 
-    const anchors = buildPassbookDocAnchors(asc);
-    const desc = [...asc].sort((a, b) => comparePassbookEntries(a, b, true, anchors));
-    expect(desc.map((e) => e.id)).toEqual(['sale-INV-ORD-1', 'vchr-VCH-ORD-1', 'sale-INV-ORD-2']);
+    const desc = [...asc].sort((a, b) => comparePassbookEntries(a, b, true));
+    expect(desc.map((e) => e.id)).toEqual(['sale-INV-ORD-1', 'sale-INV-ORD-2', 'vchr-VCH-ORD-1']);
 
-    // Direct comparator without docAnchors also keeps invoice before linked payment on same day
+    // Direct comparator strictly follows createdAt in both directions
     const invEntry = asc.find((e) => e.id === 'sale-INV-ORD-1')!;
     const payEntry = asc.find((e) => e.id === 'vchr-VCH-ORD-1')!;
-    expect(comparePassbookEntries(invEntry, payEntry, false)).toBeLessThan(0);
-    expect(comparePassbookEntries(payEntry, invEntry, false)).toBeGreaterThan(0);
+    expect(comparePassbookEntries(payEntry, invEntry, false)).toBeLessThan(0);
+    expect(comparePassbookEntries(invEntry, payEntry, false)).toBeGreaterThan(0);
     expect(comparePassbookEntries(invEntry, payEntry, true)).toBeLessThan(0);
     expect(comparePassbookEntries(payEntry, invEntry, true)).toBeGreaterThan(0);
   });
 
-  it('keeps payment-in visible and anchored to its invoice without mutating voucher date (including sourceDocumentId links)', () => {
+  it('keeps source-linked receipt on its own stored date without moving it to the invoice date', () => {
     const inv = makeInv('INV-SRC-1', '2026-11-05', '2026-11-05T10:00:00.000Z', 800, 800);
     const srcRcpt: Voucher = {
       id: 'VCH-SRC-1',
@@ -388,12 +387,12 @@ describe('linked invoice and payment passbook ordering', () => {
       invoices: [inv, laterInv],
       vouchers: [srcRcpt],
     });
-    expect(asc.map((e) => e.id)).toEqual(['sale-INV-SRC-1', 'vchr-VCH-SRC-1', 'sale-INV-LATER-1']);
-    // Stored voucher date is NOT rewritten
+    expect(asc.map((e) => e.id)).toEqual(['sale-INV-SRC-1', 'sale-INV-LATER-1', 'vchr-VCH-SRC-1']);
+    // Stored voucher date is untouched and stays on 2026-11-07
     expect(srcRcpt.date).toBe('2026-11-07');
     expect(asc.find((e) => e.id === 'vchr-VCH-SRC-1')?.date).toBe('2026-11-07');
 
-    // Descending via usePartyPassbook places invoice above its linked payment
+    // Descending via usePartyPassbook places 2026-11-07 payment above 2026-11-06 and 2026-11-05 invoices
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -414,9 +413,9 @@ describe('linked invoice and payment passbook ordering', () => {
         );
       });
       expect(latest!.filteredPassbook.map((e) => e.id)).toEqual([
+        'vchr-VCH-SRC-1',
         'sale-INV-LATER-1',
         'sale-INV-SRC-1',
-        'vchr-VCH-SRC-1',
       ]);
     } finally {
       act(() => {
@@ -424,6 +423,89 @@ describe('linked invoice and payment passbook ordering', () => {
       });
       container.remove();
     }
+  });
+
+  it('stamps upfront payment vouchers exactly 1s newer via getLinkedPaymentCreatedAt so NEWEST puts payment above its bill', () => {
+    const baseIso = '2026-11-12T10:15:30.000Z';
+    expect(getLinkedPaymentCreatedAt(baseIso)).toBe('2026-11-12T10:15:31.000Z');
+
+    const before = Date.now();
+    const fallbackMs = new Date(getLinkedPaymentCreatedAt('not-a-date')).getTime();
+    const after = Date.now();
+    expect(fallbackMs).toBeGreaterThanOrEqual(before + 1000);
+    expect(fallbackMs).toBeLessThanOrEqual(after + 1000);
+
+    const inv = makeInv('INV-UP-1', '2026-11-12', baseIso, 1200, 1200);
+    const upfrontRcpt: Voucher = {
+      id: 'VCH-UP-1',
+      voucherNumber: 'INV-INV-UP-1',
+      voucherType: 'RECEIPT',
+      date: inv.date,
+      createdAt: getLinkedPaymentCreatedAt(inv.createdAt),
+      narration: 'Upfront payment',
+      totalAmount: 1200,
+      partyId: customer.id,
+      partyName: customer.name,
+      sourceDocumentType: 'INVOICE',
+      sourceDocumentId: inv.id,
+      sourceDocumentNumber: inv.invoiceNumber,
+      entries: [
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 1200, credit: 0 },
+        { accountId: customer.id, accountName: customer.name, debit: 0, credit: 1200 },
+      ],
+    };
+
+    const asc = buildPartyPassbook({
+      party: customer,
+      invoices: [inv],
+      vouchers: [upfrontRcpt],
+    });
+    expect(asc.map((e) => e.id)).toEqual(['sale-INV-UP-1', 'vchr-VCH-UP-1']);
+
+    const desc = [...asc].sort((a, b) => comparePassbookEntries(a, b, true));
+    expect(desc.map((e) => e.id)).toEqual(['vchr-VCH-UP-1', 'sale-INV-UP-1']);
+    expect(upfrontRcpt.date).toBe('2026-11-12');
+
+    // Supplier purchase side: upfront payment voucher +1s newer also sorts above bill in NEWEST
+    const supplier: Party = { ...customer, id: 'PARTY-SUP-UP', type: 'SUPPLIER', name: 'Upfront Supplier' };
+    const bill: any = {
+      id: 'PUR-UP-1',
+      billNumber: 'PUR-UP-1',
+      date: '2026-11-12',
+      createdAt: baseIso,
+      updatedAt: baseIso,
+      supplierId: supplier.id,
+      supplierName: supplier.name,
+      purchaseType: 'BILL',
+      items: [],
+      grandTotal: 900,
+      paidAmount: 900,
+      balanceAmount: 0,
+      paymentStatus: 'PAID',
+      paymentMode: 'CASH',
+    };
+    const upfrontPay: Voucher = {
+      id: 'VCH-PAY-UP-1',
+      voucherNumber: 'PUR-PUR-UP-1',
+      voucherType: 'PAYMENT',
+      date: bill.date,
+      createdAt: getLinkedPaymentCreatedAt(bill.createdAt),
+      narration: 'Upfront payment',
+      totalAmount: 900,
+      partyId: supplier.id,
+      partyName: supplier.name,
+      sourceDocumentType: 'PURCHASE',
+      sourceDocumentId: bill.id,
+      sourceDocumentNumber: bill.billNumber,
+      entries: [
+        { accountId: supplier.id, accountName: supplier.name, debit: 900, credit: 0 },
+        { accountId: 'ACC_CASH', accountName: 'Cash', debit: 0, credit: 900 },
+      ],
+    };
+    const supAsc = buildPartyPassbook({ party: supplier, purchases: [bill], vouchers: [upfrontPay] });
+    expect(supAsc.map((e) => e.id)).toEqual(['pur-PUR-UP-1', 'vchr-VCH-PAY-UP-1']);
+    const supDesc = [...supAsc].sort((a, b) => comparePassbookEntries(a, b, true));
+    expect(supDesc.map((e) => e.id)).toEqual(['vchr-VCH-PAY-UP-1', 'pur-PUR-UP-1']);
   });
 
   it('keeps unlinked payments strictly in their own date order', () => {

@@ -14,6 +14,7 @@ import {
   createPaymentReceiptVoucher,
   createPaymentOutVoucher,
   createReversalVoucher,
+  getLinkedPaymentCreatedAt,
 } from './core/accounting/ledger.ts';
 import {
   getOutstandingDocuments,
@@ -317,6 +318,7 @@ export function reconcileInvoiceSourceVoucher(params: {
         entriesSignature(updatedSourceVoucher.entries) !== entriesSignature(existingSourceVoucher.entries);
 
       if (paymentDetailsChanged) {
+        updatedSourceVoucher.createdAt = existingSourceVoucher.createdAt;
         updatedSourceVoucher.partyId = newInvoice.partyId;
         updatedSourceVoucher.partyName = newInvoice.partyName;
         updatedSourceVoucher.sourceDocumentType = 'INVOICE';
@@ -814,6 +816,7 @@ export const App: React.FC = () => {
           narration: `Upfront payment received for Invoice #${newInvoice.invoiceNumber}`,
         });
 
+        receiptVoucher.createdAt = getLinkedPaymentCreatedAt(savedInvoice.createdAt);
         receiptVoucher.partyId = newInvoice.partyId;
         receiptVoucher.partyName = newInvoice.partyName;
         receiptVoucher.sourceDocumentType = 'INVOICE';
@@ -845,6 +848,7 @@ export const App: React.FC = () => {
             paymentMode: newInvoice.paymentMode && newInvoice.paymentMode !== 'CREDIT' ? newInvoice.paymentMode : 'CASH',
             narration: `Refund disbursed for Sales Return #${newInvoice.invoiceNumber}`,
           });
+          paymentVoucher.createdAt = getLinkedPaymentCreatedAt(savedInvoice.createdAt);
           paymentVoucher.partyId = newInvoice.partyId;
           paymentVoucher.partyName = newInvoice.partyName;
           paymentVoucher.sourceDocumentType = 'CREDIT_NOTE';
@@ -1117,6 +1121,7 @@ export const App: React.FC = () => {
           narration: `Upfront payment made for Bill #${newBill.billNumber}`,
         });
 
+        paymentVoucher.createdAt = getLinkedPaymentCreatedAt(newBill.createdAt);
         paymentVoucher.partyId = newBill.supplierId;
         paymentVoucher.partyName = newBill.supplierName;
         paymentVoucher.sourceDocumentType = 'PURCHASE';
@@ -1172,6 +1177,7 @@ export const App: React.FC = () => {
             narration: `Upfront payment made for Bill #${newBill.billNumber}`,
           });
 
+          updatedVoucher.createdAt = existingSourcePaymentVoucher.createdAt;
           updatedVoucher.partyId = newBill.supplierId;
           updatedVoucher.partyName = newBill.supplierName;
           updatedVoucher.sourceDocumentType = 'PURCHASE';
