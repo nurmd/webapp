@@ -6,6 +6,8 @@ import { ConfirmDeleteModal } from '../Common/ConfirmDeleteModal.tsx';
 import { formatINR, formatQuantity } from '../../core/utils/formatters.ts';
 import { isItemInBills } from '../../core/utils/itemStatus.ts';
 import { convertQuantityFromBase, convertQuantityToBase, getLineBaseQuantity } from '../../core/inventory/stockEngine.ts';
+import { buildPurchaseRateHistory } from '../../core/inventory/purchaseRateHistory.ts';
+import { PurchaseRateHistoryModal } from './PurchaseRateHistoryModal.tsx';
 import {
   useCompany,
   useInvoices,
@@ -86,6 +88,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
   const [selectedPurchaseForPreview, setSelectedPurchaseForPreview] = useState<PurchaseBill | null>(null);
   const [showDisablePromptModal, setShowDisablePromptModal] = useState(false);
   const [showDeleteItemModal, setShowDeleteItemModal] = useState(false);
+  const [isRateHistoryOpen, setIsRateHistoryOpen] = useState(false);
   const company = useCompany();
   const storeInvoices = useInvoices();
   const storePurchases = usePurchases();
@@ -297,7 +300,14 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
     );
   }, [item, allInvoices, allPurchases, storeInvoices, storePurchases]);
 
+  const rateHistory = useMemo(() => {
+    if (!item) return { entries: [], summary: { count: 0 } };
+    return buildPurchaseRateHistory(item, allPurchases ?? storePurchases);
+  }, [item, allPurchases, storePurchases]);
+
   if (!item) return null;
+
+  const buyPriceVisible = isBuyPriceVisible(item.id);
 
   const allowNegative = db.getAllowNegativeStock();
   const rawTxnStock =
@@ -422,32 +432,59 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
             <span className="font-bold text-on-surface text-sm">{formatINR(item.salePrice)}</span>
           </div>
           <div>
-            <span className="text-[10px] text-outline font-semibold uppercase block">Buy Price</span>
+            <div className="flex items-center gap-1">
+              <span className="text-[10px] text-outline font-semibold uppercase block">Buy Price</span>
+              {buyPriceVisible && (
+                <button
+                  type="button"
+                  data-testid="open-rate-history-btn"
+                  onClick={() => setIsRateHistoryOpen(true)}
+                  className="w-5 h-5 rounded-md flex items-center justify-center text-secondary hover:bg-secondary/10 cursor-pointer transition-colors"
+                  title="Purchase rate history & supplier comparison"
+                  aria-label="Open purchase rate history"
+                >
+                  <span className="material-symbols-outlined text-[14px]">trending_up</span>
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={(e) => toggleBuyPrice(item.id, e)}
               className="font-bold text-on-surface text-sm flex items-center gap-1 cursor-pointer hover:text-secondary transition-colors"
-              title={isBuyPriceVisible(item.id) ? 'Click to hide purchase price' : 'Click to view purchase price'}
+              title={buyPriceVisible ? 'Click to hide purchase price' : 'Click to view purchase price'}
             >
               <span className="font-mono">
-                {isBuyPriceVisible(item.id)
+                {buyPriceVisible
                   ? formatINR(item.purchasePrice)
                   : '***'}
               </span>
               <span className="material-symbols-outlined text-[13px] text-outline">
-                {isBuyPriceVisible(item.id) ? 'visibility' : 'visibility_off'}
+                {buyPriceVisible ? 'visibility' : 'visibility_off'}
               </span>
             </button>
           </div>
           <div>
             <span className="text-[10px] text-outline font-semibold uppercase block">Stock Value</span>
             <span className="font-bold text-on-surface text-sm">
-              {isBuyPriceVisible(item.id)
+              {buyPriceVisible
                 ? formatINR(convertQuantityFromBase(item.currentStock, item.unit, item) * (item.purchasePrice || 0))
                 : '***'}
             </span>
           </div>
         </div>
+
+        {/* Last Buy Rate Hint (respects buy-price privacy toggle) */}
+        {buyPriceVisible && rateHistory.summary.count > 0 && (
+          <div
+            data-testid="rate-history-hint"
+            className="text-[11px] text-on-surface-variant px-2.5 -mt-1.5 flex-shrink-0 truncate"
+          >
+            Last buy: <strong className="text-on-surface">{formatINR(rateHistory.summary.lastRate ?? 0)}/{item.unit}</strong>
+            {rateHistory.summary.lastSupplierName ? ` from ${rateHistory.summary.lastSupplierName}` : ''}
+            {rateHistory.summary.lastDate ? ` (${rateHistory.summary.lastDate})` : ''}
+            {rateHistory.summary.minRate !== undefined ? ` · Min ${formatINR(rateHistory.summary.minRate)}` : ''}
+          </div>
+        )}
 
         {/* Multi-Tier Pricing Bar (Retail / Semi-Wholesale / Wholesale) */}
         {((item.semiWholesalePrice !== undefined && item.semiWholesalePrice > 0) ||
@@ -742,6 +779,17 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
             onClose();
           }}
           onClose={() => setShowDeleteItemModal(false)}
+        />
+      )}
+
+      {/* Purchase Rate History & Supplier Comparison Modal */}
+      {buyPriceVisible && isRateHistoryOpen && (
+        <PurchaseRateHistoryModal
+          isOpen={isRateHistoryOpen}
+          item={item}
+          entries={rateHistory.entries}
+          summary={rateHistory.summary}
+          onClose={() => setIsRateHistoryOpen(false)}
         />
       )}
     </div>
