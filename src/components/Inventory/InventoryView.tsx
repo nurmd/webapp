@@ -15,6 +15,11 @@ import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { countLowStockItems, isItemNeedingRestock } from '../../core/utils/itemStatus.ts';
 import { useProgressiveWindow } from '../../core/utils/useProgressiveWindow.ts';
 import { convertQuantityFromBase, convertQuantityToBase, getLineBaseQuantity } from '../../core/inventory/stockEngine.ts';
+import {
+  DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT,
+  getMarginAlerts,
+} from '../../core/inventory/marginAlerts.ts';
+import { inclusiveFromExclusive } from '../../core/gst/pricing.ts';
 import { InventoryItemCard } from './InventoryItemCard.tsx';
 import { StockAdjustmentModal } from './StockAdjustmentModal.tsx';
 import { InventoryFilterSheet } from './InventoryFilterSheet.tsx';
@@ -22,6 +27,7 @@ import { ItemFormModal } from './ItemFormModal.tsx';
 import { ItemDetailSheet, ItemTransactionRecord, ItemTransactionType } from './ItemDetailSheet.tsx';
 import { ConfirmDeleteModal } from '../Common/ConfirmDeleteModal.tsx';
 import { BarcodeLabelModal } from './BarcodeLabelModal.tsx';
+import { MarginAlertsModal } from './MarginAlertsModal.tsx';
 
 const SimplifiedInvoiceModal = React.lazy(() =>
   import('../Invoicing/SimplifiedInvoiceModal.tsx').then((m) => ({ default: m.SimplifiedInvoiceModal }))
@@ -89,6 +95,8 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
   const [isReconcileModalOpen, setIsReconcileModalOpen] = useState(false);
   const [isBarcodeModalOpen, setIsBarcodeModalOpen] = useState(false);
   const [barcodeModalInitialItem, setBarcodeModalInitialItem] = useState<InventoryItem | undefined>(undefined);
+  const [isMarginAlertsOpen, setIsMarginAlertsOpen] = useState(false);
+  const [dbItems, setDbItems] = useState<InventoryItem[]>(items);
   const company = companyProfile;
 
   const handleViewInvoice = (inv: Invoice) => {
@@ -115,9 +123,10 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
     if (previewPurchase !== null) { setPreviewPurchase(null); return true; }
     if (isModalOpen) { setIsModalOpen(false); return true; }
     if (isFilterModalOpen) { setIsFilterModalOpen(false); return true; }
+    if (isMarginAlertsOpen) { setIsMarginAlertsOpen(false); return true; }
     if (adjustmentItem !== null) { setAdjustmentItem(null); return true; }
     return false;
-  }, isModalOpen || isFilterModalOpen || adjustmentItem !== null || previewInvoice !== null || previewPurchase !== null, 20);
+  }, isModalOpen || isFilterModalOpen || isMarginAlertsOpen || adjustmentItem !== null || previewInvoice !== null || previewPurchase !== null, 20);
 
   // Priority 15: Sub-view sheet back navigation (Item details & transaction passbook)
   useBackNavigation(() => {
@@ -176,6 +185,35 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
       setRevealedBuyPrices({});
       return next;
     });
+  };
+
+  useEffect(() => {
+    setDbItems(db.getItems());
+    return db.subscribe(() => {
+      setDbItems(db.getItems());
+    });
+  }, [items]);
+
+  const marginAlerts = useMemo(
+    () =>
+      getMarginAlerts(
+        dbItems.length > 0 ? dbItems : items,
+        DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT
+      ),
+    [dbItems, items]
+  );
+
+  const handleApplyMarginSalePrice = (item: InventoryItem, suggestedSalePrice: number) => {
+    const updated: InventoryItem = {
+      ...item,
+      salePrice: suggestedSalePrice,
+      ...(item.salePriceMode === 'INCLUSIVE'
+        ? { salePriceInclusive: inclusiveFromExclusive(suggestedSalePrice, item.gstRate || 0) }
+        : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    db.saveItem(updated);
+    setDbItems(db.getItems());
   };
 
   const disabledItemsCount = useMemo(() => items.filter(isItemDisabled).length, [items]);
@@ -653,6 +691,33 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
           )}
         </section>
 
+        {/* Margin Erosion Alerts Banner */}
+        {marginAlerts.length > 0 && (
+          <div className="px-margin-mobile pt-1 pb-1">
+            <div
+              data-testid="margin-alerts-banner"
+              className="px-3 py-2 rounded-2xl bg-rose-500/10 border border-rose-500/25 flex items-center justify-between gap-2.5 text-xs shadow-sm"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="material-symbols-outlined text-[18px] text-error flex-shrink-0">
+                  trending_down
+                </span>
+                <span className="font-bold text-rose-900 dark:text-rose-200 truncate">
+                  {marginAlerts.length} item{marginAlerts.length > 1 ? 's' : ''} below{' '}
+                  {DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT}% margin
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMarginAlertsOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-error hover:opacity-95 text-on-error font-bold text-xs cursor-pointer active:scale-95 transition-all flex-shrink-0"
+              >
+                Review
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Stock Discrepancy Reconciliation Banner */}
         {itemsWithDiscrepancy.length > 0 && (
           <div className="px-margin-mobile pt-1 pb-1">
@@ -940,6 +1005,15 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
           initialSelectedItem={barcodeModalInitialItem}
         />
       )}
+
+      {/* 9. Margin Erosion Alerts Modal */}
+      <MarginAlertsModal
+        isOpen={isMarginAlertsOpen}
+        alerts={marginAlerts}
+        thresholdPercent={DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT}
+        onApply={handleApplyMarginSalePrice}
+        onClose={() => setIsMarginAlertsOpen(false)}
+      />
     </div>
   );
 };

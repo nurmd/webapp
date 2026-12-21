@@ -61,6 +61,10 @@ import {
 import { withWalkInCustomerBalance, isSystemParty } from './core/utils/systemParties.ts';
 import { initBackNavigation, useBackNavigation } from './core/utils/backNavigation.ts';
 import { isItemInBills, getActiveItems } from './core/utils/itemStatus.ts';
+import {
+  DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT,
+  getMarginAlertsAfterPurchase,
+} from './core/inventory/marginAlerts.ts';
 import { findDuplicateItem, findDuplicateParty } from './core/utils/entityUniqueness.ts';
 import { SaveConfirmationOverlay } from './components/Common/SaveConfirmationOverlay.tsx';
 import { notifyDocumentSaved } from './services/saveConfirmation.ts';
@@ -1030,12 +1034,23 @@ export const App: React.FC = () => {
     const isPurCredit = newBill.paymentMode === 'CREDIT';
     const isPurUnpaidOrCancelled = isPurchaseReturn || isPurchaseOrder || isPurchaseChallan || newBill.isCancelled || (newBill.paidAmount || 0) <= 0 || isPurCredit;
 
+    const itemsBeforePurchase = db.getItems();
     db.savePurchase(newBill);
     notifyDocumentSaved({
       kind: getPurchaseKindLabel(newBill.purchaseType),
       number: newBill.billNumber,
       amount: newBill.grandTotal,
     });
+    const postPurchaseMarginAlerts = getMarginAlertsAfterPurchase(
+      itemsBeforePurchase,
+      db.getItems(),
+      DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT
+    );
+    if (postPurchaseMarginAlerts.length > 0) {
+      showToast(
+        `Margin alert: ${postPurchaseMarginAlerts.length} item(s) now below ${DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT}% margin`
+      );
+    }
 
     // Auto-create Double-Entry Accounting Voucher for Purchase (only for inward bills, not purchase orders or challans)
     const existingVoucher = db.getVouchers().find(

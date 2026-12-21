@@ -70,7 +70,7 @@ gst-billing-app/
     │   ├── POS/               # QuickBillingView & quickBilling/ hooks (usePosCart, usePosCatalog, useHeldBills, usePosTotals)
     │   ├── Invoicing/         # TableGridInvoiceModal, CreateInvoiceModal, InvoicePrintModal
     │   ├── Challans/          # DeliveryChallansView (Rule 55 goods transport & 1-tap conversion)
-    │   ├── Inventory/         # InventoryView, ItemDetailSheet, ItemFormModal, adjustments
+    │   ├── Inventory/         # InventoryView, ItemDetailSheet, ItemFormModal, MarginAlertsModal, adjustments
     │   ├── Parties/           # PartiesView, AddEditPartyModal, usePartyPassbook, VoucherEditorModal
     │   ├── Purchases/         # PurchasesHubView, TableGridPurchaseModal, SimplifiedPurchaseModal
     │   ├── Accounting/        # DaybookView, CashBankManagementView
@@ -117,6 +117,11 @@ gst-billing-app/
   - Purchase price updates normalise the line price to per-primary-unit (`40 KG @ ₹10` → `purchasePrice 400/BAG`). The purchase modal's catalog Sale Price field stays in the active line unit and is recomputed on unit change; catalog writes compare with a `< 0.005` tolerance.
   - UI displays primary quantity first with a stock-unit hint (`2.5 BAG (100 KG)`), formatted via `formatQuantity(value, 4)`.
   - `StockDiscrepancyRecord` keeps base-unit fields for reconciliation plus `*Primary` fields (`recordedStockPrimary`, `computedStockPrimary`, `variancePrimary`, …) for display in `InventoryStockAuditorPanel`.
+
+- **Margin-Erosion Alerts (`src/core/inventory/marginAlerts.ts`, `src/components/Inventory/MarginAlertsModal.tsx`)**:
+  - Pure module exporting `DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT` (5%), `DEFAULT_TARGET_MARGIN_PERCENT` (15%), `computeItemMargin`, `suggestSalePriceForTarget`, `getMarginAlerts`, `diffPurchasePriceChanges`, and `getMarginAlertsAfterPurchase` using GST-exclusive `purchasePrice` and `salePrice`.
+  - `MarginAlertsModal` lists active items with positive purchase & sale prices below the margin threshold, sorted ascending by margin percent then name, with a one-tap `Set sale price` action (updating `salePriceInclusive` when `salePriceMode === 'INCLUSIVE'`).
+  - `InventoryView` subscribes to `db` changes inside `useEffect` (no render-time storage reads) and renders a compact alert banner above the catalog when alerts exist; `App.tsx handleSavePurchase` diffs items before/after `db.savePurchase` and shows a non-blocking toast when price changes push items below the threshold.
 
 ### C. Double-Entry Accounting & Ledger (`src/core/accounting/`, `src/components/Parties/usePartyPassbook.ts`, `src/core/utils/systemParties.ts`)
 - **Signed Party Balances**:
