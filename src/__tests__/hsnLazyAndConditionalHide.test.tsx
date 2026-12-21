@@ -310,6 +310,29 @@ describe('Milestone 2: HSN Autocomplete Lazy Loading & Conditional Hiding Suite'
       expect(savedItem).not.toBeNull();
       expect(savedItem?.name).toBe('Non-GST Service Item');
       expect(savedItem?.hsnSacCode).toBe('');
+
+      // Carried over from EMP-DOM-04: editing an existing item that has an hsnSacCode
+      // must still have zero HSN/SAC DOM leakage when isGstActive={false}.
+      await act(async () => {
+        root.render(
+          <ItemFormModal
+            isOpen={true}
+            isGstActive={false}
+            editingItem={mockItem}
+            onClose={() => {}}
+            onSaveItem={() => {}}
+          />
+        );
+      });
+      for (const inp of Array.from(container.querySelectorAll('input'))) {
+        const placeholder = inp.getAttribute('placeholder') || '';
+        const ariaLabel = inp.getAttribute('aria-label') || '';
+        const name = inp.getAttribute('name') || '';
+        expect(placeholder).not.toMatch(/8471|1006|844332|998313|\bHSN\b|\bSAC\b/i);
+        expect(ariaLabel).not.toMatch(/\bHSN\b/i);
+        expect(name).not.toMatch(/\bhsn\b/i);
+      }
+      expect(container.textContent || '').not.toMatch(/\bHSN\b|HSN\/SAC|\bSAC\b\s*Code|HSN\s*Code/i);
     });
 
     it('TC-HIDE-02: ItemFormModal displays HSN Autocomplete when isGstActive={true}', async () => {

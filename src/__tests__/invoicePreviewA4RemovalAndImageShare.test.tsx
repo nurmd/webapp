@@ -2,13 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { SimplifiedInvoiceModal } from '../components/Invoicing/SimplifiedInvoiceModal.tsx';
-import { ThermalPrintModal } from '../components/Printing/ThermalPrintModal.tsx';
 import {
   renderThermalReceiptImage,
   shareReceiptImage,
 } from '../core/utils/receiptImageShare.ts';
-import * as receiptImageShare from '../core/utils/receiptImageShare.ts';
-import * as toastService from '../services/toast.ts';
 import { Invoice } from '../models/invoice.ts';
 import { CompanyProfile } from '../models/company.ts';
 
@@ -163,65 +160,6 @@ describe('Invoice Preview A4 Removal & Thermal Image Share', () => {
     expect(scrollContainer?.className).toContain('overflow-y-auto');
   });
 
-  // 3. ThermalPrintModal still renders its A4 / PDF button when onPrintA4 is provided
-  it('3. ThermalPrintModal still renders its A4 / PDF button when onPrintA4 is provided', () => {
-    const handlePrintA4 = vi.fn();
-
-    act(() => {
-      root.render(
-        <ThermalPrintModal
-          invoice={mockInvoice}
-          company={mockCompany}
-          onClose={vi.fn()}
-          onPrintA4={handlePrintA4}
-        />
-      );
-    });
-
-    const a4Btn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('A4 / PDF')
-    );
-    expect(a4Btn).toBeDefined();
-
-    act(() => {
-      a4Btn?.click();
-    });
-
-    expect(handlePrintA4).toHaveBeenCalledWith(mockInvoice);
-  });
-
-  // 4. ThermalPrintModal renders Share Image button and triggers share flow
-  it('4. ThermalPrintModal renders Share Image button and triggers share flow', async () => {
-    const fakeBlob = new Blob(['fake-image'], { type: 'image/png' });
-    const previewSpy = vi.spyOn(receiptImageShare, 'renderThermalPreviewImage').mockResolvedValue(fakeBlob);
-    const renderReceiptSpy = vi.spyOn(receiptImageShare, 'renderThermalReceiptImage').mockResolvedValue(fakeBlob);
-    const shareReceiptSpy = vi.spyOn(receiptImageShare, 'shareReceiptImage').mockResolvedValue('shared');
-    const toastSpy = vi.spyOn(toastService, 'showAppToast');
-
-    act(() => {
-      root.render(
-        <ThermalPrintModal
-          invoice={mockInvoice}
-          company={mockCompany}
-          onClose={vi.fn()}
-        />
-      );
-    });
-
-    const shareBtn = container.querySelector<HTMLButtonElement>('[data-testid="share-thermal-image"]');
-    expect(shareBtn).toBeDefined();
-    expect(shareBtn).not.toBeNull();
-    expect(shareBtn?.textContent).toContain('Share Image');
-
-    await act(async () => {
-      shareBtn?.click();
-    });
-
-    expect(previewSpy.mock.calls.length + renderReceiptSpy.mock.calls.length).toBeGreaterThan(0);
-    expect(shareReceiptSpy).toHaveBeenCalled();
-    expect(toastSpy).toHaveBeenCalledWith('Receipt image shared.');
-  });
-
   // 5. Unit test renderThermalReceiptImage
   it('5. renderThermalReceiptImage correctly measures canvas dimensions for 32 and 48 columns', async () => {
     let capturedWidth = 0;
@@ -365,31 +303,5 @@ describe('Invoice Preview A4 Removal & Thermal Image Share', () => {
       }
     });
 
-    it('returns "cancelled" when navigator.share throws AbortError or NotAllowedError', async () => {
-      const nav = window.navigator as any;
-      const origCanShare = nav.canShare;
-      const origShare = nav.share;
-
-      nav.canShare = vi.fn().mockReturnValue(true);
-
-      const abortError = new Error('The user aborted the share operation.');
-      abortError.name = 'AbortError';
-      nav.share = vi.fn().mockRejectedValue(abortError);
-
-      try {
-        const result1 = await shareReceiptImage(fakeBlob, 'test.png');
-        expect(result1).toBe('cancelled');
-
-        const notAllowedError = new Error('Permission denied.');
-        notAllowedError.name = 'NotAllowedError';
-        nav.share = vi.fn().mockRejectedValue(notAllowedError);
-
-        const result2 = await shareReceiptImage(fakeBlob, 'test.png');
-        expect(result2).toBe('cancelled');
-      } finally {
-        nav.canShare = origCanShare;
-        nav.share = origShare;
-      }
-    });
   });
 });

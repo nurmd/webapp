@@ -399,6 +399,13 @@ describe('Thermal Preview & Receipt Image Share Suite', () => {
       try {
         const res = await shareReceiptImage(fakeBlob, 'test.png');
         expect(res).toBe('cancelled');
+
+        const notAllowedError = new Error('Permission denied.');
+        notAllowedError.name = 'NotAllowedError';
+        nav.share = vi.fn().mockRejectedValue(notAllowedError);
+
+        const res2 = await shareReceiptImage(fakeBlob, 'test.png');
+        expect(res2).toBe('cancelled');
       } finally {
         nav.canShare = origCanShare;
         nav.share = origShare;
