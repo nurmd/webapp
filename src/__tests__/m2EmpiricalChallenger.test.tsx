@@ -536,7 +536,7 @@ describe('EMPIRICAL CHALLENGER: Milestone 2 Stress Test Suite', () => {
       // Bumped 530 -> 540 for Sprint 4 audit coverage + local date helpers (2026-12).
       // Bumped 540 -> 550 for account attribution migration and primary bank self-heal (2026-12).
       // Bumped 550 -> 560 for the three-way conflict merge engine (2026-12).
-      // Bumped 560 -> 570 for split/pool receipt matching, passbook anchoring, the credit-edit repair and its v2 note cleanup (2026-12-20).
+      // Bumped 560 -> 570 for split/pool receipt matching, passbook anchoring, the credit-edit repair and converted-bill price updates (2026-12-20).
       expect(indexSizeKb).toBeLessThan(570);
 
       // Verify that the 5,000 HSN codes are NOT bundled into index chunk

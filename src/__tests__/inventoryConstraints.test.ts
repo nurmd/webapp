@@ -6,6 +6,7 @@ import {
   revertInvoiceStockAdjustment,
   restoreInvoiceStock,
   applyPurchaseStockIncrement,
+  applyPurchasePriceUpdates,
   applyPurchaseStockDecrement,
   calculateStockDecrement,
   calculateStockIncrement,
@@ -599,5 +600,123 @@ describe('Suite 6: Inventory Constraints & Historic Integrity', () => {
     // When allowNegativeStock = true -> 3 - 8 results in -5
     const negative = applyPurchaseStockDecrement(catalog, deletedLines, true);
     expect(negative[0].currentStock).toBe(-5);
+  });
+
+  // =========================================================================
+  // TC-INVC-16: applyPurchasePriceUpdates updates price without touching stock
+  // =========================================================================
+  it('TC-INVC-16: applyPurchasePriceUpdates updates purchasePrice, keeps stock, handles sub-unit factor, ignores 0/undefined, and bumps updatedAt only on change', () => {
+    const initialUpdatedAt = '2026-01-01T00:00:00.000Z';
+    const catalog: InventoryItem[] = [
+      {
+        id: 'ITM-1',
+        name: 'Primary Item',
+        hsnSacCode: '1234',
+        category: 'Goods',
+        unit: 'PCS',
+        salePrice: 3000,
+        purchasePrice: 2000,
+        gstRate: 18,
+        currentStock: 60,
+        minStockAlert: 5,
+        createdAt: initialUpdatedAt,
+        updatedAt: initialUpdatedAt,
+      },
+      {
+        id: 'ITM-SUB',
+        name: 'Cement Bag',
+        hsnSacCode: '2523',
+        category: 'Goods',
+        unit: 'BAG',
+        subUnit: 'KG',
+        subUnitFactor: 40,
+        salePrice: 500,
+        purchasePrice: 320,
+        gstRate: 28,
+        currentStock: 400,
+        minStockAlert: 40,
+        createdAt: initialUpdatedAt,
+        updatedAt: initialUpdatedAt,
+      },
+      {
+        id: 'ITM-SAME',
+        name: 'Unchanged Price Item',
+        hsnSacCode: '1234',
+        category: 'Goods',
+        unit: 'PCS',
+        salePrice: 150,
+        purchasePrice: 100,
+        gstRate: 18,
+        currentStock: 25,
+        minStockAlert: 5,
+        createdAt: initialUpdatedAt,
+        updatedAt: initialUpdatedAt,
+      },
+      {
+        id: 'ITM-ZERO',
+        name: 'Zero Price Item',
+        hsnSacCode: '1234',
+        category: 'Goods',
+        unit: 'PCS',
+        salePrice: 200,
+        purchasePrice: 120,
+        gstRate: 18,
+        currentStock: 10,
+        minStockAlert: 2,
+        createdAt: initialUpdatedAt,
+        updatedAt: initialUpdatedAt,
+      },
+      {
+        id: 'ITM-UNDEF',
+        name: 'Undefined Price Item',
+        hsnSacCode: '1234',
+        category: 'Goods',
+        unit: 'PCS',
+        salePrice: 200,
+        purchasePrice: 140,
+        gstRate: 18,
+        currentStock: 15,
+        minStockAlert: 2,
+        createdAt: initialUpdatedAt,
+        updatedAt: initialUpdatedAt,
+      },
+    ];
+
+    const updated = applyPurchasePriceUpdates(catalog, [
+      { itemId: 'ITM-1', name: 'Primary Item', unit: 'PCS', quantity: 10, unitPrice: 2700 },
+      { itemId: 'ITM-SUB', name: 'Cement Bag', unit: 'kg', quantity: 80, unitPrice: 9.5 },
+      { itemId: 'ITM-SAME', name: 'Unchanged Price Item', unit: 'PCS', quantity: 5, unitPrice: 100 },
+      { itemId: 'ITM-ZERO', name: 'Zero Price Item', unit: 'PCS', quantity: 3, unitPrice: 0 },
+      { itemId: 'ITM-UNDEF', name: 'Undefined Price Item', unit: 'PCS', quantity: 4, unitPrice: undefined },
+    ]);
+
+    // Original catalog must remain unmodified (pure)
+    expect(catalog[0].purchasePrice).toBe(2000);
+    expect(catalog[1].purchasePrice).toBe(320);
+
+    // Price updates applied, currentStock untouched
+    expect(updated[0].purchasePrice).toBe(2700);
+    expect(updated[0].currentStock).toBe(60);
+    expect(updated[0].updatedAt).not.toBe(initialUpdatedAt);
+
+    // Sub-unit price converted to primary unit price (9.5 * 40 = 380)
+    expect(updated[1].purchasePrice).toBe(380);
+    expect(updated[1].currentStock).toBe(400);
+    expect(updated[1].updatedAt).not.toBe(initialUpdatedAt);
+
+    // Same price: updatedAt NOT bumped
+    expect(updated[2].purchasePrice).toBe(100);
+    expect(updated[2].currentStock).toBe(25);
+    expect(updated[2].updatedAt).toBe(initialUpdatedAt);
+
+    // unitPrice 0 ignored
+    expect(updated[3].purchasePrice).toBe(120);
+    expect(updated[3].currentStock).toBe(10);
+    expect(updated[3].updatedAt).toBe(initialUpdatedAt);
+
+    // unitPrice undefined ignored
+    expect(updated[4].purchasePrice).toBe(140);
+    expect(updated[4].currentStock).toBe(15);
+    expect(updated[4].updatedAt).toBe(initialUpdatedAt);
   });
 });

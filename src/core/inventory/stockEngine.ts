@@ -228,6 +228,49 @@ export function revertInvoiceStockAdjustment(
   return applyInvoiceStockDecrement(restored, newInvoiceItems, allowNegativeStock);
 }
 
+function resolvePrimaryPurchasePrice(
+  item: InventoryItem,
+  line: { unit?: string; unitPrice?: number }
+): number | undefined {
+  if (typeof line.unitPrice !== 'number' || !(line.unitPrice > 0)) {
+    return undefined;
+  }
+  const factor = item.subUnitFactor;
+  const hasSubUnit = item.subUnit && typeof factor === 'number' && factor > 0;
+  const cleanLineUnit = String(line.unit || '').trim().toUpperCase();
+  const cleanSubUnit = String(item.subUnit || '').trim().toUpperCase();
+  return hasSubUnit && cleanLineUnit === cleanSubUnit
+    ? line.unitPrice * (factor as number)
+    : line.unitPrice;
+}
+
+/**
+ * Updates catalog item latest purchasePrice from purchase line items without touching currentStock.
+ * Converts sub-unit unitPrice to primary unit price when the line unit matches item.subUnit.
+ * Bumps updatedAt only for items whose purchasePrice actually changed.
+ * Returns a new array with cloned items (pure, immutable).
+ */
+export function applyPurchasePriceUpdates(
+  catalogItems: InventoryItem[],
+  purchaseItems: Array<PurchaseItemEntry | InvoiceItemEntry | StockLineItem>
+): InventoryItem[] {
+  const itemsList = catalogItems.map((item) => ({ ...item }));
+  const now = new Date().toISOString();
+
+  for (const line of purchaseItems) {
+    const match = findMatchingItem(itemsList, line);
+    if (match) {
+      const unitPricePrimary = resolvePrimaryPurchasePrice(match, line);
+      if (unitPricePrimary !== undefined && unitPricePrimary !== match.purchasePrice) {
+        match.purchasePrice = unitPricePrimary;
+        match.updatedAt = now;
+      }
+    }
+  }
+
+  return itemsList;
+}
+
 /**
  * Increments catalog item stock when a purchase bill is saved.
  * Also updates latest purchase price if unitPrice > 0.
@@ -245,15 +288,8 @@ export function applyPurchaseStockIncrement(
     if (match) {
       const baseQty = getLineBaseQuantity(line, match);
       match.currentStock = calculateStockIncrement(match.currentStock, baseQty);
-      if (typeof line.unitPrice === 'number' && line.unitPrice > 0) {
-        const factor = match.subUnitFactor;
-        const hasSubUnit = match.subUnit && typeof factor === 'number' && factor > 0;
-        const cleanLineUnit = String(line.unit || '').trim().toUpperCase();
-        const cleanSubUnit = String(match.subUnit || '').trim().toUpperCase();
-        const unitPricePrimary =
-          hasSubUnit && cleanLineUnit === cleanSubUnit
-            ? line.unitPrice * (factor as number)
-            : line.unitPrice;
+      const unitPricePrimary = resolvePrimaryPurchasePrice(match, line);
+      if (unitPricePrimary !== undefined) {
         match.purchasePrice = unitPricePrimary;
       }
       match.updatedAt = now;

@@ -19,6 +19,7 @@ import {
   revertInvoiceStockAdjustment,
   restoreInvoiceStock,
   applyPurchaseStockIncrement,
+  applyPurchasePriceUpdates,
   applyPurchaseStockDecrement,
   revertPurchaseStockAdjustment,
   applyStockAdjustmentRecord,
@@ -471,7 +472,11 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
     const isPo = bill.purchaseType === 'PO';
     const isReturn = bill.purchaseType === 'RETURN';
     const isChallan = bill.purchaseType === 'CHALLAN';
-    const isConvertedBill = bill.purchaseType === 'BILL' && Boolean(bill.convertedFromChallanId);
+    const isConvertedBill =
+      !isPo &&
+      !isReturn &&
+      !isChallan &&
+      Boolean(bill.convertedFromChallanId || prevBill?.convertedFromChallanId);
     if (!isPo) {
       const allowNegativeStock = this.getAllowNegativeStock();
       const currentItems = this.getItems();
@@ -508,10 +513,14 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
             ? revertPurchaseStockAdjustment(currentItems, prevBill.items, bill.items, allowNegativeStock)
             : applyPurchaseStockIncrement(currentItems, bill.items);
         }
-      } else if (isConvertedBill && !prevBill) {
-        // Purchase Bill newly created from a Purchase Challan:
-        // Stock was ALREADY incremented by the source Challan upon receipt! Skip duplicate stock incrementation.
-        updatedItems = currentItems;
+      } else if (isConvertedBill) {
+        // Purchase Bill converted from a Purchase Challan:
+        // Stock was ALREADY incremented by the source Challan upon receipt!
+        // Never increment or decrement stock on create, edit, cancel, or uncancel;
+        // still update latest purchase prices when the bill is active.
+        updatedItems = bill.isCancelled
+          ? currentItems
+          : applyPurchasePriceUpdates(currentItems, bill.items);
       } else {
         // Standard Purchase Bill: increments inventory stock
         const isCancelled = Boolean(bill.isCancelled);
