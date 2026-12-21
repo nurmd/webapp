@@ -167,4 +167,50 @@ describe('MarginAlerts UI integration in InventoryView', () => {
     expect(dialog?.textContent).toContain('No items below the margin threshold');
     expect(container.querySelector('[data-testid="margin-alerts-banner"]')).toBeNull();
   });
+
+  it('updates both salePrice and salePriceInclusive for EXCLUSIVE-mode items when GST is active', async () => {
+    const exclusiveLow = makeItem({
+      id: 'itm-excl',
+      name: 'Brass Valve',
+      purchasePrice: 98,
+      salePrice: 100,
+      gstRate: 18,
+      salePriceMode: 'EXCLUSIVE',
+      salePriceInclusive: 118,
+    });
+    db.saveItem(exclusiveLow);
+
+    await act(async () => {
+      root.render(
+        <InventoryView
+          items={[exclusiveLow]}
+          onSaveItem={vi.fn()}
+          onDeleteItem={vi.fn()}
+          onSaveAdjustment={vi.fn()}
+        />
+      );
+    });
+
+    const banner = container.querySelector('[data-testid="margin-alerts-banner"]');
+    const reviewBtn = Array.from(banner!.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Review')
+    );
+    await act(async () => {
+      reviewBtn!.click();
+    });
+
+    const dialog = container.querySelector('[role="dialog"][aria-label="Low Margin Alerts"]');
+    const applyBtn = Array.from(dialog!.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Set sale price')
+    );
+    await act(async () => {
+      applyBtn!.click();
+    });
+
+    const expectedSuggested = suggestSalePriceForTarget(98);
+    const saved = db.getItems().find((i) => i.id === 'itm-excl')!;
+    expect(saved.salePriceMode).toBe('EXCLUSIVE');
+    expect(saved.salePrice).toBe(expectedSuggested);
+    expect(saved.salePriceInclusive).toBe(inclusiveFromExclusive(expectedSuggested, 18));
+  });
 });

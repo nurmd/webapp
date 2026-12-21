@@ -6,6 +6,7 @@ import { Invoice, InvoiceItemEntry, InvoiceType, PaymentMode, PaymentStatus, Pay
 import { normalizeInvoiceLineItem, RawLineItem, derivePaymentStatus } from '../../core/invoicing/lineItemEngine.ts';
 import { addDaysToISODate, todayLocalISODate } from '../../core/utils/localDate.ts';
 import { SYSTEM_WALK_IN_PARTY_ID, SYSTEM_WALK_IN_PARTY_NAME } from '../../core/utils/systemParties.ts';
+import { evaluateCreditLimit, formatCreditLimitMessage } from '../../core/parties/creditLimit.ts';
 import { exclusiveFromInclusive, inclusiveFromExclusive } from '../../core/gst/pricing.ts';
 import {
   parseSplitsFromInvoice,
@@ -681,6 +682,36 @@ export const TableGridInvoiceModal: React.FC<TableGridInvoiceModalProps> = ({
     return derivePaymentStatus(finalGrandTotal, totalPaid);
   }, [finalGrandTotal, totalPaid]);
 
+  const [allowOverLimit, setAllowOverLimit] = useState(false);
+
+  useEffect(() => {
+    setAllowOverLimit(false);
+  }, [selectedParty?.id]);
+
+  const creditLimitEval = useMemo(
+    () =>
+      evaluateCreditLimit({
+        partyId: selectedParty?.id,
+        creditLimit: selectedParty?.creditLimit,
+        currentBalance: selectedParty?.currentBalance || 0,
+        balanceDue: isSpecialDoc ? 0 : balanceDue,
+        existingBillBalance: initialInvoice?.balanceAmount || 0,
+      }),
+    [
+      selectedParty?.id,
+      selectedParty?.creditLimit,
+      selectedParty?.currentBalance,
+      isSpecialDoc,
+      balanceDue,
+      initialInvoice?.balanceAmount,
+    ]
+  );
+
+  const creditLimitMessage = useMemo(
+    () => formatCreditLimitMessage(creditLimitEval, selectedParty?.name),
+    [creditLimitEval, selectedParty?.name]
+  );
+
   const handleAddSplitMode = () => {
     const existingModes = new Set(paymentSplits.map((s) => s.mode));
     const candidateModes: PaymentMode[] = ['NET_BANKING', 'UPI', 'CASH', 'CARD', 'CHEQUE'];
@@ -1311,6 +1342,10 @@ export const TableGridInvoiceModal: React.FC<TableGridInvoiceModalProps> = ({
   // "Save Invoice" from Action Dock: saves bill with inline payment settlement (or default unpaid for special docs)
   const handleSaveInvoiceDirect = useCallback(() => {
     if (!validateInvoice()) return;
+    if (!isSpecialDoc && creditLimitEval.status === 'BLOCK' && !allowOverLimit) {
+      window.alert(creditLimitMessage || 'Credit limit exceeded.');
+      return;
+    }
     const savedInvoice = isSpecialDoc
       ? constructInvoiceObject()
       : constructInvoiceObject(buildPaymentOverride());
@@ -1321,7 +1356,18 @@ export const TableGridInvoiceModal: React.FC<TableGridInvoiceModalProps> = ({
       initialInvoice && hasInvoicePaymentChanged(initialInvoice, savedInvoice)
     );
     onSave(savedInvoice, paymentChanged ? { paymentChanged: true } : undefined);
-  }, [validateInvoice, isSpecialDoc, constructInvoiceObject, buildPaymentOverride, onSave, initialInvoice, effectiveInvoiceType]);
+  }, [
+    validateInvoice,
+    isSpecialDoc,
+    creditLimitEval.status,
+    allowOverLimit,
+    creditLimitMessage,
+    constructInvoiceObject,
+    buildPaymentOverride,
+    onSave,
+    initialInvoice,
+    effectiveInvoiceType,
+  ]);
 
   // "Pay & Save" from Action Dock: opens Payment Modal (special docs only)
   const handleOpenPaymentModal = useCallback(() => {
@@ -1516,6 +1562,42 @@ export const TableGridInvoiceModal: React.FC<TableGridInvoiceModalProps> = ({
               onRemoveSplit={handleRemoveSplit}
               paymentModes={SALES_PAYMENT_MODES}
             />
+          )}
+
+          {!isSpecialDoc && creditLimitEval.status !== 'OK' && creditLimitMessage && (
+            <div
+              data-testid="credit-limit-alert"
+              role="alert"
+              className={`p-3 rounded-xl border text-xs flex flex-col gap-2 ${
+                creditLimitEval.status === 'BLOCK'
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-900 dark:text-rose-200'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-900 dark:text-amber-200'
+              }`}
+            >
+              <div className="flex items-start gap-2">
+                <span
+                  className={`material-symbols-outlined text-[18px] flex-shrink-0 ${
+                    creditLimitEval.status === 'BLOCK'
+                      ? 'text-error'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {creditLimitEval.status === 'BLOCK' ? 'block' : 'warning'}
+                </span>
+                <span className="font-semibold leading-snug">{creditLimitMessage}</span>
+              </div>
+              {creditLimitEval.status === 'BLOCK' && (
+                <label className="inline-flex items-center gap-2 cursor-pointer font-bold select-none pt-1 border-t border-rose-500/20">
+                  <input
+                    type="checkbox"
+                    checked={allowOverLimit}
+                    onChange={(e) => setAllowOverLimit(e.target.checked)}
+                    className="w-4 h-4 rounded accent-error cursor-pointer"
+                  />
+                  <span>Allow over-limit sale</span>
+                </label>
+              )}
+            </div>
           )}
 
           <div className="h-28 sm:h-32" aria-hidden="true" />

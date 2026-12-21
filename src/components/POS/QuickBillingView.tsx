@@ -3,6 +3,8 @@ import { InventoryItem } from '../../models/item.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { Party } from '../../models/party.ts';
 import { isSystemParty, SYSTEM_WALK_IN_PARTY_ID, SYSTEM_WALK_IN_PARTY_NAME } from '../../core/utils/systemParties.ts';
+import { usePosCreditLimit } from './usePosCreditLimit.ts';
+import { CreditLimitAlert } from './components/CreditLimitAlert.tsx';
 import { Invoice, InvoiceItemEntry, PaymentMode, PaymentSplit } from '../../models/invoice.ts';
 import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { normalizeInvoiceLineItem, RawLineItem } from '../../core/invoicing/lineItemEngine.ts';
@@ -249,6 +251,9 @@ export const QuickBillingView: React.FC<QuickBillingViewProps> = ({
   const numCashTendered = parseFloat(cashTendered) || 0;
   const cashChangeDue = Math.max(0, numCashTendered - finalPayableTotal);
 
+  const activeCreditBalanceDue = splitBreakdown?.credit ? splitBreakdown.credit : !splitBreakdown && paymentMode === 'CREDIT' ? finalPayableTotal : 0;
+  const creditLimit = usePosCreditLimit(customer.party, activeCreditBalanceDue);
+
   // Checkout Execution
   // Accepts an optional pre-resolved split breakdown to avoid React async state race.
   const handleCheckout = (
@@ -326,6 +331,8 @@ export const QuickBillingView: React.FC<QuickBillingViewProps> = ({
       : isCreditSale
       ? finalPayableTotal
       : 0;
+
+    if (!creditLimit.checkCreditLimitAllowed(balanceAmount)) return;
 
     const paymentStatus =
       balanceAmount <= 0 ? 'PAID' : paidAmount > 0 ? 'PARTIAL' : 'UNPAID';
@@ -1072,6 +1079,8 @@ export const QuickBillingView: React.FC<QuickBillingViewProps> = ({
               </div>
             )}
 
+            <CreditLimitAlert evaluation={creditLimit.evaluation} message={creditLimit.message} allowOverLimit={creditLimit.allowOverLimit} onAllowOverLimitChange={creditLimit.setAllowOverLimit} />
+
             {/* Checkout Action Button */}
             <button
               type="button"
@@ -1277,6 +1286,8 @@ export const QuickBillingView: React.FC<QuickBillingViewProps> = ({
                   </button>
                 ))}
               </div>
+
+              <CreditLimitAlert evaluation={creditLimit.evaluation} message={creditLimit.message} allowOverLimit={creditLimit.allowOverLimit} onAllowOverLimitChange={creditLimit.setAllowOverLimit} />
 
               {/* Charge Button */}
               <button

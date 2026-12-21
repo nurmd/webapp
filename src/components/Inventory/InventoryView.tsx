@@ -207,7 +207,7 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
     const updated: InventoryItem = {
       ...item,
       salePrice: suggestedSalePrice,
-      ...(item.salePriceMode === 'INCLUSIVE'
+      ...(isGstActive
         ? { salePriceInclusive: inclusiveFromExclusive(suggestedSalePrice, item.gstRate || 0) }
         : {}),
       updatedAt: new Date().toISOString(),
