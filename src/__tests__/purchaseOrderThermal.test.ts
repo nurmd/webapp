@@ -48,8 +48,12 @@ vi.mock('../services/pouchdb.ts', () => ({
 }));
 
 import { formatThermalReceiptText, ThermalReceiptData } from '../core/printer/escpos.ts';
+import * as escposBinary from '../core/printer/escposBinary.ts';
 import { buildPurchaseOrderThermalText } from '../core/utils/thermalReceiptText.ts';
 import { generatePurchaseOrderThermalHtml } from '../core/utils/purchaseDocumentPrinter.ts';
+import * as printBridge from '../core/utils/printBridge.ts';
+import * as receiptImageShare from '../core/utils/receiptImageShare.ts';
+import { PurchaseOrderThermalPrintModal } from '../components/Printing/PurchaseOrderThermalPrintModal.tsx';
 import { SimplifiedPurchaseModal } from '../components/Purchases/SimplifiedPurchaseModal.tsx';
 import type { CompanyProfile } from '../models/company.ts';
 import type { PurchaseBill } from '../models/purchase.ts';
@@ -263,5 +267,178 @@ describe('Purchase Order thermal print without amounts', () => {
       );
     });
     expect(container.querySelector('[data-testid="po-thermal-print"]')).toBeNull();
+  });
+
+  it('buildThermalReceiptBinary with showAmounts: false omits money/tax/QR bytes and keeps default byte-identical', () => {
+    const decoder = new TextDecoder();
+    const withUpi: ThermalReceiptData = {
+      ...sampleReceiptData,
+      upiId: 'store@upi',
+      receiptTitle: 'PURCHASE ORDER',
+      partyLabel: 'Supplier',
+      items: [
+        { name: 'Pipe 1in', qty: 2, unit: 'PCS', rate: 100, rateInclusive: 118, cessRate: 5, amount: 200 },
+      ],
+    };
+
+    for (const width of [32, 48] as const) {
+      const poBytes = escposBinary.buildThermalReceiptBinary(withUpi, {
+        width,
+        showAmounts: false,
+        printQr: true,
+        autoCut: false,
+      });
+      const decoded = decoder.decode(poBytes);
+
+      expect(decoded).toContain('PURCHASE ORDER');
+      expect(decoded).toContain('Supplier: Ramesh Traders');
+      expect(decoded).toContain('Pipe 1in');
+      expect(decoded).toContain('2 PCS');
+      expect(decoded).not.toContain('Rs.');
+      expect(decoded).not.toContain('TOTAL');
+      expect(decoded).not.toContain('Incl:');
+      expect(decoded).not.toContain('CESS:');
+      expect(decoded).not.toContain('CGST');
+      expect(decoded).not.toContain('Scan UPI');
+    }
+
+    const defaultBytes = escposBinary.buildThermalReceiptBinary(sampleReceiptData, { width: 32, autoCut: false });
+    const explicitTrueBytes = escposBinary.buildThermalReceiptBinary(sampleReceiptData, {
+      width: 32,
+      showAmounts: true,
+      autoCut: false,
+    });
+    expect(Array.from(defaultBytes)).toEqual(Array.from(explicitTrueBytes));
+    const decodedDefault = decoder.decode(defaultBytes);
+    expect(decodedDefault).toContain('RATE');
+    expect(decodedDefault).toContain('TOTAL: Rs. 236.00');
+    expect(decodedDefault).toContain('CGST Total:');
+  });
+
+  it('PurchaseOrderThermalPrintModal previews PO without Rs., rebuilds on width toggle, prints binary with showAmounts false, shares PO text, and closes', async () => {
+    const onClose = vi.fn();
+    const binarySpy = vi.spyOn(escposBinary, 'buildThermalReceiptBinary');
+    const previewShareSpy = vi
+      .spyOn(receiptImageShare, 'renderThermalPreviewImage')
+      .mockResolvedValue(new Blob(['po-img'], { type: 'image/png' }));
+    const shareSpy = vi.spyOn(receiptImageShare, 'shareReceiptImage').mockResolvedValue('shared');
+
+    const btPrintMock = vi.fn().mockReturnValue('SUCCESS');
+    (window as any).AndroidBridge = {
+      checkBluetoothStatus: vi.fn().mockReturnValue('ENABLED'),
+      getPairedPrinters: vi.fn().mockReturnValue(JSON.stringify([{ name: 'POS-58', address: 'AA:BB:CC' }])),
+      printToBluetoothDevice: btPrintMock,
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(PurchaseOrderThermalPrintModal, {
+            bill: samplePo,
+            company: { ...sampleCompany, upiId: 'store@upi' },
+            onClose,
+          })
+        );
+      });
+
+      expect(container.textContent).toContain('Thermal Purchase Order');
+      expect(container.textContent).toContain('PO #PO-0042 • 2 items');
+      const previewEl = container.querySelector('[data-testid="thermal-receipt-preview"]');
+      expect(previewEl?.textContent).toContain('TMT Bar 12mm');
+      expect(previewEl?.textContent).toContain('25 PCS');
+      expect(previewEl?.textContent).not.toContain('Rs.');
+
+      // Toggle width 80mm -> 58mm rebuilds text and persists printer_paper_width
+      const btn58 = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('58mm')
+      ) as HTMLButtonElement;
+      const btn80 = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('80mm')
+      ) as HTMLButtonElement;
+
+      await act(async () => {
+        btn80.click();
+      });
+      expect(localStorage.getItem('printer_paper_width')).toBe('48');
+      expect(container.textContent).toContain('48 Columns');
+
+      await act(async () => {
+        btn58.click();
+      });
+      expect(localStorage.getItem('printer_paper_width')).toBe('32');
+      expect(container.textContent).toContain('32 Columns');
+
+      // Share image passes PO text (no Rs.) and PO filename
+      const shareBtn = container.querySelector('[data-testid="share-thermal-image"]') as HTMLButtonElement;
+      await act(async () => {
+        shareBtn.click();
+      });
+      expect(previewShareSpy).toHaveBeenCalledTimes(1);
+      const sharedText = previewShareSpy.mock.calls[0][1];
+      expect(sharedText).toContain('PURCHASE ORDER');
+      expect(sharedText).toContain('PO-0042');
+      expect(sharedText).not.toContain('Rs.');
+      expect(shareSpy).toHaveBeenCalledWith(expect.any(Blob), 'PurchaseOrder-PO-0042.png', expect.any(Object));
+
+      // Bluetooth print builds binary with showAmounts: false and printQr: false
+      const printBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Print Receipt')
+      ) as HTMLButtonElement;
+      await act(async () => {
+        printBtn.click();
+      });
+      expect(binarySpy).toHaveBeenCalledTimes(1);
+      expect(binarySpy.mock.calls[0][1]).toMatchObject({
+        width: 32,
+        showAmounts: false,
+        printQr: false,
+        showPartyBalance: false,
+      });
+      expect(btPrintMock).toHaveBeenCalledTimes(1);
+
+      // Close button invokes onClose
+      const closeBtn = container.querySelector('button[aria-label="Close"]') as HTMLButtonElement;
+      act(() => {
+        closeBtn.click();
+      });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (window as any).AndroidBridge;
+      binarySpy.mockRestore();
+      previewShareSpy.mockRestore();
+      shareSpy.mockRestore();
+    }
+  });
+
+  it('SimplifiedPurchaseModal po-thermal-print opens in-app thermal modal without calling printHtmlDocument or window.print', async () => {
+    const htmlPrintSpy = vi.spyOn(printBridge, 'printHtmlDocument').mockImplementation(() => {});
+    const windowPrintSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(SimplifiedPurchaseModal, {
+            bill: samplePo,
+            company: sampleCompany,
+            onClose: vi.fn(),
+          })
+        );
+      });
+
+      const thermalBtn = container.querySelector('[data-testid="po-thermal-print"]') as HTMLButtonElement;
+      expect(thermalBtn).not.toBeNull();
+
+      await act(async () => {
+        thermalBtn.click();
+      });
+
+      expect(container.textContent).toContain('Thermal Purchase Order');
+      expect(container.textContent).toContain('PO #PO-0042 • 2 items');
+      expect(htmlPrintSpy).not.toHaveBeenCalled();
+      expect(windowPrintSpy).not.toHaveBeenCalled();
+    } finally {
+      htmlPrintSpy.mockRestore();
+      windowPrintSpy.mockRestore();
+    }
   });
 });

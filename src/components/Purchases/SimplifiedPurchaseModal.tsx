@@ -3,12 +3,13 @@ import { PurchaseBill } from '../../models/purchase.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
 import { ConfirmDeleteModal } from '../Common/ConfirmDeleteModal.tsx';
-import { printPurchaseBill, printPurchaseOrderThermal } from '../../core/utils/purchaseDocumentPrinter.ts';
+import { printPurchaseBill } from '../../core/utils/purchaseDocumentPrinter.ts';
 import { generatePdfNative } from '../../core/utils/printBridge.ts';
 import { PurchaseDocumentModal } from './PurchaseDocumentModal.tsx';
 import { DocumentLineItemsGrid } from '../Common/Billing/DocumentLineItemsGrid.tsx';
 import { DocumentTaxSummary } from '../Common/Billing/DocumentTaxSummary.tsx';
 import { ReturnItemPickerModal } from '../Returns/ReturnItemPickerModal.tsx';
+import { PurchaseOrderThermalPrintModal } from '../Printing/PurchaseOrderThermalPrintModal.tsx';
 
 export interface SimplifiedPurchaseModalProps {
   bill: PurchaseBill | null;
@@ -27,6 +28,7 @@ export const SimplifiedPurchaseModal: React.FC<SimplifiedPurchaseModalProps> = (
 }) => {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = React.useState(false);
   const [isReturnPickerOpen, setIsReturnPickerOpen] = React.useState(false);
+  const [isPoThermalOpen, setIsPoThermalOpen] = React.useState(false);
 
   if (!bill) return null;
 
@@ -148,7 +150,7 @@ export const SimplifiedPurchaseModal: React.FC<SimplifiedPurchaseModalProps> = (
         <button
           type="button"
           data-testid="po-thermal-print"
-          onClick={() => printPurchaseOrderThermal(company, bill)}
+          onClick={() => setIsPoThermalOpen(true)}
           className="min-h-[40px] py-2 px-3 rounded-xl bg-surface-container-lowest text-on-surface border border-outline-variant/30 font-bold text-xs flex items-center justify-center hover:bg-surface-container active:scale-95 transition-all cursor-pointer"
           title="Print PO on thermal roll"
           aria-label="Print PO on thermal roll"
@@ -315,6 +317,14 @@ export const SimplifiedPurchaseModal: React.FC<SimplifiedPurchaseModalProps> = (
             setIsReturnPickerOpen(false);
             onClose();
           }}
+        />
+      )}
+      {/* PO Thermal Print Modal */}
+      {isPo && isPoThermalOpen && (
+        <PurchaseOrderThermalPrintModal
+          bill={bill}
+          company={company}
+          onClose={() => setIsPoThermalOpen(false)}
         />
       )}
     </>

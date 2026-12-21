@@ -134,9 +134,11 @@ export function buildThermalReceiptBinary(
     autoCut?: boolean;
     extraFeedLines?: number;
     showPartyBalance?: boolean;
+    showAmounts?: boolean;
   } = {}
 ): Uint8Array {
   const width = options.width || 32;
+  const showAmounts = options.showAmounts !== false;
   const builder = new EscPosBuilder();
 
   if (options.kickDrawer) {
@@ -177,7 +179,7 @@ export function buildThermalReceiptBinary(
   builder.line(`${isChallan ? 'Challan No' : 'Bill No  '} : ${data.invoiceNo}`);
   builder.line(`${isChallan ? 'Challan Date' : 'Date      '} : ${data.date}`);
   if (data.customerName) {
-    builder.line(`Customer: ${data.customerName}`);
+    builder.line(`${data.partyLabel || 'Customer'}: ${data.customerName}`);
   }
   if (data.customerPhone) {
     builder.line(`Mobile  : ${data.customerPhone}`);
@@ -201,7 +203,28 @@ export function buildThermalReceiptBinary(
     (data.isGst ?? Boolean(data.gstin)) && !data.isCompositionScheme
   );
 
-  if (width === 32) {
+  if (!showAmounts) {
+    if (width === 32) {
+      builder.bold(true).line('ITEM DESCRIPTION').bold(false);
+      builder.bold(true).line('QTY'.padStart(width)).bold(false);
+      builder.line('-'.repeat(width));
+
+      for (const item of data.items) {
+        const qtyText = item.unit ? `${item.qty} ${item.unit}` : `${item.qty}`;
+        builder.line(item.name.substring(0, width));
+        builder.line(qtyText.padStart(width).substring(0, width));
+      }
+    } else {
+      builder.bold(true).line(padRow('ITEM DESCRIPTION', 'QTY', width)).bold(false);
+      builder.line('-'.repeat(width));
+
+      for (const item of data.items) {
+        const qtyText = item.unit ? `${item.qty} ${item.unit}` : `${item.qty}`;
+        const row = padRow(item.name, qtyText, width);
+        builder.line(row.length > width ? row.substring(0, width) : row);
+      }
+    }
+  } else if (width === 32) {
     builder.bold(true).line('ITEM DESCRIPTION').bold(false);
     builder.bold(true).line('   ' + 'QTY'.padStart(5) + ' ' + 'RATE'.padStart(9) + ' ' + 'TOTAL'.padStart(11)).bold(false);
     builder.line('-'.repeat(width));
@@ -265,6 +288,7 @@ export function buildThermalReceiptBinary(
   }
   builder.line('-'.repeat(width));
 
+  if (showAmounts) {
   // Totals
   builder.line(padRow(data.isCompositionScheme ? 'Subtotal:' : 'Taxable Amount:', `Rs. ${readRupeeOr(data, 'taxableAmount', data.taxableAmount).toFixed(2)}`, width));
   if (!data.isCompositionScheme) {
@@ -327,6 +351,7 @@ export function buildThermalReceiptBinary(
         builder.line(`UPI: ${data.upiId}`);
       }
     }
+  }
   }
 
   // Footer notes
