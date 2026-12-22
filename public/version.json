@@ -1,15 +1,15 @@
 {
-  "version": "1.3.6-alpha.2",
+  "version": "1.3.7",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-21T13:32:49.969Z",
+  "buildTime": "2026-12-22T12:53:39.511Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
-    "stabilize party-sync scaling benchmark and clean duplicate node directive",
-    "stop anchoring linked payments; stamp upfront payment vouchers 1s newer",
-    "migrate payment receipt slips onto the shared ThermalPrintSheet",
-    "PO card thermal menu opens the in-app thermal sheet",
-    "run the credit-edit repair suite in the node environment",
-    "make the party-sync scaling benchmark load-robust"
+    "lock invoice purchase costs and profit at save time",
+    "fix secondary-unit pricing and bill-wise line profit",
+    "treat credit notes as contra rows in sales reports",
+    "unify stock valuation across inventory and reports",
+    "warn on Daybook imbalances and expose unassigned bank balances",
+    "extend progressive windowing to payments and cash-bank ledgers"
   ]
 }
