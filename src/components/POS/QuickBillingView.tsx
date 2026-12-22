@@ -8,6 +8,7 @@ import { CreditLimitAlert } from './components/CreditLimitAlert.tsx';
 import { Invoice, InvoiceItemEntry, PaymentMode, PaymentSplit } from '../../models/invoice.ts';
 import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { normalizeInvoiceLineItem, RawLineItem } from '../../core/invoicing/lineItemEngine.ts';
+import { generateInvoiceLineId } from '../../core/invoicing/invoiceProfitSnapshot.ts';
 import { validateSingleInvoice } from '../../core/gst/gstrValidator.ts';
 import { amountInWords } from '../../core/utils/currencyWords.ts';
 import { formatINR, roundQuantity, sanitizeQuantityInput, formatQuantity } from '../../core/utils/formatters.ts';
@@ -295,6 +296,7 @@ export const QuickBillingView: React.FC<QuickBillingViewProps> = ({
     const invoiceItems: InvoiceItemEntry[] = cart.map((c, idx) =>
       normalizeInvoiceLineItem(
         {
+          id: generateInvoiceLineId(),
           itemId: c.item.id, name: c.item.name, hsnSacCode: c.item.hsnSacCode, unit: c.item.unit,
           subUnit: c.item.subUnit,
           subUnitQuantity: c.item.subUnit && c.item.subUnitFactor ? c.qty * c.item.subUnitFactor : undefined,

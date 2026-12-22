@@ -2,7 +2,8 @@ import React, { useState, useMemo } from 'react';
 import { Voucher } from '../../core/accounting/voucherTypes.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { formatINR, formatDate } from '../../core/utils/formatters.ts';
-import { BookOpen, CheckCircle, Printer } from 'lucide-react';
+import { addPaise, fromPaise, toPaise } from '../../core/money.ts';
+import { AlertTriangle, BookOpen, CheckCircle, Printer } from 'lucide-react';
 import { ReportPdfConfig } from './utils/reportExportUtils.ts';
 import { ReportPreviewModal } from './ReportPreviewModal.tsx';
 import { useCompany, useVouchers } from '../../core/store/useDataStore.ts';
@@ -26,19 +27,31 @@ export const DaybookView: React.FC<DaybookViewProps> = ({ vouchers: propVouchers
     return vouchers.filter((v) => filterType === 'ALL' || v.voucherType === filterType);
   }, [vouchers, filterType]);
 
-  const { totalDebits, totalCredits } = useMemo(() => {
-    let debits = 0;
-    let credits = 0;
+  const { totalDebits, totalCredits, balanceDiff, isBalanced } = useMemo(() => {
+    let debitsPaise = 0;
+    let creditsPaise = 0;
     for (const v of vouchers) {
       if (v.entries) {
         for (const e of v.entries) {
-          debits += e.debit || 0;
-          credits += e.credit || 0;
+          debitsPaise = addPaise(debitsPaise, toPaise(e.debit || 0));
+          creditsPaise = addPaise(creditsPaise, toPaise(e.credit || 0));
         }
       }
     }
-    return { totalDebits: debits, totalCredits: credits };
+    const diffPaise = Math.abs(debitsPaise - creditsPaise);
+    const debits = fromPaise(debitsPaise);
+    const credits = fromPaise(creditsPaise);
+    return {
+      totalDebits: debits,
+      totalCredits: credits,
+      balanceDiff: fromPaise(diffPaise),
+      isBalanced: Math.abs(debits - credits) < 0.01,
+    };
   }, [vouchers]);
+
+  const balanceStatusLabel = isBalanced
+    ? 'Balanced'
+    : `Out of balance by ${formatINR(balanceDiff)}`;
 
   const daybookRows = useMemo(() => {
     const rows: (string | number)[][] = [];
@@ -66,14 +79,14 @@ export const DaybookView: React.FC<DaybookViewProps> = ({ vouchers: propVouchers
       dateRangeLabel: 'All Records',
       headers: ['Date', 'Voucher #', 'Type', 'Ledger Account', 'Debit (Dr)', 'Credit (Cr)', 'Narration'],
       rows: daybookRows,
-      summaryRow: ['Totals', '', '', '', formatINR(totalDebits), formatINR(totalCredits), 'Balanced'],
+      summaryRow: ['Totals', '', '', '', formatINR(totalDebits), formatINR(totalCredits), balanceStatusLabel],
       kpis: [
         { label: 'Total Debits', value: formatINR(totalDebits) },
         { label: 'Total Credits', value: formatINR(totalCredits) },
         { label: 'Total Vouchers', value: String(filtered.length) },
       ],
     };
-  }, [activeCompany, daybookRows, filterType, filtered.length, totalCredits, totalDebits]);
+  }, [activeCompany, balanceStatusLabel, daybookRows, filterType, filtered.length, totalCredits, totalDebits]);
 
   return (
     <div className="p-4 sm:p-6 flex flex-col gap-5">
@@ -98,9 +111,15 @@ export const DaybookView: React.FC<DaybookViewProps> = ({ vouchers: propVouchers
               Total Credits: <strong className="text-emerald-600 dark:text-emerald-400 font-bold">{formatINR(totalCredits)}</strong>
             </div>
             <span>•</span>
-            <div className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-semibold">
-              <CheckCircle size={13} /> Balanced
-            </div>
+            {isBalanced ? (
+              <div className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-semibold">
+                <CheckCircle size={13} /> Balanced
+              </div>
+            ) : (
+              <div className="text-rose-600 dark:text-rose-400 flex items-center gap-1 font-semibold">
+                <AlertTriangle size={13} /> {balanceStatusLabel}
+              </div>
+            )}
           </div>
 
           <button

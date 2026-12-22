@@ -25,6 +25,11 @@ export interface DocumentGridRow {
   gstRate: number;
   cessRate?: number;
   totalAmount?: number;
+  purchasePrice?: number;
+  purchasePriceUnit?: string;
+  unitCost?: number;
+  lineCogs?: number;
+  lineProfit?: number;
 }
 
 export type DocumentLineItem = DocumentGridRow | InvoiceItemEntry | PurchaseItemEntry;

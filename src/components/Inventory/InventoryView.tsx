@@ -15,6 +15,7 @@ import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { countLowStockItems, isItemNeedingRestock } from '../../core/utils/itemStatus.ts';
 import { useProgressiveWindow } from '../../core/utils/useProgressiveWindow.ts';
 import { convertQuantityFromBase, convertQuantityToBase, getLineBaseQuantity } from '../../core/inventory/stockEngine.ts';
+import { computeCanonicalStockValuation } from '../../core/inventory/stockValuation.ts';
 import {
   DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT,
   getMarginAlerts,
@@ -362,10 +363,10 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
     onSaveItem(updated);
   };
 
-  // Financial Metrics (Tactile Fintech Card)
-  const totalStockValue = items.reduce(
-    (s, i) => s + convertQuantityFromBase(i.currentStock, i.unit, i) * (i.purchasePrice || 0),
-    0
+  // Financial Metrics (Tactile Fintech Card) — canonical stock valuation
+  const totalStockValue = useMemo(
+    () => computeCanonicalStockValuation(items).totalPurchaseValue,
+    [items]
   );
   const lowStockCount = useMemo(() => countLowStockItems(items), [items]);
   const categories = useMemo(() => {

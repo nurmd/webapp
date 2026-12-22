@@ -59,6 +59,13 @@ export interface InvoiceItemEntry {
   totalAmount: number;
   total?: number;                     // Optional alias for totalAmount
 
+  // --- Immutable cost & profit snapshots (Phase 1A; positive document magnitudes) ---
+  purchasePrice?: number;             // Primary-unit catalog purchase cost snapshot (e.g. 648/BAG)
+  purchasePriceUnit?: string;         // Primary unit snapshot matching purchasePrice (e.g. BAG)
+  unitCost?: number;                  // Cost per billed line unit (e.g. 16.20/KGS)
+  lineCogs?: number;                  // Total line COGS (rounded to 2 decimals)
+  lineProfit?: number;                // Line taxableAmount - lineCogs (rounded to 2 decimals)
+
   // --- Integer paise twins (Phase 3.2, derived from rupee fields; rupee remains authoritative) ---
   unitPricePaise?: number;
   discountAmountPaise?: number;
@@ -108,6 +115,12 @@ export interface Invoice {
   shippingAmount?: number;
   grandTotal: number;
   amountInWords: string;
+
+  // --- Immutable cost & profit snapshots (Phase 1A; positive document magnitudes) ---
+  totalCogs?: number;
+  grossProfit?: number;
+  profitMarginPct?: number;
+  profitSnapshotVersion?: number;
 
   paymentMode: PaymentMode;
   paymentStatus: PaymentStatus;

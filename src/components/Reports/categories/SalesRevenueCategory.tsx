@@ -4,10 +4,12 @@ import { InventoryItem } from '../../../models/item.ts';
 import { CompanyProfile } from '../../../models/company.ts';
 import { formatINR, formatDate } from '../../../core/utils/formatters.ts';
 import {
-  calculateBillProfit,
+  calculateSignedBillProfit,
+  calculateInvoiceLineProfit,
   aggregateItemWiseSales,
   ItemWiseSalesSummary,
 } from '../utils/reportAggregations.ts';
+import { round2 } from '../../../core/gst/pricing.ts';
 import { exportReportToCsv, printReportDocument, ReportPdfConfig } from '../utils/reportExportUtils.ts';
 import { ChevronDown, ChevronRight, ArrowUpDown } from 'lucide-react';
 
@@ -46,21 +48,26 @@ export const SalesRevenueCategory: React.FC<SalesRevenueCategoryProps> = ({
     return map;
   }, [items]);
 
-  // Non-cancelled sales invoices
+  // Non-cancelled sales invoices (exclude non-sale documents to match trading summary)
   const activeInvoices = useMemo(
-    () => invoices.filter((inv) => !inv.isCancelled),
+    () =>
+      invoices.filter(
+        (inv) =>
+          !inv.isCancelled &&
+          inv.invoiceType !== 'ESTIMATE' &&
+          inv.invoiceType !== 'SALES_ORDER' &&
+          inv.invoiceType !== 'DELIVERY_CHALLAN'
+      ),
     [invoices]
   );
 
-  // Bill-wise profit calculations
+  // Bill-wise profit calculations (CREDIT_NOTE treated as contra row with -1 multiplier)
   const billRows = useMemo(() => {
     return activeInvoices.map((inv) => {
-      const { cogs, grossProfit, marginPct } = calculateBillProfit(inv, itemsMap);
+      const signed = calculateSignedBillProfit(inv, itemsMap);
       return {
         invoice: inv,
-        cogs,
-        grossProfit,
-        marginPct,
+        ...signed,
       };
     });
   }, [activeInvoices, itemsMap]);
@@ -82,7 +89,7 @@ export const SalesRevenueCategory: React.FC<SalesRevenueCategoryProps> = ({
       let comp = 0;
       if (sortField === 'date') comp = a.invoice.date.localeCompare(b.invoice.date);
       else if (sortField === 'invoiceNumber') comp = a.invoice.invoiceNumber.localeCompare(b.invoice.invoiceNumber);
-      else if (sortField === 'grandTotal') comp = a.invoice.grandTotal - b.invoice.grandTotal;
+      else if (sortField === 'grandTotal') comp = a.grandTotal - b.grandTotal;
       else if (sortField === 'profit') comp = a.grossProfit - b.grossProfit;
       else if (sortField === 'margin') comp = a.marginPct - b.marginPct;
 
@@ -146,19 +153,19 @@ export const SalesRevenueCategory: React.FC<SalesRevenueCategoryProps> = ({
         r.invoice.invoiceNumber,
         r.invoice.date,
         r.invoice.partyName || 'Cash Customer',
-        r.invoice.totalTaxableAmount,
-        r.invoice.totalTax || 0,
-        r.invoice.grandTotal,
+        r.taxableAmount,
+        r.taxAmount,
+        r.grandTotal,
         r.cogs,
         r.grossProfit,
         `${r.marginPct}%`,
-        r.invoice.paymentStatus || 'PAID',
+        r.isCreditNote ? 'Credit Note (CN)' : (r.invoice.paymentStatus || 'PAID'),
       ]);
-      const totalTaxable = filteredBillRows.reduce((s, r) => s + r.invoice.totalTaxableAmount, 0);
-      const totalTax = filteredBillRows.reduce((s, r) => s + (r.invoice.totalTax || 0), 0);
-      const totalGrand = filteredBillRows.reduce((s, r) => s + r.invoice.grandTotal, 0);
-      const totalCogs = filteredBillRows.reduce((s, r) => s + r.cogs, 0);
-      const totalProfit = filteredBillRows.reduce((s, r) => s + r.grossProfit, 0);
+      const totalTaxable = round2(filteredBillRows.reduce((s, r) => s + r.taxableAmount, 0));
+      const totalTax = round2(filteredBillRows.reduce((s, r) => s + r.taxAmount, 0));
+      const totalGrand = round2(filteredBillRows.reduce((s, r) => s + r.grandTotal, 0));
+      const totalCogs = round2(filteredBillRows.reduce((s, r) => s + r.cogs, 0));
+      const totalProfit = round2(filteredBillRows.reduce((s, r) => s + r.grossProfit, 0));
       const avgMargin = totalTaxable > 0 ? (totalProfit / totalTaxable) * 100 : 0;
       exportReportToCsv(`Sales_Register_Profit_${Date.now()}`, headers, rows, ['TOTAL', '', '', totalTaxable, totalTax, totalGrand, totalCogs, totalProfit, `${avgMargin.toFixed(2)}%`, '']);
     }
@@ -199,10 +206,10 @@ export const SalesRevenueCategory: React.FC<SalesRevenueCategoryProps> = ({
       };
       printReportDocument(config);
     } else {
-      const totalTaxable = filteredBillRows.reduce((s, r) => s + r.invoice.totalTaxableAmount, 0);
-      const totalGrand = filteredBillRows.reduce((s, r) => s + r.invoice.grandTotal, 0);
-      const totalCogs = filteredBillRows.reduce((s, r) => s + r.cogs, 0);
-      const totalProfit = filteredBillRows.reduce((s, r) => s + r.grossProfit, 0);
+      const totalTaxable = round2(filteredBillRows.reduce((s, r) => s + r.taxableAmount, 0));
+      const totalGrand = round2(filteredBillRows.reduce((s, r) => s + r.grandTotal, 0));
+      const totalCogs = round2(filteredBillRows.reduce((s, r) => s + r.cogs, 0));
+      const totalProfit = round2(filteredBillRows.reduce((s, r) => s + r.grossProfit, 0));
       const avgMargin = totalTaxable > 0 ? (totalProfit / totalTaxable) * 100 : 0;
 
       const config: ReportPdfConfig = {
@@ -221,12 +228,12 @@ export const SalesRevenueCategory: React.FC<SalesRevenueCategoryProps> = ({
           r.invoice.invoiceNumber,
           formatDate(r.invoice.date),
           r.invoice.partyName || 'Cash Customer',
-          r.invoice.totalTaxableAmount,
-          r.invoice.grandTotal,
+          r.taxableAmount,
+          r.grandTotal,
           r.cogs,
           r.grossProfit,
           `${r.marginPct}%`,
-          r.invoice.paymentStatus || 'PAID',
+          r.isCreditNote ? 'Credit Note (CN)' : (r.invoice.paymentStatus || 'PAID'),
         ]),
         summaryRow: ['TOTAL', '', '', totalTaxable, totalGrand, totalCogs, totalProfit, `${avgMargin.toFixed(1)}%`, ''],
       };
@@ -300,11 +307,20 @@ export const SalesRevenueCategory: React.FC<SalesRevenueCategoryProps> = ({
                               {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                             </button>
                           </td>
-                          <td className="p-3 font-semibold text-primary">{r.invoice.invoiceNumber}</td>
+                          <td className="p-3 font-semibold text-primary">
+                            <div className="flex items-center gap-1.5">
+                              <span>{r.invoice.invoiceNumber}</span>
+                              {r.isCreditNote && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300">
+                                  CN
+                                </span>
+                              )}
+                            </div>
+                          </td>
                           <td className="p-3 text-on-surface-variant">{formatDate(r.invoice.date)}</td>
                           <td className="p-3 font-medium text-on-surface">{r.invoice.partyName || 'Cash Customer'}</td>
-                          <td className="p-3 text-right font-medium">{formatINR(r.invoice.totalTaxableAmount)}</td>
-                          <td className="p-3 text-right font-bold text-on-surface">{formatINR(r.invoice.grandTotal)}</td>
+                          <td className="p-3 text-right font-medium">{formatINR(r.taxableAmount)}</td>
+                          <td className="p-3 text-right font-bold text-on-surface">{formatINR(r.grandTotal)}</td>
                           <td className="p-3 text-right text-on-surface-variant">{formatINR(r.cogs)}</td>
                           <td className={`p-3 text-right font-bold ${isProfitable ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
                             {formatINR(r.grossProfit)}
@@ -313,17 +329,23 @@ export const SalesRevenueCategory: React.FC<SalesRevenueCategoryProps> = ({
                             {r.marginPct.toFixed(1)}%
                           </td>
                           <td className="p-3 text-center">
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                r.invoice.paymentStatus === 'PAID'
-                                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                                  : r.invoice.paymentStatus === 'PARTIAL'
-                                  ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
-                                  : 'bg-rose-500/10 text-rose-700 dark:text-rose-400'
-                              }`}
-                            >
-                              {r.invoice.paymentStatus || 'PAID'}
-                            </span>
+                            {r.isCreditNote ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 whitespace-nowrap">
+                                Credit Note (CN)
+                              </span>
+                            ) : (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  r.invoice.paymentStatus === 'PAID'
+                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                                    : r.invoice.paymentStatus === 'PARTIAL'
+                                    ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                                    : 'bg-rose-500/10 text-rose-700 dark:text-rose-400'
+                                }`}
+                              >
+                                {r.invoice.paymentStatus || 'PAID'}
+                              </span>
+                            )}
                           </td>
                         </tr>
 
@@ -348,20 +370,22 @@ export const SalesRevenueCategory: React.FC<SalesRevenueCategoryProps> = ({
                                   </thead>
                                   <tbody className="divide-y divide-outline-variant/10">
                                     {(r.invoice.items || []).map((it, idx) => {
-                                      const matched = it.itemId ? itemsMap.get(it.itemId) : undefined;
-                                      const cost = matched?.purchasePrice || 0;
-                                      const lineCogs = it.quantity * cost;
-                                      const lineProfit = it.taxableAmount - lineCogs;
+                                      const matched = it.itemId
+                                        ? itemsMap.get(it.itemId)
+                                        : (it.name ? itemsMap.get(it.name.toLowerCase()) : undefined);
+                                      const metrics = calculateInvoiceLineProfit(it, matched);
+                                      const displayTaxable = round2((it.taxableAmount || 0) * r.multiplier);
+                                      const displayLineProfit = round2(metrics.lineProfit * r.multiplier);
 
                                       return (
-                                        <tr key={idx} className="py-1">
+                                        <tr key={it.id || idx} className="py-1">
                                           <td className="py-1 font-medium text-on-surface">{it.name}</td>
                                           <td className="py-1 text-right">{it.quantity} {it.unit}</td>
                                           <td className="py-1 text-right">{formatINR(it.unitPrice)}</td>
-                                          <td className="py-1 text-right">{formatINR(it.taxableAmount)}</td>
-                                          <td className="py-1 text-right text-on-surface-variant">{formatINR(cost)}</td>
-                                          <td className={`py-1 text-right font-semibold ${lineProfit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
-                                            {formatINR(lineProfit)}
+                                          <td className="py-1 text-right">{formatINR(displayTaxable)}</td>
+                                          <td className="py-1 text-right text-on-surface-variant">{formatINR(metrics.unitCost)}</td>
+                                          <td className={`py-1 text-right font-semibold ${displayLineProfit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+                                            {formatINR(displayLineProfit)}
                                           </td>
                                         </tr>
                                       );
@@ -381,14 +405,14 @@ export const SalesRevenueCategory: React.FC<SalesRevenueCategoryProps> = ({
                 <tfoot className="bg-surface-container-high font-bold border-t border-outline-variant/50">
                   <tr>
                     <td colSpan={4} className="p-3">TOTAL ({filteredBillRows.length} bills)</td>
-                    <td className="p-3 text-right">{formatINR(filteredBillRows.reduce((s, r) => s + r.invoice.totalTaxableAmount, 0))}</td>
-                    <td className="p-3 text-right text-primary">{formatINR(filteredBillRows.reduce((s, r) => s + r.invoice.grandTotal, 0))}</td>
-                    <td className="p-3 text-right text-on-surface-variant">{formatINR(filteredBillRows.reduce((s, r) => s + r.cogs, 0))}</td>
-                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-400">{formatINR(filteredBillRows.reduce((s, r) => s + r.grossProfit, 0))}</td>
+                    <td className="p-3 text-right">{formatINR(round2(filteredBillRows.reduce((s, r) => s + r.taxableAmount, 0)))}</td>
+                    <td className="p-3 text-right text-primary">{formatINR(round2(filteredBillRows.reduce((s, r) => s + r.grandTotal, 0)))}</td>
+                    <td className="p-3 text-right text-on-surface-variant">{formatINR(round2(filteredBillRows.reduce((s, r) => s + r.cogs, 0)))}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-400">{formatINR(round2(filteredBillRows.reduce((s, r) => s + r.grossProfit, 0)))}</td>
                     <td className="p-3 text-right text-emerald-700 dark:text-emerald-400">
                       {(() => {
-                        const totalTaxable = filteredBillRows.reduce((s, r) => s + r.invoice.totalTaxableAmount, 0);
-                        const totalProfit = filteredBillRows.reduce((s, r) => s + r.grossProfit, 0);
+                        const totalTaxable = round2(filteredBillRows.reduce((s, r) => s + r.taxableAmount, 0));
+                        const totalProfit = round2(filteredBillRows.reduce((s, r) => s + r.grossProfit, 0));
                         return totalTaxable > 0 ? `${((totalProfit / totalTaxable) * 100).toFixed(1)}%` : '0%';
                       })()}
                     </td>

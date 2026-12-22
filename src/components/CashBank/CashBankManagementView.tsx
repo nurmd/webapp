@@ -13,6 +13,7 @@ import { DirectCashBankModal } from './DirectCashBankModal.tsx';
 import { AddEditBankAccountModal } from './AddEditBankAccountModal.tsx';
 import { CashBankReconciliationPanel } from './CashBankReconciliationPanel.tsx';
 import { AppTab } from '../Shell/Drawer.tsx';
+import { useProgressiveWindow } from '../../core/utils/useProgressiveWindow.ts';
 import {
   useModalPreloadOnMount,
   preloadCashBankTransactionDetailModal,
@@ -153,6 +154,8 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
       return true;
     });
   }, [summary.ledgerEntries, accountFilter, selectedAccountId, flowFilter, searchQuery]);
+
+  const ledgerWindow = useProgressiveWindow(filteredLedger.length);
 
   const selectedRawTxn = useMemo(() => {
     if (!selectedLedgerEntry) return null;
@@ -358,6 +361,9 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
           </span>
           <span className="text-xs text-slate-500 font-medium">
             {bankAccounts.length} linked bank{bankAccounts.length === 1 ? '' : 's'}
+            {(summary.virtualAccounts?.length || 0) > 0
+              ? ` + ${summary.virtualAccounts!.length} unassigned`
+              : ''}
           </span>
         </div>
       </section>
@@ -368,7 +374,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
           <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-wider">
             <span>Accounts & Registers</span>
             <span className="text-[10px] font-semibold text-slate-500">
-              ({accounts.length})
+              ({accounts.length + (summary.virtualAccounts?.length || 0)})
             </span>
           </span>
 
@@ -561,6 +567,91 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
             );
           })}
 
+          {/* Read-only Virtual Accounts (e.g. Legacy Bank unassigned balances) */}
+          {(summary.virtualAccounts || []).map((vAcc) => {
+            const bal = summary.accountBalances[vAcc.id] ?? 0;
+            const balFormatted = formatINR(bal);
+            const isSelected = selectedAccountId === vAcc.id;
+
+            return (
+              <div
+                key={vAcc.id}
+                data-testid={`virtual-account-card-${vAcc.id}`}
+                onClick={() => {
+                  setSelectedAccountId(isSelected ? null : vAcc.id);
+                  setAccountFilter(isSelected ? 'ALL' : 'BANK');
+                }}
+                className={`w-[216px] min-w-[216px] shrink-0 md:w-auto md:min-w-0 p-3 rounded-2xl bg-amber-50/40 dark:bg-amber-950/15 border transition-all cursor-pointer flex flex-col justify-between gap-2 shadow-sm ${
+                  isSelected
+                    ? 'border-amber-500 ring-2 ring-amber-500/20'
+                    : 'border-amber-400/50 hover:border-amber-500'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-amber-100 text-amber-800 border border-amber-300 flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[18px]">warning</span>
+                    </div>
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-xs font-bold text-slate-900 line-clamp-2 leading-tight">{vAcc.accountName}</span>
+                      <span className="text-[11px] text-amber-800/80 dark:text-amber-300 truncate">
+                        Needs account mapping
+                      </span>
+                    </div>
+                  </div>
+
+                  <span className="px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                    Unassigned
+                  </span>
+                </div>
+
+                <div className="flex items-end justify-between pt-1.5 border-t border-amber-300/40 gap-2">
+                  <div className="flex-1 min-w-0">
+                    <span className="text-[11px] text-slate-500 block">Balance</span>
+                    <span
+                      className={`font-tabular-data ${
+                        balFormatted.length > 11 ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+                      } font-black text-slate-900 whitespace-nowrap block`}
+                    >
+                      {balFormatted}
+                    </span>
+                  </div>
+
+                  {onOpenAccountStatement && (
+                    <button
+                      type="button"
+                      data-testid={`account-statement-${vAcc.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenAccountStatement(vAcc.id);
+                      }}
+                      className="w-8 h-8 rounded-lg bg-surface-container text-slate-500 hover:text-amber-800 flex items-center justify-center active:scale-95 transition-all cursor-pointer shrink-0"
+                      title="View Account Statement"
+                      aria-label={`View statement for ${vAcc.accountName}`}
+                    >
+                      <span className="material-symbols-outlined text-[16px]">receipt_long</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsReconciliationOpen(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-900 dark:text-amber-200 font-bold text-[11px] hover:bg-amber-500/25 active:scale-95 transition-all cursor-pointer flex items-center gap-1"
+                    title="Reconcile and map legacy bank entries"
+                  >
+                    <span className="material-symbols-outlined text-[13px]">sync_alt</span>
+                    <span>Reconcile</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
           {/* Quick Add Bank Card (if <= 2 bank accounts) */}
           {bankAccounts.length < 3 && (
             <div
@@ -739,7 +830,8 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
               </button>
             </div>
           ) : (
-            filteredLedger.map((entry) => {
+            <>
+            {filteredLedger.slice(0, ledgerWindow.visibleCount).map((entry) => {
               const isInflow = entry.flow === 'IN' && entry.type !== 'CONTRA';
               const isOutflow = entry.flow === 'OUT' && entry.type !== 'CONTRA';
               const isContra = entry.type === 'CONTRA';
@@ -747,6 +839,7 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
               return (
                 <div
                   key={entry.id}
+                  data-testid="cashbank-ledger-row"
                   onClick={() => handleOpenDetailModal(entry)}
                   role="button"
                   tabIndex={0}
@@ -837,7 +930,29 @@ export const CashBankManagementView: React.FC<CashBankManagementViewProps> = ({
                   </div>
                 </div>
               );
-            })
+            })}
+            {ledgerWindow.enabled && (
+              <div className="pt-2 pb-4 flex flex-col items-center gap-2">
+                <div ref={ledgerWindow.sentinelRef} className="h-1 w-full" />
+                {ledgerWindow.hasMore && (
+                  <button
+                    type="button"
+                    data-testid="cashbank-show-more"
+                    onClick={ledgerWindow.loadMore}
+                    className="w-full py-2.5 px-4 rounded-xl border border-secondary/30 bg-secondary/5 hover:bg-secondary/10 text-secondary font-semibold text-xs transition-colors cursor-pointer"
+                  >
+                    Show more ({ledgerWindow.remaining} remaining)
+                  </button>
+                )}
+                <p
+                  data-testid="cashbank-window-status"
+                  className="text-[11px] text-slate-500 dark:text-slate-400 font-medium"
+                >
+                  Showing {ledgerWindow.visibleCount} of {filteredLedger.length} entries
+                </p>
+              </div>
+            )}
+            </>
           )}
         </div>
       </section>

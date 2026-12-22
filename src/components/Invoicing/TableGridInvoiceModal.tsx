@@ -4,6 +4,7 @@ import { Party } from '../../models/party.ts';
 import { InventoryItem } from '../../models/item.ts';
 import { Invoice, InvoiceItemEntry, InvoiceType, PaymentMode, PaymentStatus, PaymentSplit } from '../../models/invoice.ts';
 import { normalizeInvoiceLineItem, RawLineItem, derivePaymentStatus } from '../../core/invoicing/lineItemEngine.ts';
+import { generateInvoiceLineId } from '../../core/invoicing/invoiceProfitSnapshot.ts';
 import { addDaysToISODate, todayLocalISODate } from '../../core/utils/localDate.ts';
 import { SYSTEM_WALK_IN_PARTY_ID, SYSTEM_WALK_IN_PARTY_NAME } from '../../core/utils/systemParties.ts';
 import { evaluateCreditLimit, formatCreditLimitMessage } from '../../core/parties/creditLimit.ts';
@@ -507,8 +508,13 @@ export const TableGridInvoiceModal: React.FC<TableGridInvoiceModalProps> = ({
       excl = exclusiveFromInclusive(incl, gst);
     }
 
+    const existingRowId =
+      editingRowIndex !== null && editingRowIndex >= 0 && editingRowIndex < rows.length
+        ? rows[editingRowIndex].id
+        : undefined;
     const cleanedRow: GridRow = {
       ...itemData,
+      id: (itemData as GridRow).id || existingRowId || generateInvoiceLineId(),
       quantity: roundQuantity(Number(itemData.quantity) || 0, 4),
       unitPrice: excl,
       unitPriceInclusive: incl,
@@ -547,6 +553,7 @@ export const TableGridInvoiceModal: React.FC<TableGridInvoiceModalProps> = ({
                 : inclusiveFromExclusive(excl, gst))
             : inclusiveFromExclusive(excl, gst);
         return {
+          id: it.id,
           itemId: it.itemId,
           name: it.name,
           description: it.description || '',
@@ -564,6 +571,11 @@ export const TableGridInvoiceModal: React.FC<TableGridInvoiceModalProps> = ({
           discountPercent: it.discountPercent || 0,
           discountAmount: it.discountAmount,
           gstRate: it.gstRate,
+          ...(it.purchasePrice !== undefined ? { purchasePrice: it.purchasePrice } : {}),
+          ...(it.purchasePriceUnit !== undefined ? { purchasePriceUnit: it.purchasePriceUnit } : {}),
+          ...(it.unitCost !== undefined ? { unitCost: it.unitCost } : {}),
+          ...(it.lineCogs !== undefined ? { lineCogs: it.lineCogs } : {}),
+          ...(it.lineProfit !== undefined ? { lineProfit: it.lineProfit } : {}),
         };
       });
     }
@@ -842,6 +854,7 @@ export const TableGridInvoiceModal: React.FC<TableGridInvoiceModalProps> = ({
         setRows([
           ...rows,
           {
+            id: generateInvoiceLineId(),
             itemId: found.id,
             name: found.name,
             description: '',

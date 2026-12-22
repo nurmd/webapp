@@ -140,7 +140,6 @@ export const ReportsNavList: React.FC<ReportsNavListProps> = ({
       icon: Scale,
       iconBg: 'bg-purple-500/10 dark:bg-purple-500/20',
       iconColor: 'text-purple-600 dark:text-purple-400',
-      badge: 'Balanced',
       chips: ['Assets vs Liabilities', 'Net Worth'],
     },
     {
@@ -168,7 +167,7 @@ export const ReportsNavList: React.FC<ReportsNavListProps> = ({
       icon: BookOpen,
       iconBg: 'bg-sky-500/10 dark:bg-sky-500/20',
       iconColor: 'text-sky-600 dark:text-sky-400',
-      chips: [`${metrics.voucherCount} Vouchers`, 'Balanced Entries'],
+      chips: [`${metrics.voucherCount} Vouchers`, 'Double-Entry Journal'],
     },
   ];
 

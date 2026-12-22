@@ -7,6 +7,7 @@ import { getFinancialYear } from '../../core/utils/dateFilters.ts';
 import { createRcmJournalVoucher, createReversalVoucher } from '../../core/accounting/ledger.ts';
 import { derivePaymentSettlement } from '../../core/accounting/paymentSplitUtils.ts';
 import { attachPaiseFields } from '../../core/accounting/paisePersistence.ts';
+import { applyInvoiceProfitSnapshot } from '../../core/invoicing/invoiceProfitSnapshot.ts';
 import { Voucher, PaymentAllocationDocumentType } from '../../core/accounting/voucherTypes.ts';
 import {
   applyAllocations,
@@ -137,10 +138,11 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
       };
     }
 
-    invoice = attachPaiseFields(invoice, 'invoice');
-
     const idx = list.findIndex((inv) => inv.id === invoice.id);
     const prevInvoice = idx >= 0 ? list[idx] : null;
+
+    invoice = applyInvoiceProfitSnapshot(invoice, prevInvoice, this.getItems());
+    invoice = attachPaiseFields(invoice, 'invoice');
 
     if (idx >= 0) {
       list[idx] = invoice;

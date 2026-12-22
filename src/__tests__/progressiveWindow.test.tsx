@@ -54,10 +54,13 @@ import { InventoryView } from '../components/Inventory/InventoryView.tsx';
 import { ExpensesView } from '../components/Expenses/ExpensesView.tsx';
 import { PurchasesHubView } from '../components/Purchases/PurchasesHubView.tsx';
 import { PartyPassbookTable } from '../components/Parties/PartyPassbookTable.tsx';
+import { PaymentTransactionsView } from '../components/Payments/PaymentTransactionsView.tsx';
+import { CashBankManagementView } from '../components/CashBank/CashBankManagementView.tsx';
 import { InventoryItem } from '../models/item.ts';
 import { Expense } from '../models/expense.ts';
 import { PurchaseBill } from '../models/purchase.ts';
 import { CompanyProfile } from '../models/company.ts';
+import { BankAccount, CashBankTransaction } from '../models/bankAccount.ts';
 import { PassbookEntry } from '../components/Parties/usePartyPassbook.ts';
 import { formatINR } from '../core/utils/formatters.ts';
 import { db } from '../services/db.ts';
@@ -645,14 +648,172 @@ describe('Progressive Windowing Suite (Phase 2.2)', () => {
     });
   });
 
+  describe('PaymentTransactionsView Render Integration', () => {
+    const mockCompany: CompanyProfile = {
+      id: 'comp-pay-pw',
+      businessName: 'Synthetic Traders',
+      isGstEnabled: true,
+      gstin: '27AABCS1234H1Z0',
+      pan: 'AABCS1234H',
+      stateCode: '27',
+      address: 'Pune',
+      pincode: '411001',
+      phone: '9800000000',
+      email: 'synthetic@example.com',
+    };
+
+    const cashAccount: BankAccount = {
+      id: 'ACC_CASH',
+      accountName: 'Cash in Hand',
+      accountType: 'CASH',
+      openingBalance: 0,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+
+    const makeDirectTxns = (count: number): CashBankTransaction[] =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `txn-pw-${i + 1}`,
+        txnNumber: `TXN-PW-${i + 1}`,
+        date: '2026-11-05',
+        type: 'ADD_MONEY',
+        amount: 100 + i,
+        toAccountId: 'ACC_CASH',
+        description: `Synthetic Receipt ${String(i + 1).padStart(3, '0')}`,
+        referenceNo: `REF-${i + 1}`,
+        createdAt: `2026-11-05T10:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z`,
+      }));
+
+    it('renders 60 transactions initially, shows status text, and clicking Show more renders all 120', () => {
+      act(() => {
+        root.render(
+          <PaymentTransactionsView
+            flow="IN"
+            company={mockCompany}
+            accounts={[cashAccount]}
+            transactions={makeDirectTxns(120)}
+            invoices={[]}
+            purchases={[]}
+            expenses={[]}
+            vouchers={[]}
+            parties={[]}
+            onSaveTransaction={() => {}}
+            onDeleteTransaction={() => {}}
+            onNavigateTab={() => {}}
+          />
+        );
+      });
+
+      const initialRows = container.querySelectorAll('[data-testid="transaction-row"]');
+      expect(initialRows.length).toBe(60);
+
+      const statusEl = container.querySelector('[data-testid="transactions-window-status"]');
+      expect(statusEl).not.toBeNull();
+      expect(statusEl!.textContent).toContain('Showing 60 of 120 transactions');
+
+      const showMoreBtn = container.querySelector('[data-testid="transactions-show-more"]') as HTMLButtonElement;
+      expect(showMoreBtn).not.toBeNull();
+      expect(showMoreBtn.textContent).toContain('Show more (60 remaining)');
+
+      act(() => {
+        showMoreBtn.click();
+      });
+
+      expect(container.querySelectorAll('[data-testid="transaction-row"]').length).toBe(120);
+      expect(statusEl!.textContent).toContain('Showing 120 of 120 transactions');
+      expect(container.querySelector('[data-testid="transactions-show-more"]')).toBeNull();
+    });
+  });
+
+  describe('CashBankManagementView Render Integration', () => {
+    const mockCompany: CompanyProfile = {
+      id: 'comp-cb-pw',
+      businessName: 'Synthetic Ledger Co',
+      isGstEnabled: true,
+      gstin: '27AABCS1234H1Z0',
+      pan: 'AABCS1234H',
+      stateCode: '27',
+      address: 'Pune',
+      pincode: '411001',
+      phone: '9800000000',
+      email: 'synthetic@example.com',
+    };
+
+    const cashAccount: BankAccount = {
+      id: 'ACC_CASH',
+      accountName: 'Cash in Hand',
+      accountType: 'CASH',
+      openingBalance: 0,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+
+    const makeLedgerTxns = (count: number): CashBankTransaction[] =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `cb-pw-${i + 1}`,
+        txnNumber: `TXN-CB-${i + 1}`,
+        date: '2026-11-06',
+        type: 'ADD_MONEY',
+        amount: 200 + i,
+        toAccountId: 'ACC_CASH',
+        description: `Synthetic Entry ${String(i + 1).padStart(3, '0')}`,
+        referenceNo: `CBREF-${i + 1}`,
+        createdAt: `2026-11-06T10:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z`,
+      }));
+
+    it('renders 60 ledger rows initially, shows status text, and clicking Show more renders all 120', () => {
+      act(() => {
+        root.render(
+          <CashBankManagementView
+            company={mockCompany}
+            accounts={[cashAccount]}
+            transactions={makeLedgerTxns(120)}
+            invoices={[]}
+            purchases={[]}
+            expenses={[]}
+            vouchers={[]}
+            parties={[]}
+            onSaveAccount={() => {}}
+            onDeleteAccount={() => {}}
+            onSaveTransaction={() => {}}
+            onDeleteTransaction={() => {}}
+            onNavigateTab={() => {}}
+          />
+        );
+      });
+
+      const initialRows = container.querySelectorAll('[data-testid="cashbank-ledger-row"]');
+      expect(initialRows.length).toBe(60);
+      expect(container.textContent).toContain('120 entries');
+
+      const statusEl = container.querySelector('[data-testid="cashbank-window-status"]');
+      expect(statusEl).not.toBeNull();
+      expect(statusEl!.textContent).toContain('Showing 60 of 120 entries');
+
+      const showMoreBtn = container.querySelector('[data-testid="cashbank-show-more"]') as HTMLButtonElement;
+      expect(showMoreBtn).not.toBeNull();
+      expect(showMoreBtn.textContent).toContain('Show more (60 remaining)');
+
+      act(() => {
+        showMoreBtn.click();
+      });
+
+      expect(container.querySelectorAll('[data-testid="cashbank-ledger-row"]').length).toBe(120);
+      expect(statusEl!.textContent).toContain('Showing 120 of 120 entries');
+      expect(container.querySelector('[data-testid="cashbank-show-more"]')).toBeNull();
+    });
+  });
+
   describe('Static Source File Assertions', () => {
-    it('SalesHubView, PartiesView, InventoryView, ExpensesView, PurchasesHubView, and PartyPassbookTable import useProgressiveWindow and use slice(0, ...visibleCount)', () => {
+    it('SalesHubView, PartiesView, InventoryView, ExpensesView, PurchasesHubView, PartyPassbookTable, PaymentTransactionsView, and CashBankManagementView import useProgressiveWindow and use slice(0, ...visibleCount)', () => {
       const salesPath = path.resolve(__dirname, '../components/Sales/SalesHubView.tsx');
       const partiesPath = path.resolve(__dirname, '../components/Parties/PartiesView.tsx');
       const inventoryPath = path.resolve(__dirname, '../components/Inventory/InventoryView.tsx');
       const expensesPath = path.resolve(__dirname, '../components/Expenses/ExpensesView.tsx');
       const purchasesPath = path.resolve(__dirname, '../components/Purchases/PurchasesHubView.tsx');
       const passbookPath = path.resolve(__dirname, '../components/Parties/PartyPassbookTable.tsx');
+      const paymentTxnsPath = path.resolve(__dirname, '../components/Payments/PaymentTransactionsView.tsx');
+      const cashBankPath = path.resolve(__dirname, '../components/CashBank/CashBankManagementView.tsx');
 
       const salesCode = fs.readFileSync(salesPath, 'utf-8');
       const partiesCode = fs.readFileSync(partiesPath, 'utf-8');
@@ -660,6 +821,8 @@ describe('Progressive Windowing Suite (Phase 2.2)', () => {
       const expensesCode = fs.readFileSync(expensesPath, 'utf-8');
       const purchasesCode = fs.readFileSync(purchasesPath, 'utf-8');
       const passbookCode = fs.readFileSync(passbookPath, 'utf-8');
+      const paymentTxnsCode = fs.readFileSync(paymentTxnsPath, 'utf-8');
+      const cashBankCode = fs.readFileSync(cashBankPath, 'utf-8');
 
       // Assert hook import
       expect(salesCode).toContain('useProgressiveWindow');
@@ -668,6 +831,8 @@ describe('Progressive Windowing Suite (Phase 2.2)', () => {
       expect(expensesCode).toContain('useProgressiveWindow');
       expect(purchasesCode).toContain('useProgressiveWindow');
       expect(passbookCode).toContain('useProgressiveWindow');
+      expect(paymentTxnsCode).toContain('useProgressiveWindow');
+      expect(cashBankCode).toContain('useProgressiveWindow');
 
       // Assert slice usage with visibleCount
       expect(salesCode).toMatch(/\.slice\(0,\s*[a-zA-Z0-9_]*\.visibleCount\)/);
@@ -676,6 +841,8 @@ describe('Progressive Windowing Suite (Phase 2.2)', () => {
       expect(expensesCode).toMatch(/\.slice\(0,\s*[a-zA-Z0-9_]*\.visibleCount\)/);
       expect(purchasesCode).toMatch(/\.slice\(0,\s*[a-zA-Z0-9_]*\.visibleCount\)/);
       expect(passbookCode).toMatch(/\.slice\(0,\s*[a-zA-Z0-9_]*\.visibleCount\)/);
+      expect(paymentTxnsCode).toMatch(/\.slice\(0,\s*[a-zA-Z0-9_]*\.visibleCount\)/);
+      expect(cashBankCode).toMatch(/\.slice\(0,\s*[a-zA-Z0-9_]*\.visibleCount\)/);
 
       // Assert testids present
       expect(salesCode).toContain('invoices-show-more');
@@ -690,6 +857,10 @@ describe('Progressive Windowing Suite (Phase 2.2)', () => {
       expect(purchasesCode).toContain('purchases-window-status');
       expect(passbookCode).toContain('passbook-show-more');
       expect(passbookCode).toContain('passbook-window-status');
+      expect(paymentTxnsCode).toContain('transactions-show-more');
+      expect(paymentTxnsCode).toContain('transactions-window-status');
+      expect(cashBankCode).toContain('cashbank-show-more');
+      expect(cashBankCode).toContain('cashbank-window-status');
     });
   });
 });

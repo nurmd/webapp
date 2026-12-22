@@ -596,4 +596,164 @@ describe('Sub-Units and Multi-Tier Pricing UI Components', () => {
       saveItemSpy.mockRestore();
     });
   });
+
+  describe('InvoiceItemModal PUTTY Secondary-Unit Pricing (BAG -> KGS -> BAG)', () => {
+    const puttyItem: InventoryItem = createMockItem({
+      id: 'ITM-PUTTY-UI',
+      name: 'PUTTY',
+      hsnSacCode: '3214',
+      category: 'Construction',
+      unit: 'BAG',
+      subUnit: 'KGS',
+      subUnitFactor: 40,
+      salePrice: 690,
+      semiWholesalePrice: 660,
+      wholesalePrice: 640,
+      mrp: 800,
+      salePriceMode: 'EXCLUSIVE',
+      gstRate: 18,
+      currentStock: 400,
+      minStockAlert: 40,
+    });
+
+    it('converts 690/BAG -> 17.25/KGS, restores 690/BAG, converts MRP, and respects unit on tier switch', () => {
+      const onSaveItem = vi.fn();
+
+      act(() => {
+        root!.render(
+          <InvoiceItemModal
+            isOpen={true}
+            onClose={vi.fn()}
+            onSaveItem={onSaveItem}
+            initialItem={{
+              itemId: puttyItem.id,
+              name: puttyItem.name,
+              hsnSacCode: puttyItem.hsnSacCode,
+              quantity: 1,
+              unit: 'BAG',
+              unitPrice: 690,
+              mrp: 800,
+              priceTier: 'RETAIL',
+              priceMode: 'EXCLUSIVE',
+              discountPercent: 0,
+              gstRate: 18,
+            }}
+            itemsCatalog={[puttyItem]}
+            isIntraState={true}
+            isGstActive={true}
+          />
+        );
+      });
+
+      const unitSelect = container!.querySelector('select') as HTMLSelectElement;
+      expect(unitSelect).not.toBeNull();
+
+      // Switch BAG -> KGS
+      act(() => {
+        setInputValue(unitSelect, 'KGS');
+      });
+
+      const submitBtn = container!.querySelector('button[type="submit"]') as HTMLButtonElement;
+      act(() => {
+        submitBtn.click();
+      });
+
+      expect(onSaveItem).toHaveBeenCalledTimes(1);
+      let saved = onSaveItem.mock.calls[0][0];
+      expect(saved.unit).toBe('KGS');
+      expect(saved.unitPrice).toBe(17.25);
+      expect(saved.unitPriceInclusive).toBe(20.36); // 17.25 * 1.18 = 20.355 -> 20.36
+      expect(saved.mrp).toBe(20); // 800 / 40
+
+      // Switch tier to Wholesale while KGS is still selected -> 640 / 40 = 16 (not 640)
+      const wholesaleBtn = Array.from(container!.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Wholesale') && !b.textContent?.includes('Semi-Wholesale')
+      ) as HTMLButtonElement;
+      expect(wholesaleBtn).toBeDefined();
+      expect(wholesaleBtn.textContent).toContain('16.00');
+
+      act(() => {
+        wholesaleBtn.click();
+      });
+      act(() => {
+        submitBtn.click();
+      });
+
+      saved = onSaveItem.mock.calls[1][0];
+      expect(saved.unit).toBe('KGS');
+      expect(saved.unitPrice).toBe(16);
+      expect(saved.unitPriceInclusive).toBe(18.88); // 16 * 1.18
+
+      // Switch back to Retail while KGS selected -> 17.25
+      const retailBtn = Array.from(container!.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Retail')
+      ) as HTMLButtonElement;
+      expect(retailBtn).toBeDefined();
+      expect(retailBtn.textContent).toContain('17.25');
+      act(() => {
+        retailBtn.click();
+      });
+
+      // Switch KGS -> BAG -> restores 690 and MRP 800
+      act(() => {
+        setInputValue(unitSelect, 'BAG');
+      });
+      act(() => {
+        submitBtn.click();
+      });
+
+      saved = onSaveItem.mock.calls[2][0];
+      expect(saved.unit).toBe('BAG');
+      expect(saved.unitPrice).toBe(690);
+      expect(saved.unitPriceInclusive).toBe(814.2);
+      expect(saved.mrp).toBe(800);
+    });
+
+    it('preserves historical stored unit price when editing an existing bill line without switching unit', () => {
+      const onSaveItem = vi.fn();
+
+      act(() => {
+        root!.render(
+          <InvoiceItemModal
+            isOpen={true}
+            onClose={vi.fn()}
+            onSaveItem={onSaveItem}
+            initialItem={{
+              id: 'LINE-HIST-1',
+              itemId: puttyItem.id,
+              name: puttyItem.name,
+              hsnSacCode: puttyItem.hsnSacCode,
+              quantity: 3,
+              unit: 'KGS',
+              unitPrice: 20, // Historical billed rate (differs from 17.25 catalog rate)
+              priceMode: 'EXCLUSIVE',
+              discountPercent: 0,
+              gstRate: 18,
+              purchasePrice: 648,
+              purchasePriceUnit: 'BAG',
+              unitCost: 16.2,
+              lineCogs: 48.6,
+              lineProfit: 11.4,
+            }}
+            itemsCatalog={[puttyItem]}
+            isIntraState={true}
+            isGstActive={true}
+          />
+        );
+      });
+
+      const submitBtn = container!.querySelector('button[type="submit"]') as HTMLButtonElement;
+      act(() => {
+        submitBtn.click();
+      });
+
+      const saved = onSaveItem.mock.calls[0][0];
+      expect(saved.id).toBe('LINE-HIST-1');
+      expect(saved.unitPrice).toBe(20);
+      expect(saved.purchasePrice).toBe(648);
+      expect(saved.unitCost).toBe(16.2);
+      expect(saved.lineCogs).toBe(48.6);
+      expect(saved.lineProfit).toBe(11.4);
+    });
+  });
 });

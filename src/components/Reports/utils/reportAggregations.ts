@@ -1,10 +1,12 @@
-import { Invoice } from '../../../models/invoice.ts';
+import { Invoice, InvoiceItemEntry } from '../../../models/invoice.ts';
 import { PurchaseBill } from '../../../models/purchase.ts';
 import { Expense, ExpenseCategory } from '../../../models/expense.ts';
 import { InventoryItem } from '../../../models/item.ts';
 import { computeAgingBreakdown, AgingBreakdownResult, AgingBucket } from '../../../core/accounting/aging.ts';
 import { DatePreset, getDateFilterBounds } from '../../../core/utils/dateFilters.ts';
 import { getLineBaseQuantity, convertQuantityFromBase } from '../../../core/inventory/stockEngine.ts';
+import { round2 } from '../../../core/gst/pricing.ts';
+import { computeCanonicalStockValuation } from '../../../core/inventory/stockValuation.ts';
 
 export const ALL_EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Rent & Utilities',
@@ -23,6 +25,75 @@ export interface BillProfitResult {
   cogs: number;
   grossProfit: number;
   marginPct: number;
+}
+
+export interface SignedBillProfitResult extends BillProfitResult {
+  taxableAmount: number;
+  taxAmount: number;
+  grandTotal: number;
+  multiplier: 1 | -1;
+  isCreditNote: boolean;
+}
+
+export interface InvoiceLineProfitResult {
+  baseQty: number;
+  primaryQty: number;
+  unitCost: number;
+  lineCogs: number;
+  lineProfit: number;
+}
+
+/**
+ * Calculates line-level base quantity, primary quantity, unit cost (per billed line unit),
+ * total line COGS, and line profit.
+ *
+ * Snapshot-first: prefers immutable cost/profit snapshots persisted on the invoice line;
+ * falls back to stored line purchasePrice or matched catalog purchasePrice for legacy lines.
+ */
+export function calculateInvoiceLineProfit(
+  line: InvoiceItemEntry,
+  matchedItem?: InventoryItem
+): InvoiceLineProfitResult {
+  const safeQty = typeof line.quantity === 'number' && Number.isFinite(line.quantity) ? line.quantity : 0;
+  const taxable = typeof line.taxableAmount === 'number' && Number.isFinite(line.taxableAmount) ? line.taxableAmount : 0;
+  const baseQty = getLineBaseQuantity(line, matchedItem);
+  const primaryQty = matchedItem
+    ? convertQuantityFromBase(baseQty, line.purchasePriceUnit || matchedItem.unit, matchedItem)
+    : safeQty;
+
+  const hasSnapshotCogs = typeof line.lineCogs === 'number' && Number.isFinite(line.lineCogs);
+  const hasSnapshotUnitCost = typeof line.unitCost === 'number' && Number.isFinite(line.unitCost);
+
+  if (hasSnapshotCogs && hasSnapshotUnitCost) {
+    const lineCogs = round2(line.lineCogs!);
+    const unitCost = round2(line.unitCost!);
+    const lineProfit = typeof line.lineProfit === 'number' && Number.isFinite(line.lineProfit)
+      ? round2(line.lineProfit)
+      : round2(taxable - lineCogs);
+    return {
+      baseQty,
+      primaryQty,
+      unitCost,
+      lineCogs,
+      lineProfit,
+    };
+  }
+
+  const costPrice = typeof line.purchasePrice === 'number' && Number.isFinite(line.purchasePrice)
+    ? line.purchasePrice
+    : (matchedItem?.purchasePrice ?? 0);
+
+  const lineCogs = round2(primaryQty * costPrice);
+  const unitCost = safeQty > 0 ? round2(lineCogs / safeQty) : 0;
+  const lineProfit = round2(taxable - lineCogs);
+
+  return {
+    baseQty,
+    primaryQty,
+    unitCost,
+    lineCogs,
+    lineProfit,
+  };
 }
 
 export interface ItemWiseSalesSummary {
@@ -96,33 +167,86 @@ export interface Gstr3bSummary {
 
 /**
  * Calculates Cost of Goods Sold (COGS), Gross Profit, and Margin % for an individual invoice.
- * COGS is computed as sum(quantity * item.purchasePrice).
+ * Always returns positive document magnitudes (callers apply -1 for CREDIT_NOTE).
+ *
+ * Snapshot-first: prefers persisted invoice-level profit snapshot when present;
+ * otherwise sums `calculateInvoiceLineProfit` across all lines so totals and expanded lines never diverge.
  */
 export function calculateBillProfit(
   invoice: Invoice,
   itemsMap: Map<string, InventoryItem>
 ): BillProfitResult {
+  // Use taxable amount as net sales revenue
+  const revenue = typeof invoice.totalTaxableAmount === 'number' && Number.isFinite(invoice.totalTaxableAmount)
+    ? invoice.totalTaxableAmount
+    : ((invoice.grandTotal || 0) - (invoice.totalTax || 0));
+
+  const hasInvoiceSnapshot =
+    typeof invoice.profitSnapshotVersion === 'number' &&
+    invoice.profitSnapshotVersion >= 1 &&
+    typeof invoice.totalCogs === 'number' &&
+    Number.isFinite(invoice.totalCogs);
+
+  if (hasInvoiceSnapshot) {
+    const cogs = round2(invoice.totalCogs!);
+    const grossProfit = typeof invoice.grossProfit === 'number' && Number.isFinite(invoice.grossProfit)
+      ? round2(invoice.grossProfit)
+      : round2(revenue - cogs);
+    const marginPct = typeof invoice.profitMarginPct === 'number' && Number.isFinite(invoice.profitMarginPct)
+      ? round2(invoice.profitMarginPct)
+      : (revenue > 0 ? round2((grossProfit / revenue) * 100) : 0);
+    return {
+      cogs,
+      grossProfit,
+      marginPct,
+    };
+  }
+
   let cogs = 0;
 
   for (const line of invoice.items || []) {
-    const matchedItem = line.itemId ? itemsMap.get(line.itemId) : (line.name ? itemsMap.get(line.name.toLowerCase()) : undefined);
-    const costPrice = matchedItem?.purchasePrice ?? 0;
-    const baseQty = getLineBaseQuantity(line, matchedItem);
-    const primaryQty = matchedItem ? convertQuantityFromBase(baseQty, matchedItem.unit, matchedItem) : line.quantity;
-    cogs += primaryQty * costPrice;
+    const matchedItem = line.itemId
+      ? itemsMap.get(line.itemId)
+      : (line.name ? itemsMap.get(line.name.toLowerCase()) : undefined);
+    cogs += calculateInvoiceLineProfit(line, matchedItem).lineCogs;
   }
 
-  cogs = Math.round(cogs * 100) / 100;
-
-  // Use taxable amount as net sales revenue
-  const revenue = invoice.totalTaxableAmount || (invoice.grandTotal - (invoice.totalTax || 0));
-  const grossProfit = Math.round((revenue - cogs) * 100) / 100;
-  const marginPct = revenue > 0 ? Math.round(((grossProfit / revenue) * 100) * 100) / 100 : 0;
+  cogs = round2(cogs);
+  const grossProfit = round2(revenue - cogs);
+  const marginPct = revenue > 0 ? round2((grossProfit / revenue) * 100) : 0;
 
   return {
     cogs,
     grossProfit,
     marginPct,
+  };
+}
+
+/**
+ * Signed wrapper around `calculateBillProfit` that treats CREDIT_NOTE as a contra document (-1).
+ */
+export function calculateSignedBillProfit(
+  invoice: Invoice,
+  itemsMap: Map<string, InventoryItem>
+): SignedBillProfitResult {
+  const isCreditNote = invoice.invoiceType === 'CREDIT_NOTE';
+  const multiplier: 1 | -1 = isCreditNote ? -1 : 1;
+  const base = calculateBillProfit(invoice, itemsMap);
+  const rawTaxable = typeof invoice.totalTaxableAmount === 'number' && Number.isFinite(invoice.totalTaxableAmount)
+    ? invoice.totalTaxableAmount
+    : ((invoice.grandTotal || 0) - (invoice.totalTax || 0));
+  const rawTax = invoice.totalTax || 0;
+  const rawGrand = invoice.grandTotal || 0;
+
+  return {
+    taxableAmount: round2(rawTaxable * multiplier),
+    taxAmount: round2(rawTax * multiplier),
+    grandTotal: round2(rawGrand * multiplier),
+    cogs: round2(base.cogs * multiplier),
+    grossProfit: round2(base.grossProfit * multiplier),
+    marginPct: round2(base.marginPct * multiplier),
+    multiplier,
+    isCreditNote,
   };
 }
 
@@ -146,9 +270,7 @@ export function aggregateItemWiseSales(
     for (const line of inv.items || []) {
       const key = line.itemId || line.name;
       const matched = line.itemId ? itemsMap.get(line.itemId) : (line.name ? itemsMap.get(line.name.toLowerCase()) : undefined);
-      const costPrice = matched?.purchasePrice ?? 0;
-      const baseQty = getLineBaseQuantity(line, matched);
-      const primaryQty = matched ? convertQuantityFromBase(baseQty, matched.unit, matched) : line.quantity;
+      const lineMetrics = calculateInvoiceLineProfit(line, matched);
       const primaryStock = matched ? convertQuantityFromBase(matched.currentStock, matched.unit, matched) : 0;
 
       const existing = map.get(key) || {
@@ -168,11 +290,11 @@ export function aggregateItemWiseSales(
 
       const lineTax = (line.cgstAmount || 0) + (line.sgstAmount || 0) + (line.utgstAmount || 0) + (line.igstAmount || 0) + (line.cessAmount || 0);
 
-      existing.quantitySold += multiplier * primaryQty;
+      existing.quantitySold += multiplier * lineMetrics.primaryQty;
       existing.taxableRevenue += multiplier * line.taxableAmount;
       existing.taxAmount += multiplier * lineTax;
       existing.grossSalesAmount += multiplier * line.totalAmount;
-      existing.totalCogs += multiplier * (primaryQty * costPrice);
+      existing.totalCogs += multiplier * lineMetrics.lineCogs;
 
       map.set(key, existing);
     }
@@ -201,56 +323,22 @@ export function aggregateItemWiseSales(
 
 /**
  * Calculates full inventory stock valuation comparing purchase cost vs potential sale value.
+ * Delegates to the canonical stock valuation helper so Inventory, Stock Valuation report,
+ * and Reports Hub always report identical numbers.
  */
 export function aggregateStockValuation(items: InventoryItem[]): StockValuationSummary {
-  let totalQuantity = 0;
-  let purchaseValuation = 0;
-  let saleValuation = 0;
-  let lowStockCount = 0;
-  let outOfStockCount = 0;
-  let negativeStockCount = 0;
-
-  for (const item of items) {
-    if (item.isDisabled || item.isActive === false) continue;
-
-    const stock = convertQuantityFromBase(item.currentStock || 0, item.unit, item);
-    totalQuantity += stock;
-
-    if (stock > 0) {
-      purchaseValuation += stock * (item.purchasePrice || 0);
-      saleValuation += stock * (item.salePrice || 0);
-    }
-
-    const threshold = item.minStockAlert ?? 5;
-    const baseStock = item.currentStock || 0;
-    if (baseStock <= 0) {
-      if (baseStock === 0) outOfStockCount++;
-      else negativeStockCount++;
-    } else if (baseStock <= threshold) {
-      lowStockCount++;
-    }
-  }
-
-  purchaseValuation = Math.round(purchaseValuation * 100) / 100;
-  saleValuation = Math.round(saleValuation * 100) / 100;
-  const potentialGrossProfit = Math.round((saleValuation - purchaseValuation) * 100) / 100;
-  const potentialMarginPct = saleValuation > 0
-    ? Math.round(((potentialGrossProfit / saleValuation) * 100) * 100) / 100
-    : 0;
-
-  const needRestockCount = lowStockCount + outOfStockCount + negativeStockCount;
-
+  const canonical = computeCanonicalStockValuation(items);
   return {
-    totalItems: items.filter((i) => !i.isDisabled && i.isActive !== false).length,
-    totalQuantity: Math.round(totalQuantity * 100) / 100,
-    purchaseValuation,
-    saleValuation,
-    potentialGrossProfit,
-    potentialMarginPct,
-    needRestockCount,
-    lowStockCount,
-    outOfStockCount,
-    negativeStockCount,
+    totalItems: canonical.totalItems,
+    totalQuantity: canonical.totalQuantity,
+    purchaseValuation: canonical.totalPurchaseValue,
+    saleValuation: canonical.totalSaleValue,
+    potentialGrossProfit: canonical.potentialGrossProfit,
+    potentialMarginPct: canonical.potentialMarginPct,
+    needRestockCount: canonical.needRestockCount,
+    lowStockCount: canonical.lowStockCount,
+    outOfStockCount: canonical.outOfStockCount,
+    negativeStockCount: canonical.negativeStockCount,
   };
 }
 
@@ -564,20 +652,18 @@ export function computeTradingProfitAndStockSummary(
     }
   }
 
-  // 3. Stock Valuations (Opening & Closing)
-  let closingStockValue = 0;
-  let closingStockQuantity = 0;
+  // 3. Stock Valuations (Opening & Closing) — closing stock uses canonical helper
+  const canonicalClosing = computeCanonicalStockValuation(items);
+  const closingStockValue = canonicalClosing.totalPurchaseValue;
+  const closingStockQuantity = canonicalClosing.totalQuantity;
   let openingStockValue = 0;
   let openingStockQuantity = 0;
 
   for (const item of items) {
-    if (item.isDisabled) continue;
+    if (item.isDisabled || item.isActive === false) continue;
 
     const currentQty = Math.max(0, convertQuantityFromBase(item.currentStock || 0, item.unit, item));
     const purchaseCost = item.purchasePrice || 0;
-
-    closingStockQuantity += currentQty;
-    closingStockValue += currentQty * purchaseCost;
 
     // Opening Stock = Current Stock + Sold in Period - Purchased in Period
     const sold = itemSoldQtyMap.get(item.id) || itemSoldQtyMap.get(item.name?.toLowerCase()) || 0;
@@ -597,8 +683,6 @@ export function computeTradingProfitAndStockSummary(
   grossSales = Math.round(grossSales * 100) / 100;
   totalPurchases = Math.round(totalPurchases * 100) / 100;
   totalCogs = Math.round(totalCogs * 100) / 100;
-  closingStockValue = Math.round(closingStockValue * 100) / 100;
-  closingStockQuantity = Math.round(closingStockQuantity * 100) / 100;
   openingStockValue = Math.round(openingStockValue * 100) / 100;
   openingStockQuantity = Math.round(openingStockQuantity * 100) / 100;
 

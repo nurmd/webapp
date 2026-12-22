@@ -11,9 +11,15 @@ import { calculateItemGst } from '../../core/gst/calculator.ts';
 import { calculateRateFromTotal, exclusiveFromInclusive, inclusiveFromExclusive, round2 } from '../../core/gst/pricing.ts';
 import { findDuplicateItem } from '../../core/utils/entityUniqueness.ts';
 import { convertQuantityToBase, convertQuantityFromBase } from '../../core/inventory/stockEngine.ts';
+import {
+  isSubUnitSelected,
+  convertPrimaryPriceToUnit,
+  resolveUnitLinePricing,
+} from '../../core/inventory/unitPricing.ts';
 import { useUnits } from '../../core/store/useDataStore.ts';
 
 export interface InvoiceItemData {
+  id?: string;
   itemId: string;
   name: string;
   description?: string;
@@ -31,6 +37,11 @@ export interface InvoiceItemData {
   discountPercent: number;
   discountAmount?: number;
   gstRate: number;
+  purchasePrice?: number;
+  purchasePriceUnit?: string;
+  unitCost?: number;
+  lineCogs?: number;
+  lineProfit?: number;
 }
 
 interface InvoiceItemModalProps {
@@ -270,15 +281,8 @@ export const InvoiceItemModal: React.FC<InvoiceItemModalProps> = ({
           const p = targetMode === 'INCLUSIVE' && catalogMatch.salePriceInclusive !== undefined
             ? catalogMatch.salePriceInclusive
             : catalogMatch.salePrice;
-          const factor = catalogMatch.subUnitFactor;
-          const isSubUnitLine = Boolean(
-            catalogMatch.subUnit &&
-            typeof factor === 'number' &&
-            factor > 0 &&
-            String(initUnit).trim().toUpperCase() === String(catalogMatch.subUnit).trim().toUpperCase()
-          );
-          const linePrice = isSubUnitLine && factor ? p / factor : p;
-          setCatalogSalePrice(linePrice !== undefined && linePrice !== null ? String(Number(linePrice.toFixed(4))) : '');
+          const linePrice = convertPrimaryPriceToUnit(p || 0, initUnit, catalogMatch);
+          setCatalogSalePrice(linePrice !== undefined && linePrice !== null ? String(linePrice) : '');
         } else {
           setCatalogSalePrice('');
         }
@@ -397,71 +401,31 @@ export const InvoiceItemModal: React.FC<InvoiceItemModalProps> = ({
     setSelectedCatalogItem(item);
     const itemUnit = item.unit || 'PCS';
     setUnit(itemUnit);
-    if (item) {
-      const targetMode = item.salePriceMode ?? 'EXCLUSIVE';
-      const p = targetMode === 'INCLUSIVE' && item.salePriceInclusive !== undefined
-        ? item.salePriceInclusive
-        : item.salePrice;
-      const factor = item.subUnitFactor;
-      const isSubUnitLine = Boolean(
-        item.subUnit &&
-        typeof factor === 'number' &&
-        factor > 0 &&
-        String(itemUnit).trim().toUpperCase() === String(item.subUnit).trim().toUpperCase()
-      );
-      const linePrice = isSubUnitLine && factor ? p / factor : p;
-      setCatalogSalePrice(linePrice !== undefined && linePrice !== null ? String(Number(linePrice.toFixed(4))) : '');
-    } else {
-      setCatalogSalePrice('');
-    }
     setItemId(item.id);
     setName(item.name);
     setHsnSacCode(item.hsnSacCode || defaultHsn);
 
     const gst = item.gstRate ?? 18;
-    let itemMode: ItemPriceMode = 'EXCLUSIVE';
-    let excl = 0;
-    let incl = 0;
-
-    if (mode === 'purchase') {
-      itemMode = item.purchasePriceMode ?? 'EXCLUSIVE';
-      if (itemMode === 'INCLUSIVE' && item.purchasePriceInclusive !== undefined) {
-        incl = item.purchasePriceInclusive;
-        excl = exclusiveFromInclusive(incl, gst);
-      } else {
-        excl = item.purchasePrice || item.salePrice || 0;
-        incl = inclusiveFromExclusive(excl, gst);
-      }
-    } else {
-      const chosenTier = item.defaultPriceTier || 'RETAIL';
+    const chosenTier = mode === 'purchase' ? 'RETAIL' : (item.defaultPriceTier || 'RETAIL');
+    if (mode !== 'purchase') {
       setPriceTier(chosenTier);
-      let tierPrice = item.salePrice || 0;
-      if (chosenTier === 'SEMI_WHOLESALE' && item.semiWholesalePrice && item.semiWholesalePrice > 0) {
-        tierPrice = item.semiWholesalePrice;
-      } else if (chosenTier === 'WHOLESALE' && item.wholesalePrice && item.wholesalePrice > 0) {
-        tierPrice = item.wholesalePrice;
-      }
-
-      itemMode = item.salePriceMode ?? 'EXCLUSIVE';
-      if (itemMode === 'INCLUSIVE') {
-        incl = (chosenTier === 'RETAIL' && item.salePriceInclusive !== undefined) ? item.salePriceInclusive : tierPrice;
-        excl = exclusiveFromInclusive(incl, gst);
-      } else {
-        excl = tierPrice;
-        incl = inclusiveFromExclusive(excl, gst);
-      }
     }
 
-    if (!isGstActive) {
-      itemMode = 'EXCLUSIVE';
-      incl = excl;
-    }
+    const resolved = resolveUnitLinePricing({
+      item,
+      selectedUnit: itemUnit,
+      tier: chosenTier,
+      mode,
+      currentGstRate: gst,
+      isGstActive,
+    });
 
-    setUnitPrice(excl);
-    setUnitPriceInclusive(incl);
-    setPriceMode(itemMode);
+    setCatalogSalePrice(String(resolved.catalogSalePrice));
+    setUnitPrice(resolved.unitPrice);
+    setUnitPriceInclusive(resolved.unitPriceInclusive);
+    setPriceMode(resolved.priceMode);
     setGstRate(gst);
-    setMrp(item.mrp || item.salePrice || 0);
+    setMrp(resolved.mrp);
     setCessRate(isGstActive ? (item.cessRate ?? 0) : 0);
     setIsDropdownOpen(false);
     setTimeout(() => {
@@ -472,27 +436,21 @@ export const InvoiceItemModal: React.FC<InvoiceItemModalProps> = ({
   const handleSelectPriceTier = (tier: 'RETAIL' | 'SEMI_WHOLESALE' | 'WHOLESALE') => {
     setPriceTier(tier);
     if (!selectedCatalogItem) return;
-    let basePrice = selectedCatalogItem.salePrice || 0;
-    if (tier === 'SEMI_WHOLESALE' && selectedCatalogItem.semiWholesalePrice) {
-      basePrice = selectedCatalogItem.semiWholesalePrice;
-    } else if (tier === 'WHOLESALE' && selectedCatalogItem.wholesalePrice) {
-      basePrice = selectedCatalogItem.wholesalePrice;
-    }
 
-    if (!isGstActive) {
-      setUnitPrice(basePrice);
-      setUnitPriceInclusive(basePrice);
-      setPriceMode('EXCLUSIVE');
-      return;
-    }
+    const resolved = resolveUnitLinePricing({
+      item: selectedCatalogItem,
+      selectedUnit: unit,
+      tier,
+      mode,
+      currentGstRate: gstRate,
+      currentPriceMode: priceMode,
+      isGstActive,
+    });
 
-    if (priceMode === 'INCLUSIVE') {
-      setUnitPriceInclusive(basePrice);
-      setUnitPrice(exclusiveFromInclusive(basePrice, gstRate));
-    } else {
-      setUnitPrice(basePrice);
-      setUnitPriceInclusive(inclusiveFromExclusive(basePrice, gstRate));
-    }
+    setCatalogSalePrice(String(resolved.catalogSalePrice));
+    setUnitPrice(resolved.unitPrice);
+    setUnitPriceInclusive(resolved.unitPriceInclusive);
+    setPriceMode(resolved.priceMode);
   };
 
   const handleOpenCreateItem = (prefillName?: string) => {
@@ -608,19 +566,20 @@ export const InvoiceItemModal: React.FC<InvoiceItemModalProps> = ({
   const handleUnitChange = (newUnit: string) => {
     setUnit(newUnit);
     if (selectedCatalogItem) {
-      const factor = selectedCatalogItem.subUnitFactor;
-      const isSubUnit = Boolean(
-        selectedCatalogItem.subUnit &&
-        typeof factor === 'number' &&
-        factor > 0 &&
-        String(newUnit).trim().toUpperCase() === String(selectedCatalogItem.subUnit).trim().toUpperCase()
-      );
-      const targetMode = selectedCatalogItem.salePriceMode ?? 'EXCLUSIVE';
-      const currentRefPrice = targetMode === 'INCLUSIVE' && selectedCatalogItem.salePriceInclusive !== undefined
-        ? selectedCatalogItem.salePriceInclusive
-        : selectedCatalogItem.salePrice;
-      const linePrice = isSubUnit && factor ? currentRefPrice / factor : currentRefPrice;
-      setCatalogSalePrice(linePrice !== undefined && linePrice !== null ? String(Number(linePrice.toFixed(4))) : '');
+      const resolved = resolveUnitLinePricing({
+        item: selectedCatalogItem,
+        selectedUnit: newUnit,
+        tier: priceTier,
+        mode,
+        currentGstRate: gstRate,
+        currentPriceMode: priceMode,
+        isGstActive,
+      });
+      setCatalogSalePrice(String(resolved.catalogSalePrice));
+      setUnitPrice(resolved.unitPrice);
+      setUnitPriceInclusive(resolved.unitPriceInclusive);
+      setPriceMode(resolved.priceMode);
+      setMrp(resolved.mrp);
     }
   };
 
@@ -855,16 +814,20 @@ export const InvoiceItemModal: React.FC<InvoiceItemModalProps> = ({
     const subUnit = selectedCatalogItem?.subUnit;
     const subUnitFactor = selectedCatalogItem?.subUnitFactor;
     let subUnitQuantity: number | undefined = undefined;
-    if (subUnit && subUnitFactor && subUnitFactor > 0) {
-      if (unit === subUnit) {
+    if (selectedCatalogItem && subUnit && subUnitFactor && subUnitFactor > 0) {
+      if (isSubUnitSelected(unit, selectedCatalogItem)) {
         subUnitQuantity = qty;
-      } else if (unit === selectedCatalogItem.unit) {
+      } else if (String(unit).trim().toUpperCase() === String(selectedCatalogItem.unit || '').trim().toUpperCase()) {
         subUnitQuantity = qty * subUnitFactor;
       }
     }
 
+    const finalItemId = resolvedItemId || `CUSTOM-${Date.now()}`;
+    const keepInitialSnapshot = Boolean(initialItem && initialItem.itemId === finalItemId);
+
     return {
-      itemId: resolvedItemId || `CUSTOM-${Date.now()}`,
+      ...(initialItem?.id ? { id: initialItem.id } : {}),
+      itemId: finalItemId,
       name: name.trim(),
       description: description.trim() || undefined,
       hsnSacCode: isGstActive ? (hsnSacCode.trim() || defaultHsn) : '',
@@ -881,6 +844,11 @@ export const InvoiceItemModal: React.FC<InvoiceItemModalProps> = ({
       discountPercent: calculation.discountPercent,
       discountAmount: discAmt,
       gstRate: isGstActive ? (Number(gstRate) || 0) : 0,
+      ...(keepInitialSnapshot && initialItem?.purchasePrice !== undefined ? { purchasePrice: initialItem.purchasePrice } : {}),
+      ...(keepInitialSnapshot && initialItem?.purchasePriceUnit !== undefined ? { purchasePriceUnit: initialItem.purchasePriceUnit } : {}),
+      ...(keepInitialSnapshot && initialItem?.unitCost !== undefined ? { unitCost: initialItem.unitCost } : {}),
+      ...(keepInitialSnapshot && initialItem?.lineCogs !== undefined ? { lineCogs: initialItem.lineCogs } : {}),
+      ...(keepInitialSnapshot && initialItem?.lineProfit !== undefined ? { lineProfit: initialItem.lineProfit } : {}),
     };
   };
 
@@ -1287,7 +1255,7 @@ export const InvoiceItemModal: React.FC<InvoiceItemModalProps> = ({
                       : 'bg-surface text-on-surface border border-outline-variant/30 hover:bg-surface-container-high'
                   }`}
                 >
-                  Retail ({formatINR(selectedCatalogItem.salePrice || 0)})
+                  Retail ({formatINR(convertPrimaryPriceToUnit(selectedCatalogItem.salePrice || 0, unit, selectedCatalogItem))})
                 </button>
                 <button
                   type="button"
@@ -1302,7 +1270,7 @@ export const InvoiceItemModal: React.FC<InvoiceItemModalProps> = ({
                       : 'bg-surface-container-lowest text-outline-variant border border-outline-variant/10 cursor-not-allowed opacity-50'
                   }`}
                 >
-                  Semi-Wholesale ({selectedCatalogItem.semiWholesalePrice ? formatINR(selectedCatalogItem.semiWholesalePrice) : 'N/A'})
+                  Semi-Wholesale ({selectedCatalogItem.semiWholesalePrice ? formatINR(convertPrimaryPriceToUnit(selectedCatalogItem.semiWholesalePrice, unit, selectedCatalogItem)) : 'N/A'})
                 </button>
                 <button
                   type="button"
@@ -1317,7 +1285,7 @@ export const InvoiceItemModal: React.FC<InvoiceItemModalProps> = ({
                       : 'bg-surface-container-lowest text-outline-variant border border-outline-variant/10 cursor-not-allowed opacity-50'
                   }`}
                 >
-                  Wholesale ({selectedCatalogItem.wholesalePrice ? formatINR(selectedCatalogItem.wholesalePrice) : 'N/A'})
+                  Wholesale ({selectedCatalogItem.wholesalePrice ? formatINR(convertPrimaryPriceToUnit(selectedCatalogItem.wholesalePrice, unit, selectedCatalogItem)) : 'N/A'})
                 </button>
               </div>
             </div>

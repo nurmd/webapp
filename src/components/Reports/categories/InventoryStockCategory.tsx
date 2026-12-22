@@ -1,12 +1,14 @@
 import React, { useMemo, useEffect } from 'react';
 import { InventoryItem } from '../../../models/item.ts';
 import { CompanyProfile } from '../../../models/company.ts';
-import { formatINR } from '../../../core/utils/formatters.ts';
+import { formatINR, formatQuantity } from '../../../core/utils/formatters.ts';
 import { isItemNeedingRestock, isItemActive } from '../../../core/utils/itemStatus.ts';
 import {
   aggregateStockValuation,
   StockValuationSummary,
 } from '../utils/reportAggregations.ts';
+import { computeCanonicalStockValuation, computeItemStockValuation } from '../../../core/inventory/stockValuation.ts';
+import { round2 } from '../../../core/gst/pricing.ts';
 import { convertQuantityFromBase } from '../../../core/inventory/stockEngine.ts';
 import { exportReportToCsv, printReportDocument, ReportPdfConfig } from '../utils/reportExportUtils.ts';
 import { Package, AlertTriangle, CheckCircle2, TrendingUp } from 'lucide-react';
@@ -91,14 +93,15 @@ export const InventoryStockCategory: React.FC<InventoryStockCategoryProps> = ({
     ];
 
     const rows = filteredItems.map((i) => {
-      const stock = convertQuantityFromBase(i.currentStock || 0, i.unit, i);
-      const costVal = stock * (i.purchasePrice || 0);
-      const saleVal = stock * (i.salePrice || 0);
-      const profit = saleVal - costVal;
+      const val = computeItemStockValuation(i);
+      const stock = Number(formatQuantity(val.primaryStock, 3));
+      const costVal = val.purchaseValue;
+      const saleVal = val.saleValue;
+      const profit = round2(saleVal - costVal);
 
       let status = 'Normal';
-      if (stock < 0) status = 'Negative Stock';
-      else if (stock === 0) status = 'Out of Stock';
+      if (val.primaryStock < 0) status = 'Negative Stock';
+      else if (val.primaryStock === 0) status = 'Out of Stock';
       else if (i.minStockAlert !== undefined && i.currentStock <= i.minStockAlert) status = 'Low Stock Alert';
 
       return [
@@ -116,24 +119,25 @@ export const InventoryStockCategory: React.FC<InventoryStockCategoryProps> = ({
       ];
     });
 
-    const totalCost = filteredItems.reduce((s, i) => s + (convertQuantityFromBase(i.currentStock || 0, i.unit, i) * (i.purchasePrice || 0)), 0);
-    const totalSale = filteredItems.reduce((s, i) => s + (convertQuantityFromBase(i.currentStock || 0, i.unit, i) * (i.salePrice || 0)), 0);
-    const totalProfit = totalSale - totalCost;
+    const filteredVal = computeCanonicalStockValuation(filteredItems);
+    const totalCost = filteredVal.totalPurchaseValue;
+    const totalSale = filteredVal.totalSaleValue;
+    const totalProfit = filteredVal.potentialGrossProfit;
 
     exportReportToCsv(
       `${isLowStock ? 'Low_Stock_Alerts' : 'Stock_Valuation'}_${Date.now()}`,
       headers,
       rows,
-      ['TOTAL', '', '', '', '', '', '', totalCost, totalSale, totalProfit, '']
+      [`TOTAL (${filteredVal.totalItems} active items)`, '', '', '', '', '', '', totalCost, totalSale, totalProfit, '']
     );
   };
 
   const handleExportPdf = () => {
     const isLowStock = subReport === 'low_stock';
-    const totalCost = filteredItems.reduce((s, i) => s + (convertQuantityFromBase(i.currentStock || 0, i.unit, i) * (i.purchasePrice || 0)), 0);
-    const totalSale = filteredItems.reduce((s, i) => s + (convertQuantityFromBase(i.currentStock || 0, i.unit, i) * (i.salePrice || 0)), 0);
-    const totalProfit = totalSale - totalCost;
-    const avgMargin = totalSale > 0 ? (totalProfit / totalSale) * 100 : 0;
+    const filteredVal = computeCanonicalStockValuation(filteredItems);
+    const totalCost = filteredVal.totalPurchaseValue;
+    const totalSale = filteredVal.totalSaleValue;
+    const avgMargin = filteredVal.potentialMarginPct;
 
     const config: ReportPdfConfig = {
       title: isLowStock ? 'Low Stock Alerts & Reorder Report' : 'Stock Summary & Inventory Valuation',
@@ -152,13 +156,14 @@ export const InventoryStockCategory: React.FC<InventoryStockCategoryProps> = ({
       ],
       headers: ['Item Name', 'Category', 'HSN Code', 'Stock', 'Unit', 'Buy Price (₹)', 'Sell Price (₹)', 'Valuation @ Cost (₹)', 'Valuation @ Sale (₹)', 'Status'],
       rows: filteredItems.map((i) => {
-        const stock = convertQuantityFromBase(i.currentStock || 0, i.unit, i);
-        const costVal = stock * (i.purchasePrice || 0);
-        const saleVal = stock * (i.salePrice || 0);
+        const val = computeItemStockValuation(i);
+        const stock = Number(formatQuantity(val.primaryStock, 3));
+        const costVal = val.purchaseValue;
+        const saleVal = val.saleValue;
 
         let status = 'Normal';
-        if (stock < 0) status = 'Negative';
-        else if (stock === 0) status = 'Out of Stock';
+        if (val.primaryStock < 0) status = 'Negative';
+        else if (val.primaryStock === 0) status = 'Out of Stock';
         else if (i.minStockAlert !== undefined && i.currentStock <= i.minStockAlert) status = 'Low Stock';
 
         return [
@@ -174,7 +179,7 @@ export const InventoryStockCategory: React.FC<InventoryStockCategoryProps> = ({
           status,
         ];
       }),
-      summaryRow: ['TOTAL', '', '', '', '', '', '', totalCost, totalSale, ''],
+      summaryRow: [`TOTAL (${filteredVal.totalItems} active items)`, '', '', '', '', '', '', totalCost, totalSale, ''],
     };
 
     printReportDocument(config);
@@ -230,12 +235,13 @@ export const InventoryStockCategory: React.FC<InventoryStockCategoryProps> = ({
                 </tr>
               ) : (
                 filteredItems.map((item) => {
-                  const stock = convertQuantityFromBase(item.currentStock || 0, item.unit, item);
+                  const val = computeItemStockValuation(item);
+                  const stock = val.primaryStock;
                   const buyPrice = item.purchasePrice || 0;
                   const sellPrice = item.salePrice || 0;
-                  const costValuation = stock * buyPrice;
-                  const saleValuation = stock * sellPrice;
-                  const potentialProfit = saleValuation - costValuation;
+                  const costValuation = val.purchaseValue;
+                  const saleValuation = val.saleValue;
+                  const potentialProfit = round2(saleValuation - costValuation);
                   const marginPct = saleValuation > 0 ? (potentialProfit / saleValuation) * 100 : 0;
 
                   const isLow = item.minStockAlert !== undefined && item.currentStock <= item.minStockAlert && item.currentStock > 0;
@@ -253,7 +259,7 @@ export const InventoryStockCategory: React.FC<InventoryStockCategoryProps> = ({
                       <td className="p-3 text-on-surface-variant">{item.category || 'General'}</td>
                       <td className="p-3 font-mono text-on-surface-variant">{item.hsnSacCode || '-'}</td>
                       <td className="p-3 text-right font-mono font-bold text-on-surface">
-                        {stock} <span className="text-[10px] font-normal text-on-surface-variant">{item.unit || 'PCS'}</span>
+                        {formatQuantity(stock, 3)} <span className="text-[10px] font-normal text-on-surface-variant">{item.unit || 'PCS'}</span>
                       </td>
                       <td className="p-3 text-right text-on-surface-variant">{formatINR(buyPrice)}</td>
                       <td className="p-3 text-right font-medium text-on-surface">{formatINR(sellPrice)}</td>
@@ -288,30 +294,28 @@ export const InventoryStockCategory: React.FC<InventoryStockCategoryProps> = ({
                 })
               )}
             </tbody>
-            {filteredItems.length > 0 && (
-              <tfoot className="bg-surface-container-high font-bold border-t border-outline-variant/50">
-                <tr>
-                  <td colSpan={3} className="p-3">TOTAL ({filteredItems.length} items)</td>
-                  <td className="p-3 text-right font-mono">{filteredItems.reduce((s, i) => s + convertQuantityFromBase(i.currentStock || 0, i.unit, i), 0)}</td>
-                  <td colSpan={2}></td>
-                  <td className="p-3 text-right text-primary">
-                    {formatINR(filteredItems.reduce((s, i) => s + (convertQuantityFromBase(i.currentStock || 0, i.unit, i) * (i.purchasePrice || 0)), 0))}
-                  </td>
-                  <td className="p-3 text-right text-on-surface">
-                    {formatINR(filteredItems.reduce((s, i) => s + (convertQuantityFromBase(i.currentStock || 0, i.unit, i) * (i.salePrice || 0)), 0))}
-                  </td>
-                  <td className="p-3 text-right text-emerald-700 dark:text-emerald-400">
-                    {(() => {
-                      const totalCost = filteredItems.reduce((s, i) => s + (convertQuantityFromBase(i.currentStock || 0, i.unit, i) * (i.purchasePrice || 0)), 0);
-                      const totalSale = filteredItems.reduce((s, i) => s + (convertQuantityFromBase(i.currentStock || 0, i.unit, i) * (i.salePrice || 0)), 0);
-                      const profit = totalSale - totalCost;
-                      return totalSale > 0 ? `${((profit / totalSale) * 100).toFixed(1)}%` : '0%';
-                    })()}
-                  </td>
-                  <td></td>
-                </tr>
-              </tfoot>
-            )}
+            {filteredItems.length > 0 && (() => {
+              const filteredVal = computeCanonicalStockValuation(filteredItems);
+              return (
+                <tfoot className="bg-surface-container-high font-bold border-t border-outline-variant/50">
+                  <tr>
+                    <td colSpan={3} className="p-3">TOTAL ({filteredVal.totalItems} active items)</td>
+                    <td className="p-3 text-right text-[11px] font-medium text-on-surface-variant">—</td>
+                    <td colSpan={2}></td>
+                    <td className="p-3 text-right text-primary">
+                      {formatINR(filteredVal.totalPurchaseValue)}
+                    </td>
+                    <td className="p-3 text-right text-on-surface">
+                      {formatINR(filteredVal.totalSaleValue)}
+                    </td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-400">
+                      {filteredVal.totalSaleValue > 0 ? `${filteredVal.potentialMarginPct.toFixed(1)}%` : '0%'}
+                    </td>
+                    <td></td>
+                  </tr>
+                </tfoot>
+              );
+            })()}
           </table>
         </div>
       </div>

@@ -17,6 +17,7 @@ import { usePaymentModal } from './PaymentModalContext.tsx';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { buildVoucherPassbookEntry } from '../../core/accounting/voucherPassbookEntry.ts';
 import type { PassbookEntry } from '../Parties/usePartyPassbook.ts';
+import { useProgressiveWindow } from '../../core/utils/useProgressiveWindow.ts';
 
 import {
   useBankAccounts,
@@ -329,6 +330,8 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
       return true;
     });
   }, [summary.ledgerEntries, flow, accountFilter, dateRange.start, dateRange.end, searchQuery, voucherMap]);
+
+  const txnWindow = useProgressiveWindow(filteredEntries.length);
 
   // Totals for the current filtered set (never misleading all-time totals)
   const { totalAmount, totalCount, cashPortion, bankPortion } = useMemo(() => {
@@ -689,7 +692,8 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
             </button>
           </div>
         ) : (
-          filteredEntries.map((entry) => {
+          <>
+          {filteredEntries.slice(0, txnWindow.visibleCount).map((entry) => {
             const isNative =
               entry.type === 'DIRECT_IN' ||
               entry.type === 'DIRECT_OUT' ||
@@ -701,6 +705,7 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
             return (
               <div
                 key={entry.id}
+                data-testid="transaction-row"
                 onClick={() => handleOpenDetailModal(entry)}
                 className="w-full p-3 sm:p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/30 hover:border-secondary/40 shadow-sm hover:shadow-md transition-all cursor-pointer flex items-center justify-between gap-3 active:scale-[0.99]"
               >
@@ -974,7 +979,29 @@ export const PaymentTransactionsView: React.FC<PaymentTransactionsViewProps> = (
                 </div>
               </div>
             );
-          })
+          })}
+          {txnWindow.enabled && (
+            <div className="pt-2 pb-4 flex flex-col items-center gap-2">
+              <div ref={txnWindow.sentinelRef} className="h-1 w-full" />
+              {txnWindow.hasMore && (
+                <button
+                  type="button"
+                  data-testid="transactions-show-more"
+                  onClick={txnWindow.loadMore}
+                  className="w-full py-2.5 px-4 rounded-xl border border-secondary/30 bg-secondary/5 hover:bg-secondary/10 text-secondary font-semibold text-xs transition-colors cursor-pointer"
+                >
+                  Show more ({txnWindow.remaining} remaining)
+                </button>
+              )}
+              <p
+                data-testid="transactions-window-status"
+                className="text-[11px] text-slate-500 dark:text-slate-400 font-medium"
+              >
+                Showing {txnWindow.visibleCount} of {filteredEntries.length} transactions
+              </p>
+            </div>
+          )}
+          </>
         )}
       </section>
 

@@ -23,6 +23,11 @@ export interface RawLineItem {
   gstRate?: number;
   cessRate?: number;
   mrp?: number;
+  purchasePrice?: number;
+  purchasePriceUnit?: string;
+  unitCost?: number;
+  lineCogs?: number;
+  lineProfit?: number;
 }
 
 export interface LineItemContext {
@@ -143,6 +148,11 @@ export function normalizeInvoiceLineItem(
     totalAmount: !isTaxActive
       ? (calcItem?.taxableAmount || 0)
       : (calcItem?.totalAmount || 0),
+    ...(raw.purchasePrice !== undefined ? { purchasePrice: raw.purchasePrice } : {}),
+    ...(raw.purchasePriceUnit !== undefined ? { purchasePriceUnit: raw.purchasePriceUnit } : {}),
+    ...(raw.unitCost !== undefined ? { unitCost: raw.unitCost } : {}),
+    ...(raw.lineCogs !== undefined ? { lineCogs: raw.lineCogs } : {}),
+    ...(raw.lineProfit !== undefined ? { lineProfit: raw.lineProfit } : {}),
   };
 }
 

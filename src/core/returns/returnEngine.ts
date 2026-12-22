@@ -217,6 +217,20 @@ export function calculateReturnLineEntries(
       totalIgst += igst;
       totalCess += cess;
 
+      const origInv = orig as Partial<InvoiceItemEntry>;
+      const hasPurchasePrice = typeof origInv.purchasePrice === 'number' && Number.isFinite(origInv.purchasePrice);
+      const hasUnitCost = typeof origInv.unitCost === 'number' && Number.isFinite(origInv.unitCost);
+      const hasLineCogs = typeof origInv.lineCogs === 'number' && Number.isFinite(origInv.lineCogs);
+      const inheritedLineCogs = hasLineCogs
+        ? Math.round(origInv.lineCogs! * ratio * 100) / 100
+        : hasUnitCost
+          ? Math.round(origInv.unitCost! * sel.returnQuantity * 100) / 100
+          : undefined;
+      const inheritedLineProfit = inheritedLineCogs !== undefined
+        ? Math.round((taxable - inheritedLineCogs) * 100) / 100
+        : undefined;
+      const hasSubUnitQty = typeof origInv.subUnitQuantity === 'number' && Number.isFinite(origInv.subUnitQuantity);
+
       return {
         itemId: orig.itemId || '',
         name: orig.name,
@@ -224,6 +238,8 @@ export function calculateReturnLineEntries(
         hsnSacCode: orig.hsnSacCode || (orig as { hsnCode?: string }).hsnCode || '',
         quantity: sel.returnQuantity,
         unit: orig.unit || 'PCS',
+        ...(origInv.subUnit !== undefined ? { subUnit: origInv.subUnit } : {}),
+        ...(hasSubUnitQty ? { subUnitQuantity: Math.round(origInv.subUnitQuantity! * ratio * 10000) / 10000 } : {}),
         unitPrice: orig.unitPrice || 0,
         discountPercent: orig.discountPercent,
         discountAmount: Math.round(((orig.discountAmount || 0) * ratio) * 100) / 100,
@@ -235,6 +251,11 @@ export function calculateReturnLineEntries(
         cessRate: orig.cessRate,
         cessAmount: cess,
         totalAmount: lineTotal,
+        ...(hasPurchasePrice ? { purchasePrice: origInv.purchasePrice } : {}),
+        ...(origInv.purchasePriceUnit !== undefined ? { purchasePriceUnit: origInv.purchasePriceUnit } : {}),
+        ...(hasUnitCost ? { unitCost: origInv.unitCost } : {}),
+        ...(inheritedLineCogs !== undefined ? { lineCogs: inheritedLineCogs } : {}),
+        ...(inheritedLineProfit !== undefined ? { lineProfit: inheritedLineProfit } : {}),
       };
     });
 
