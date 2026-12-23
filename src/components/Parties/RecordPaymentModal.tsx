@@ -14,7 +14,19 @@ import {
 import { formatINR, formatDate } from '../../core/utils/formatters.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { useParties, useBankAccounts, useInvoices, usePurchases, useVouchers } from '../../core/store/useDataStore.ts';
+import { fromPaise, toPaise } from '../../core/money.ts';
+import {
+  SplitTenderDraft,
+  createSplitTenderDraft,
+  addTender,
+  updateTender,
+  removeTender,
+  fillRemaining,
+  summarizeSplitTender,
+  toPaymentSplits,
+} from '../../core/accounting/splitTenderEngine.ts';
 import { PaymentEntryForm } from '../Common/PaymentEntryForm.tsx';
+import { PaymentSettlementDock } from '../Common/Billing/PaymentSettlementDock.tsx';
 
 export interface RecordPaymentModalProps {
   isOpen: boolean;
@@ -44,6 +56,14 @@ export interface RecordPaymentModalProps {
   ) => boolean | void;
   onRefresh?: () => void;
 }
+
+const RECORD_SPLIT_DOCK_MODES: { value: import('../../models/invoice.ts').PaymentMode; label: string }[] = [
+  { value: 'CASH', label: 'Cash' },
+  { value: 'UPI', label: 'UPI / QR' },
+  { value: 'NET_BANKING', label: 'Bank Transfer' },
+  { value: 'CARD', label: 'Card' },
+  { value: 'CHEQUE', label: 'Cheque' },
+];
 
 export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   isOpen,
@@ -96,9 +116,11 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
   const [discountAmount, setDiscountAmount] = useState<string>('');
   const [paymentMode, setPaymentMode] = useState<string>('UPI');
-  const [splitCash, setSplitCash] = useState<string>('');
-  const [splitUPI, setSplitUPI] = useState<string>('');
-  const [splitBank, setSplitBank] = useState<string>('');
+  const [splitDraft, setSplitDraft] = useState<SplitTenderDraft>(() =>
+    createSplitTenderDraft(0, [
+      { mode: 'CASH', amountPaise: 0, accountId: 'ACC_CASH', accountName: 'Cash-in-hand' },
+    ])
+  );
   const [paymentDate, setPaymentDate] = useState<string>(() => todayLocalISODate());
   const [paymentRef, setPaymentRef] = useState<string>('');
   const [paymentNotes, setPaymentNotes] = useState<string>('');
@@ -194,8 +216,14 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     });
   }, [activeParty, paymentType, effectiveInvoices, effectivePurchases, allParties, effectiveVouchers]);
 
+  const splitSummary = summarizeSplitTender({
+    ...splitDraft,
+    grandTotalPaise: toPaise(parseFloat(paymentAmount) || 0),
+  });
+
   // Calculate settlement totals
-  const numPayAmount = parseFloat(paymentAmount) || 0;
+  const numPayAmount =
+    paymentMode === 'SPLIT' ? fromPaise(splitSummary.paidPaise) : parseFloat(paymentAmount) || 0;
   const numDiscount = parseFloat(discountAmount) || 0;
   const totalSettled = Number((numPayAmount + numDiscount).toFixed(2));
 
@@ -331,22 +359,17 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     let splits: PaymentSplit[] | undefined = undefined;
 
     if (paymentMode === 'SPLIT') {
-      const c = parseFloat(splitCash) || 0;
-      const u = parseFloat(splitUPI) || 0;
-      const b = parseFloat(splitBank) || 0;
-      const totalSplit = Number((c + u + b).toFixed(2));
+      const totalSplit = fromPaise(splitSummary.paidPaise);
 
       if (totalSplit <= 0) {
-        alert('Please enter at least one split tender amount (Cash, UPI, or Bank).');
+        alert('Please enter at least one split tender amount greater than zero.');
         return;
       }
       amt = totalSplit;
-      const selectedBank = availableBankAccounts.find((a) => a.id === selectedBankAccountId) || availableBankAccounts[0];
-      splits = [
-        ...(c > 0 ? [{ id: 's-cash', mode: 'CASH' as const, amount: c, accountId: 'ACC_CASH', accountName: 'Cash-in-hand' }] : []),
-        ...(u > 0 ? [{ id: 's-upi', mode: 'UPI' as const, amount: u, accountId: selectedBank?.id, accountName: selectedBank?.accountName }] : []),
-        ...(b > 0 ? [{ id: 's-bank', mode: 'BANK' as const, amount: b, accountId: selectedBank?.id, accountName: selectedBank?.accountName }] : []),
-      ];
+      splits = toPaymentSplits({
+        grandTotalPaise: splitSummary.paidPaise,
+        tenders: splitDraft.tenders.filter((t) => t.realized && t.amountPaise > 0),
+      });
     }
 
     if (!amt || amt <= 0) {
@@ -431,9 +454,11 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
     onClose();
     setDiscountAmount('');
-    setSplitCash('');
-    setSplitUPI('');
-    setSplitBank('');
+    setSplitDraft(
+      createSplitTenderDraft(0, [
+        { mode: 'CASH', amountPaise: 0, accountId: 'ACC_CASH', accountName: 'Cash-in-hand' },
+      ])
+    );
     setAllocationsMap({});
     setIsManualAllocation(false);
     onRefresh?.();
@@ -532,18 +557,121 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
         discount={discountAmount}
         onChangeDiscount={setDiscountAmount}
         mode={paymentMode}
-        onChangeMode={setPaymentMode}
+        onChangeMode={(nextMode) => {
+          setPaymentMode(nextMode);
+          if (nextMode === 'SPLIT') {
+            const targetPaise = toPaise(parseFloat(paymentAmount) || 0);
+            const currentPaid = summarizeSplitTender(splitDraft).paidPaise;
+            if (currentPaid === 0 && targetPaise > 0) {
+              setSplitDraft(
+                createSplitTenderDraft(targetPaise, [
+                  { mode: 'CASH', amountPaise: targetPaise, accountId: 'ACC_CASH', accountName: 'Cash-in-hand' },
+                ])
+              );
+            }
+          }
+        }}
         bankAccountId={selectedBankAccountId}
         onChangeBankAccountId={setSelectedBankAccountId}
         bankAccounts={availableBankAccounts}
-        splitCash={splitCash}
-        onChangeSplitCash={setSplitCash}
-        splitUPI={splitUPI}
-        onChangeSplitUPI={setSplitUPI}
-        splitBank={splitBank}
-        onChangeSplitBank={setSplitBank}
         showNotes={false}
       />
+
+      {paymentMode === 'SPLIT' && (
+        <div className="space-y-2">
+          <PaymentSettlementDock
+            paymentSplits={splitDraft.tenders.map((t) => ({
+              id: t.id,
+              mode: t.mode,
+              amount: fromPaise(t.amountPaise),
+              amountPaise: t.amountPaise,
+              accountId: t.accountId,
+              accountName: t.accountName,
+              reference: t.reference,
+            }))}
+            autoPaymentStatus={
+              splitSummary.remainingPaise === 0 && splitSummary.paidPaise > 0
+                ? 'PAID'
+                : splitSummary.paidPaise > 0
+                ? 'PARTIAL'
+                : 'UNPAID'
+            }
+            balanceDue={fromPaise(splitSummary.remainingPaise)}
+            paymentModes={RECORD_SPLIT_DOCK_MODES}
+            bankAccounts={availableBankAccounts}
+            onUpdateSplitMode={(id, mode) => {
+              const defaultBank =
+                availableBankAccounts.find((a) => a.id === selectedBankAccountId) ||
+                availableBankAccounts[0];
+              setSplitDraft((prev) => {
+                const existing = prev.tenders.find((t) => t.id === id);
+                if (mode === 'CASH') {
+                  return updateTender(prev, id, {
+                    mode,
+                    accountId: 'ACC_CASH',
+                    accountName: 'Cash-in-hand',
+                  });
+                }
+                const needsBank = !existing?.accountId || existing.accountId === 'ACC_CASH';
+                return updateTender(prev, id, {
+                  mode,
+                  ...(needsBank && defaultBank
+                    ? { accountId: defaultBank.id, accountName: defaultBank.accountName }
+                    : {}),
+                });
+              });
+            }}
+            onUpdateSplitAmount={(id, val) =>
+              setSplitDraft((prev) => updateTender(prev, id, { amountPaise: toPaise(val) }))
+            }
+            onUpdateSplitAccount={(id, accountId, accountName) =>
+              setSplitDraft((prev) => updateTender(prev, id, { accountId, accountName }))
+            }
+            onAddSplitMode={() => {
+              const defaultBank =
+                availableBankAccounts.find((a) => a.id === selectedBankAccountId) ||
+                availableBankAccounts[0];
+              setSplitDraft((prev) => {
+                if (prev.tenders.length >= 5) return prev;
+                const used = new Set(prev.tenders.map((t) => t.mode));
+                const nextMode = !used.has('UPI') ? 'UPI' : !used.has('NET_BANKING') ? 'NET_BANKING' : 'CASH';
+                return addTender(prev, {
+                  mode: nextMode,
+                  amountPaise: 0,
+                  accountId: nextMode === 'CASH' ? 'ACC_CASH' : defaultBank?.id,
+                  accountName: nextMode === 'CASH' ? 'Cash-in-hand' : defaultBank?.accountName,
+                });
+              });
+            }}
+            onRemoveSplit={(id) => setSplitDraft((prev) => removeTender(prev, id))}
+          />
+          {splitSummary.remainingPaise > 0 && (
+            <button
+              type="button"
+              data-testid="record-payment-fill-remaining-btn"
+              onClick={() =>
+                setSplitDraft((prev) => {
+                  const targetPaise = toPaise(parseFloat(paymentAmount) || 0);
+                  const withTarget = { ...prev, grandTotalPaise: targetPaise };
+                  const emptyRow = [...withTarget.tenders].reverse().find((t) => t.amountPaise === 0);
+                  if (emptyRow) {
+                    return updateTender(withTarget, emptyRow.id, {
+                      amountPaise: summarizeSplitTender(withTarget).remainingPaise,
+                    });
+                  }
+                  return fillRemaining(withTarget, 'CASH', {
+                    accountId: 'ACC_CASH',
+                    accountName: 'Cash-in-hand',
+                  });
+                })
+              }
+              className="text-xs font-bold text-secondary hover:underline cursor-pointer"
+            >
+              + Fill Remaining ({formatINR(fromPaise(splitSummary.remainingPaise))})
+            </button>
+          )}
+        </div>
+      )}
 
       {/* ── INVOICE / BILL LINK SECTION ── */}
       {activeParty && (

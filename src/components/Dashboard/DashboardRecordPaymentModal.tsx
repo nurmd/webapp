@@ -7,7 +7,19 @@ import { formatINR } from '../../core/utils/formatters.ts';
 import { todayLocalISODate } from '../../core/utils/localDate.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { db } from '../../services/db.ts';
+import { fromPaise, toPaise } from '../../core/money.ts';
+import {
+  SplitTenderDraft,
+  createSplitTenderDraft,
+  addTender,
+  updateTender,
+  removeTender,
+  fillRemaining,
+  summarizeSplitTender,
+  toPaymentSplits,
+} from '../../core/accounting/splitTenderEngine.ts';
 import { PaymentEntryForm } from '../Common/PaymentEntryForm.tsx';
+import { PaymentSettlementDock } from '../Common/Billing/PaymentSettlementDock.tsx';
 
 export interface DashboardPaymentTarget {
   type: 'SALE' | 'PURCHASE';
@@ -51,6 +63,14 @@ const PAYMENT_MODES: { value: string; label: string; icon: string }[] = [
   { value: 'SPLIT', label: 'Split', icon: 'call_split' },
 ];
 
+const SPLIT_DOCK_MODES: { value: import('../../models/invoice.ts').PaymentMode; label: string }[] = [
+  { value: 'CASH', label: 'Cash' },
+  { value: 'UPI', label: 'UPI / QR' },
+  { value: 'NET_BANKING', label: 'Bank Transfer' },
+  { value: 'CARD', label: 'Card' },
+  { value: 'CHEQUE', label: 'Cheque' },
+];
+
 export const DashboardRecordPaymentModal: React.FC<DashboardRecordPaymentModalProps> = ({
   isOpen,
   onClose,
@@ -67,22 +87,27 @@ export const DashboardRecordPaymentModal: React.FC<DashboardRecordPaymentModalPr
   const [amount, setAmount] = useState<string>('');
   const [discount, setDiscount] = useState<string>('');
   const [paymentMode, setPaymentMode] = useState<string>('UPI');
-  const [splitCash, setSplitCash] = useState<string>('');
-  const [splitUPI, setSplitUPI] = useState<string>('');
-  const [splitBank, setSplitBank] = useState<string>('');
+  const [splitDraft, setSplitDraft] = useState<SplitTenderDraft>(() =>
+    createSplitTenderDraft(0, [
+      { mode: 'CASH', amountPaise: 0, accountId: 'ACC_CASH', accountName: 'Cash-in-hand' },
+    ])
+  );
   const [notes, setNotes] = useState<string>('');
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   useEffect(() => {
     if (target) {
-      setAmount(target.balanceAmount > 0 ? target.balanceAmount.toString() : target.grandTotal.toString());
+      const initialAmt = target.balanceAmount > 0 ? target.balanceAmount : target.grandTotal;
+      setAmount(initialAmt.toString());
       setDiscount('');
       setNotes(`Settlement for #${target.docNumber || ''}`);
       setValidationError(null);
-      setSplitCash('');
-      setSplitUPI('');
-      setSplitBank('');
+      setSplitDraft(
+        createSplitTenderDraft(toPaise(initialAmt), [
+          { mode: 'CASH', amountPaise: 0, accountId: 'ACC_CASH', accountName: 'Cash-in-hand' },
+        ])
+      );
     }
   }, [target]);
 
@@ -92,6 +117,28 @@ export const DashboardRecordPaymentModal: React.FC<DashboardRecordPaymentModalPr
   const actionTitle = isSale ? 'Collect Customer Payment' : 'Pay Supplier Bill';
   const flowBadge = isSale ? 'Payment In (Receipt)' : 'Payment Out';
 
+  const bankAccounts = db.getBankAccounts().filter((b) => b.accountType === 'BANK');
+  const defaultBank = bankAccounts.find((b) => b.isDefault) || bankAccounts[0];
+  const splitSummary = summarizeSplitTender({
+    ...splitDraft,
+    grandTotalPaise: toPaise(parseFloat(amount) || 0),
+  });
+
+  const handleModeChange = (nextMode: string) => {
+    setPaymentMode(nextMode);
+    if (nextMode === 'SPLIT') {
+      const targetPaise = toPaise(parseFloat(amount) || 0);
+      const currentPaid = summarizeSplitTender(splitDraft).paidPaise;
+      if (currentPaid === 0 && targetPaise > 0) {
+        setSplitDraft(
+          createSplitTenderDraft(targetPaise, [
+            { mode: 'CASH', amountPaise: targetPaise, accountId: 'ACC_CASH', accountName: 'Cash-in-hand' },
+          ])
+        );
+      }
+    }
+  };
+
   const handleConfirm = (e?: React.FormEvent) => {
     if (e) {
       e.preventDefault();
@@ -99,23 +146,18 @@ export const DashboardRecordPaymentModal: React.FC<DashboardRecordPaymentModalPr
     let payAmt = parseFloat(amount);
     const discAmt = parseFloat(discount) || 0;
     let splits: PaymentSplit[] | undefined = undefined;
-    const defaultBank = db.getBankAccounts().find((b) => b.isDefault && b.accountType === 'BANK') || db.getBankAccounts().find((b) => b.accountType === 'BANK');
 
     if (paymentMode === 'SPLIT') {
-      const c = parseFloat(splitCash) || 0;
-      const u = parseFloat(splitUPI) || 0;
-      const b = parseFloat(splitBank) || 0;
-      const totalSplit = Number((c + u + b).toFixed(2));
+      const totalSplit = fromPaise(splitSummary.paidPaise);
       if (totalSplit <= 0) {
         setValidationError('Please enter at least one split tender amount greater than zero.');
         return;
       }
       payAmt = totalSplit;
-      splits = [
-        ...(c > 0 ? [{ id: `s-cash-${Date.now()}`, mode: 'CASH' as const, amount: c, accountId: 'ACC_CASH', accountName: 'Cash-in-hand' }] : []),
-        ...(u > 0 ? [{ id: `s-upi-${Date.now()}`, mode: 'UPI' as const, amount: u, accountId: defaultBank?.id, accountName: defaultBank?.accountName }] : []),
-        ...(b > 0 ? [{ id: `s-bank-${Date.now()}`, mode: 'BANK' as const, amount: b, accountId: defaultBank?.id, accountName: defaultBank?.accountName }] : []),
-      ];
+      splits = toPaymentSplits({
+        grandTotalPaise: splitSummary.paidPaise,
+        tenders: splitDraft.tenders.filter((t) => t.realized && t.amountPaise > 0),
+      });
     } else {
       if (isNaN(payAmt) || payAmt <= 0) {
         setValidationError('Please enter a valid payment amount greater than zero.');
@@ -276,15 +318,9 @@ export const DashboardRecordPaymentModal: React.FC<DashboardRecordPaymentModalPr
             discount={discount}
             onChangeDiscount={setDiscount}
             mode={paymentMode}
-            onChangeMode={setPaymentMode}
+            onChangeMode={handleModeChange}
             modeStyle="chips"
             modeOptions={PAYMENT_MODES}
-            splitCash={splitCash}
-            onChangeSplitCash={setSplitCash}
-            splitUPI={splitUPI}
-            onChangeSplitUPI={setSplitUPI}
-            splitBank={splitBank}
-            onChangeSplitBank={setSplitBank}
             notes={notes}
             onChangeNotes={setNotes}
             notesLabel="Notes / Reference (Optional)"
@@ -315,6 +351,96 @@ export const DashboardRecordPaymentModal: React.FC<DashboardRecordPaymentModalPr
               </>
             }
           />
+
+          {paymentMode === 'SPLIT' && (
+            <div className="space-y-2">
+              <PaymentSettlementDock
+                paymentSplits={splitDraft.tenders.map((t) => ({
+                  id: t.id,
+                  mode: t.mode,
+                  amount: fromPaise(t.amountPaise),
+                  amountPaise: t.amountPaise,
+                  accountId: t.accountId,
+                  accountName: t.accountName,
+                  reference: t.reference,
+                }))}
+                autoPaymentStatus={
+                  splitSummary.remainingPaise === 0 && splitSummary.paidPaise > 0
+                    ? 'PAID'
+                    : splitSummary.paidPaise > 0
+                    ? 'PARTIAL'
+                    : 'UNPAID'
+                }
+                balanceDue={fromPaise(splitSummary.remainingPaise)}
+                paymentModes={SPLIT_DOCK_MODES}
+                bankAccounts={bankAccounts}
+                onUpdateSplitMode={(id, mode) => {
+                  setSplitDraft((prev) => {
+                    const existing = prev.tenders.find((t) => t.id === id);
+                    if (mode === 'CASH') {
+                      return updateTender(prev, id, {
+                        mode,
+                        accountId: 'ACC_CASH',
+                        accountName: 'Cash-in-hand',
+                      });
+                    }
+                    const needsBank = !existing?.accountId || existing.accountId === 'ACC_CASH';
+                    return updateTender(prev, id, {
+                      mode,
+                      ...(needsBank && defaultBank
+                        ? { accountId: defaultBank.id, accountName: defaultBank.accountName }
+                        : {}),
+                    });
+                  });
+                }}
+                onUpdateSplitAmount={(id, val) =>
+                  setSplitDraft((prev) => updateTender(prev, id, { amountPaise: toPaise(val) }))
+                }
+                onUpdateSplitAccount={(id, accountId, accountName) =>
+                  setSplitDraft((prev) => updateTender(prev, id, { accountId, accountName }))
+                }
+                onAddSplitMode={() => {
+                  setSplitDraft((prev) => {
+                    if (prev.tenders.length >= 5) return prev;
+                    const used = new Set(prev.tenders.map((t) => t.mode));
+                    const nextMode = !used.has('UPI') ? 'UPI' : !used.has('NET_BANKING') ? 'NET_BANKING' : 'CASH';
+                    return addTender(prev, {
+                      mode: nextMode,
+                      amountPaise: 0,
+                      accountId: nextMode === 'CASH' ? 'ACC_CASH' : defaultBank?.id,
+                      accountName: nextMode === 'CASH' ? 'Cash-in-hand' : defaultBank?.accountName,
+                    });
+                  });
+                }}
+                onRemoveSplit={(id) => setSplitDraft((prev) => removeTender(prev, id))}
+              />
+              {splitSummary.remainingPaise > 0 && (
+                <button
+                  type="button"
+                  data-testid="dashboard-fill-remaining-btn"
+                  onClick={() =>
+                    setSplitDraft((prev) => {
+                      const targetPaise = toPaise(parseFloat(amount) || 0);
+                      const withTarget = { ...prev, grandTotalPaise: targetPaise };
+                      const emptyRow = [...withTarget.tenders].reverse().find((t) => t.amountPaise === 0);
+                      if (emptyRow) {
+                        return updateTender(withTarget, emptyRow.id, {
+                          amountPaise: summarizeSplitTender(withTarget).remainingPaise,
+                        });
+                      }
+                      return fillRemaining(withTarget, 'CASH', {
+                        accountId: 'ACC_CASH',
+                        accountName: 'Cash-in-hand',
+                      });
+                    })
+                  }
+                  className="text-xs font-bold text-secondary hover:underline cursor-pointer"
+                >
+                  + Fill Remaining ({formatINR(fromPaise(splitSummary.remainingPaise))})
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Submit Actions */}
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-outline-variant/20">
