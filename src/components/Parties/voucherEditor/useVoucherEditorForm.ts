@@ -4,6 +4,12 @@ import { BankAccount } from '../../../models/bankAccount.ts';
 import { PassbookEntry } from '../usePartyPassbook.ts';
 import { useBankAccounts } from '../../../core/store/useDataStore.ts';
 import { getPartyTotalBalanceDue } from '../../../core/utils/upiAndShare.ts';
+import { toPaise } from '../../../core/money.ts';
+import {
+  SplitTenderDraft,
+  createSplitTenderDraft,
+  TenderLineInput,
+} from '../../../core/accounting/splitTenderEngine.ts';
 
 export interface UseVoucherEditorFormOptions {
   editingLedgerEntry: PassbookEntry | null;
@@ -41,9 +47,9 @@ export function useVoucherEditorForm({
   const [editDate, setEditDate] = useState('');
   const [editAmount, setEditAmount] = useState('');
   const [editMode, setEditMode] = useState('UPI');
-  const [editSplitCash, setEditSplitCash] = useState('');
-  const [editSplitUPI, setEditSplitUPI] = useState('');
-  const [editSplitBank, setEditSplitBank] = useState('');
+  const [editSplitDraft, setEditSplitDraft] = useState<SplitTenderDraft>(() =>
+    createSplitTenderDraft(0, [])
+  );
   const [editDiscount, setEditDiscount] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editType, setEditType] = useState<'IN' | 'OUT'>(() =>
@@ -155,34 +161,56 @@ export function useVoucherEditorForm({
       }
       if (cashVal > 0 && bankVal > 0) {
         setEditMode('SPLIT');
-        setEditSplitCash(cashVal.toString());
-        setEditSplitUPI(bankVal.toString());
-        setEditSplitBank('');
+        const tenders: TenderLineInput[] = [
+          {
+            mode: 'CASH',
+            amountPaise: toPaise(cashVal),
+            accountId: 'ACC_CASH',
+            accountName: 'Cash-in-hand',
+          },
+          ...bankEntries
+            .filter((e) => (e.debit || e.credit || 0) > 0)
+            .map((e, idx) => ({
+              mode: (idx === 0 ? 'UPI' : 'NET_BANKING') as 'UPI' | 'NET_BANKING',
+              amountPaise: toPaise(e.debit || e.credit || 0),
+              accountId: e.accountId,
+              accountName: resolveBankNameById(e.accountId, e.accountName),
+            })),
+        ];
+        setEditSplitDraft(createSplitTenderDraft(toPaise(cashVal + bankVal), tenders));
       } else {
-        setEditSplitCash('');
-        setEditSplitUPI('');
-        setEditSplitBank('');
+        setEditSplitDraft(
+          createSplitTenderDraft(toPaise(paymentVal > 0 ? paymentVal : amtVal), [])
+        );
       }
     } else if (editingLedgerEntry.rawInvoice?.paymentSplits && editingLedgerEntry.rawInvoice.paymentSplits.length > 1) {
       setEditMode('SPLIT');
-      const c = editingLedgerEntry.rawInvoice.paymentSplits.find((s) => s.mode === 'CASH')?.amount || 0;
-      const u = editingLedgerEntry.rawInvoice.paymentSplits.find((s) => s.mode === 'UPI')?.amount || 0;
-      const b = editingLedgerEntry.rawInvoice.paymentSplits.find((s) => s.mode === 'BANK' || s.mode === 'NET_BANKING')?.amount || 0;
-      setEditSplitCash(c > 0 ? c.toString() : '');
-      setEditSplitUPI(u > 0 ? u.toString() : '');
-      setEditSplitBank(b > 0 ? b.toString() : '');
+      const tenders: TenderLineInput[] = editingLedgerEntry.rawInvoice.paymentSplits
+        .filter((s) => s.mode !== 'CREDIT' && s.mode !== 'CREDIT_NOTE' && (Number(s.amount) || 0) > 0)
+        .map((s) => ({
+          id: s.id,
+          mode: s.mode === 'BANK' ? 'NET_BANKING' : s.mode,
+          amountPaise: s.amountPaise ?? toPaise(Number(s.amount) || 0),
+          accountId: s.accountId,
+          accountName: s.accountName,
+          reference: s.reference ?? s.referenceNo,
+        }));
+      setEditSplitDraft(createSplitTenderDraft(toPaise(amtVal), tenders));
     } else if (editingLedgerEntry.rawPurchase?.paymentSplits && editingLedgerEntry.rawPurchase.paymentSplits.length > 1) {
       setEditMode('SPLIT');
-      const c = editingLedgerEntry.rawPurchase.paymentSplits.find((s) => s.mode === 'CASH')?.amount || 0;
-      const u = editingLedgerEntry.rawPurchase.paymentSplits.find((s) => s.mode === 'UPI')?.amount || 0;
-      const b = editingLedgerEntry.rawPurchase.paymentSplits.find((s) => s.mode === 'BANK' || s.mode === 'NET_BANKING')?.amount || 0;
-      setEditSplitCash(c > 0 ? c.toString() : '');
-      setEditSplitUPI(u > 0 ? u.toString() : '');
-      setEditSplitBank(b > 0 ? b.toString() : '');
+      const tenders: TenderLineInput[] = editingLedgerEntry.rawPurchase.paymentSplits
+        .filter((s) => s.mode !== 'CREDIT' && s.mode !== 'CREDIT_NOTE' && (Number(s.amount) || 0) > 0)
+        .map((s) => ({
+          id: s.id,
+          mode: s.mode === 'BANK' ? 'NET_BANKING' : s.mode,
+          amountPaise: s.amountPaise ?? toPaise(Number(s.amount) || 0),
+          accountId: s.accountId,
+          accountName: s.accountName,
+          reference: s.reference ?? s.referenceNo,
+        }));
+      setEditSplitDraft(createSplitTenderDraft(toPaise(amtVal), tenders));
     } else {
-      setEditSplitCash('');
-      setEditSplitUPI('');
-      setEditSplitBank('');
+      setEditSplitDraft(createSplitTenderDraft(toPaise(amtVal), []));
     }
 
     if (editingLedgerEntry.isOpening) {
@@ -239,12 +267,8 @@ export function useVoucherEditorForm({
     setEditAmount,
     editMode,
     setEditMode,
-    editSplitCash,
-    setEditSplitCash,
-    editSplitUPI,
-    setEditSplitUPI,
-    editSplitBank,
-    setEditSplitBank,
+    editSplitDraft,
+    setEditSplitDraft,
     editDiscount,
     setEditDiscount,
     editNotes,

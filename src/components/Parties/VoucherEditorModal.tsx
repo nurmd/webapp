@@ -28,6 +28,13 @@ import { printSettingsService } from '../../services/printSettingsService.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { useVoucherEditorForm } from './voucherEditor/useVoucherEditorForm.ts';
 import { useVoucherAllocations } from './voucherEditor/useVoucherAllocations.ts';
+import { VoucherSplitDockSection } from './voucherEditor/VoucherSplitDockSection.tsx';
+import { fromPaise, toPaise } from '../../core/money.ts';
+import {
+  createSplitTenderDraft,
+  summarizeSplitTender,
+  toPaymentSplits,
+} from '../../core/accounting/splitTenderEngine.ts';
 
 export interface VoucherEditorModalProps {
   editingLedgerEntry: PassbookEntry | null;
@@ -86,12 +93,8 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
     setEditAmount,
     editMode,
     setEditMode,
-    editSplitCash,
-    setEditSplitCash,
-    editSplitUPI,
-    setEditSplitUPI,
-    editSplitBank,
-    setEditSplitBank,
+    editSplitDraft,
+    setEditSplitDraft,
     editDiscount,
     setEditDiscount,
     editNotes,
@@ -156,16 +159,17 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
 
   if (!editingLedgerEntry) return null;
 
+  const targetPaise = toPaise(parseFloat(editAmount) || 0);
+  const effectiveEditSplitDraft = { ...editSplitDraft, grandTotalPaise: targetPaise };
+  const editSplitSummary = summarizeSplitTender(effectiveEditSplitDraft);
+
   const handleSaveLedgerItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingLedgerEntry) return;
 
     let newAmt = parseFloat(editAmount);
     if (editMode === 'SPLIT') {
-      const c = parseFloat(editSplitCash) || 0;
-      const u = parseFloat(editSplitUPI) || 0;
-      const b = parseFloat(editSplitBank) || 0;
-      const splitTotal = Number((c + u + b).toFixed(2));
+      const splitTotal = fromPaise(editSplitSummary.paidPaise);
       if (splitTotal > 0) {
         newAmt = splitTotal;
       }
@@ -255,23 +259,42 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
 
       const entries: JournalEntryLine[] = [];
       if (editMode === 'SPLIT') {
-        const c = parseFloat(editSplitCash) || 0;
-        const u = parseFloat(editSplitUPI) || 0;
-        const b = parseFloat(editSplitBank) || 0;
-        const bankSum = Number((u + b).toFixed(2));
         const selectedBank = availableBankAccounts.find((a) => a.id === editBankAccountId) || availableBankAccounts[0];
-        const bankAccId = selectedBank?.id || 'ACC_BANK';
-        const bankAccName = selectedBank?.accountName || 'Bank Account';
+        let cashPaise = 0;
+        const bankGroups = new Map<string, { accountName: string; amountPaise: number }>();
+
+        for (const t of editSplitDraft.tenders) {
+          if (!t.realized || t.amountPaise <= 0) continue;
+          if (t.mode === 'CASH') {
+            cashPaise += t.amountPaise;
+          } else {
+            const accId = t.accountId && t.accountId !== 'ACC_CASH' ? t.accountId : (selectedBank?.id || 'ACC_BANK');
+            const matchedAcc = availableBankAccounts.find((a) => a.id === accId);
+            const accName = matchedAcc?.accountName || t.accountName || selectedBank?.accountName || 'Bank Account';
+            const prev = bankGroups.get(accId);
+            bankGroups.set(accId, {
+              accountName: accName,
+              amountPaise: (prev?.amountPaise || 0) + t.amountPaise,
+            });
+          }
+        }
+        const c = fromPaise(cashPaise);
 
         if (editType === 'IN') {
           if (c > 0) entries.push({ accountId: 'ACC_CASH', accountName: 'Cash-in-hand', debit: c, credit: 0, narration: 'Payment received via CASH' });
-          if (bankSum > 0) entries.push({ accountId: bankAccId, accountName: bankAccName, debit: bankSum, credit: 0, narration: 'Payment received via BANK/UPI' });
+          for (const [bankAccId, group] of bankGroups.entries()) {
+            const amt = fromPaise(group.amountPaise);
+            if (amt > 0) entries.push({ accountId: bankAccId, accountName: group.accountName, debit: amt, credit: 0, narration: 'Payment received via BANK/UPI' });
+          }
           if (disc > 0) entries.push({ accountId: 'ACC_EXPENSE_DISCOUNT', accountName: 'Discount Allowed', debit: disc, credit: 0, narration: 'Cash discount allowed' });
           entries.push({ accountId: party.id, accountName: party.name, debit: 0, credit: totalSettled, narration: editNotes || v.narration });
         } else {
           entries.push({ accountId: party.id, accountName: party.name, debit: totalSettled, credit: 0, narration: editNotes || v.narration });
           if (c > 0) entries.push({ accountId: 'ACC_CASH', accountName: 'Cash-in-hand', debit: 0, credit: c, narration: 'Paid via CASH' });
-          if (bankSum > 0) entries.push({ accountId: bankAccId, accountName: bankAccName, debit: 0, credit: bankSum, narration: 'Paid via BANK/UPI' });
+          for (const [bankAccId, group] of bankGroups.entries()) {
+            const amt = fromPaise(group.amountPaise);
+            if (amt > 0) entries.push({ accountId: bankAccId, accountName: group.accountName, debit: 0, credit: amt, narration: 'Paid via BANK/UPI' });
+          }
           if (disc > 0) entries.push({ accountId: 'ACC_INCOME_DISCOUNT', accountName: 'Discount Received', debit: 0, credit: disc, narration: 'Cash discount received' });
         }
       } else {
@@ -324,17 +347,19 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
 
       let updatedSplits: PaymentSplit[] | undefined = inv.paymentSplits;
       if (editMode === 'SPLIT') {
-        const c = parseFloat(editSplitCash) || 0;
-        const u = parseFloat(editSplitUPI) || 0;
-        const b = parseFloat(editSplitBank) || 0;
-        const selectedBank = availableBankAccounts.find((a) => a.id === editBankAccountId) || availableBankAccounts[0];
-        const existingUpi = inv.paymentSplits?.find((s) => s.mode === 'UPI');
-        const existingBank = inv.paymentSplits?.find((s) => s.mode === 'BANK' || s.mode === 'NET_BANKING');
-        const splits: PaymentSplit[] = [];
-        if (c > 0) splits.push({ id: `s-c-${Date.now()}`, mode: 'CASH', amount: c, accountId: 'ACC_CASH', accountName: 'Cash-in-hand' });
-        if (u > 0) splits.push({ id: `s-u-${Date.now()}`, mode: 'UPI', amount: u, accountId: existingUpi?.accountId || selectedBank?.id, accountName: existingUpi?.accountName || selectedBank?.accountName });
-        if (b > 0) splits.push({ id: `s-b-${Date.now()}`, mode: 'BANK', amount: b, accountId: existingBank?.accountId || selectedBank?.id, accountName: existingBank?.accountName || selectedBank?.accountName });
-        if (newBalInv > 0) splits.push({ id: `s-bal-${Date.now()}`, mode: 'CREDIT', amount: newBalInv });
+        const splits: PaymentSplit[] = toPaymentSplits({
+          grandTotalPaise: editSplitSummary.paidPaise,
+          tenders: editSplitDraft.tenders.filter((t) => t.realized && t.amountPaise > 0),
+        });
+        if (newBalInv > 0) {
+          splits.push(
+            ...toPaymentSplits(
+              createSplitTenderDraft(toPaise(newBalInv), [
+                { mode: 'CREDIT', amountPaise: toPaise(newBalInv) },
+              ])
+            )
+          );
+        }
         if (splits.length > 0) updatedSplits = splits;
       }
 
@@ -369,17 +394,19 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
 
       let updatedSplits: PaymentSplit[] | undefined = pur.paymentSplits;
       if (editMode === 'SPLIT') {
-        const c = parseFloat(editSplitCash) || 0;
-        const u = parseFloat(editSplitUPI) || 0;
-        const b = parseFloat(editSplitBank) || 0;
-        const selectedBank = availableBankAccounts.find((a) => a.id === editBankAccountId) || availableBankAccounts[0];
-        const existingUpi = pur.paymentSplits?.find((s) => s.mode === 'UPI');
-        const existingBank = pur.paymentSplits?.find((s) => s.mode === 'BANK' || s.mode === 'NET_BANKING');
-        const splits: PaymentSplit[] = [];
-        if (c > 0) splits.push({ id: `s-c-${Date.now()}`, mode: 'CASH', amount: c, accountId: 'ACC_CASH', accountName: 'Cash-in-hand' });
-        if (u > 0) splits.push({ id: `s-u-${Date.now()}`, mode: 'UPI', amount: u, accountId: existingUpi?.accountId || selectedBank?.id, accountName: existingUpi?.accountName || selectedBank?.accountName });
-        if (b > 0) splits.push({ id: `s-b-${Date.now()}`, mode: 'BANK', amount: b, accountId: existingBank?.accountId || selectedBank?.id, accountName: existingBank?.accountName || selectedBank?.accountName });
-        if (newBalPur > 0) splits.push({ id: `s-bal-${Date.now()}`, mode: 'CREDIT', amount: newBalPur });
+        const splits: PaymentSplit[] = toPaymentSplits({
+          grandTotalPaise: editSplitSummary.paidPaise,
+          tenders: editSplitDraft.tenders.filter((t) => t.realized && t.amountPaise > 0),
+        });
+        if (newBalPur > 0) {
+          splits.push(
+            ...toPaymentSplits(
+              createSplitTenderDraft(toPaise(newBalPur), [
+                { mode: 'CREDIT', amountPaise: toPaise(newBalPur) },
+              ])
+            )
+          );
+        }
         if (splits.length > 0) updatedSplits = splits;
       }
 
@@ -843,21 +870,31 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
                         <span>Split Tender Breakdown</span>
                       </span>
                       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar text-xs py-0.5">
-                        {parseFloat(editSplitCash) > 0 && (
-                          <span className="px-2 py-0.5 rounded-lg bg-surface border border-outline-variant/25 font-bold text-on-surface whitespace-nowrap shrink-0">
-                            Cash · Cash in Hand: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitCash))}</span>
-                          </span>
-                        )}
-                        {parseFloat(editSplitUPI) > 0 && (
-                          <span className="px-2 py-0.5 rounded-lg bg-surface border border-outline-variant/25 font-bold text-on-surface whitespace-nowrap shrink-0">
-                            UPI · {previewBankName}: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitUPI))}</span>
-                          </span>
-                        )}
-                        {parseFloat(editSplitBank) > 0 && (
-                          <span className="px-2 py-0.5 rounded-lg bg-surface border border-outline-variant/25 font-bold text-on-surface whitespace-nowrap shrink-0">
-                            Bank · {previewBankName}: <span className="text-secondary font-tabular-data">{formatINR(parseFloat(editSplitBank))}</span>
-                          </span>
-                        )}
+                        {editSplitDraft.tenders
+                          .filter((t) => t.realized && t.amountPaise > 0)
+                          .map((t) => {
+                            const modeLabel =
+                              t.mode === 'CASH'
+                                ? 'Cash'
+                                : t.mode === 'NET_BANKING' || t.mode === 'BANK'
+                                ? 'Bank'
+                                : t.mode;
+                            const accLabel =
+                              t.mode === 'CASH'
+                                ? 'Cash in Hand'
+                                : t.accountName || previewBankName;
+                            return (
+                              <span
+                                key={t.id}
+                                className="px-2 py-0.5 rounded-lg bg-surface border border-outline-variant/25 font-bold text-on-surface whitespace-nowrap shrink-0"
+                              >
+                                {modeLabel} · {accLabel}:{' '}
+                                <span className="text-secondary font-tabular-data">
+                                  {formatINR(fromPaise(t.amountPaise))}
+                                </span>
+                              </span>
+                            );
+                          })}
                       </div>
                     </div>
                   )}
@@ -973,13 +1010,20 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
                         onChange={(e) => {
                           const m = e.target.value;
                           setEditMode(m);
-                          if (m === 'SPLIT') {
-                            const total = parseFloat(editAmount) || 0;
-                            if (total > 0 && !editSplitCash && !editSplitUPI && !editSplitBank) {
-                              if (editMode === 'CASH') setEditSplitCash(total.toString());
-                              else if (editMode === 'BANK') setEditSplitBank(total.toString());
-                              else setEditSplitUPI(total.toString());
-                            }
+                          if (m === 'SPLIT' && editSplitSummary.paidPaise === 0 && targetPaise > 0) {
+                            const selectedBank = availableBankAccounts.find((a) => a.id === editBankAccountId) || availableBankAccounts[0];
+                            const prefillMode: PaymentMode =
+                              editMode === 'CASH' ? 'CASH' : editMode === 'BANK' ? 'NET_BANKING' : 'UPI';
+                            setEditSplitDraft(
+                              createSplitTenderDraft(targetPaise, [
+                                {
+                                  mode: prefillMode,
+                                  amountPaise: targetPaise,
+                                  accountId: prefillMode === 'CASH' ? 'ACC_CASH' : selectedBank?.id,
+                                  accountName: prefillMode === 'CASH' ? 'Cash-in-hand' : selectedBank?.accountName,
+                                },
+                              ])
+                            );
                           }
                         }}
                         className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-xl text-xs font-bold text-on-surface border border-outline-variant/30 focus:border-secondary focus:outline-none min-h-[38px] cursor-pointer"
@@ -1012,67 +1056,16 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
                     )}
                   </div>
 
-                  {editMode === 'SPLIT' && (() => {
-                    const target = parseFloat(editAmount) || 0;
-                    const c = parseFloat(editSplitCash) || 0;
-                    const u = parseFloat(editSplitUPI) || 0;
-                    const b = parseFloat(editSplitBank) || 0;
-                    const allocated = Number((c + u + b).toFixed(2));
-                    const remaining = target > 0 ? Number(Math.max(0, target - allocated).toFixed(2)) : 0;
-
-                    return (
-                      <div className="p-3 bg-surface rounded-2xl border border-secondary/25 flex flex-col gap-2">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-on-surface flex items-center gap-1.5">
-                            <span className="material-symbols-outlined text-[15px] text-secondary">call_split</span>
-                            <span>Split Breakdown</span>
-                          </span>
-                          <span className={`font-bold ${
-                            target > 0 && allocated === target
-                              ? 'text-secondary'
-                              : target > 0 && allocated > target
-                              ? 'text-error'
-                              : 'text-amber-600'
-                          }`}>
-                            Allocated: {formatINR(allocated)} {target > 0 ? `/ ${formatINR(target)}` : ''}
-                            {remaining > 0 && ` (${formatINR(remaining)} left)`}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-2">
-                          <div className="flex flex-col gap-1 p-2 rounded-xl bg-surface-container-low border border-outline-variant/20">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-on-surface">Cash</span>
-                              {remaining > 0 && (
-                                <button type="button" onClick={() => setEditSplitCash(parseFloat((c + remaining).toFixed(2)).toString())} className="text-[10px] font-bold text-secondary cursor-pointer">+Fill</button>
-                              )}
-                            </div>
-                            <input type="number" step="0.01" placeholder="0.00" value={editSplitCash} onChange={(e) => setEditSplitCash(e.target.value)} className="w-full px-2 py-1 bg-surface rounded-lg text-xs font-bold text-on-surface border border-outline-variant/20 focus:outline-none focus:border-secondary" />
-                          </div>
-
-                          <div className="flex flex-col gap-1 p-2 rounded-xl bg-surface-container-low border border-outline-variant/20">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-on-surface">UPI</span>
-                              {remaining > 0 && (
-                                <button type="button" onClick={() => setEditSplitUPI(parseFloat((u + remaining).toFixed(2)).toString())} className="text-[10px] font-bold text-secondary cursor-pointer">+Fill</button>
-                              )}
-                            </div>
-                            <input type="number" step="0.01" placeholder="0.00" value={editSplitUPI} onChange={(e) => setEditSplitUPI(e.target.value)} className="w-full px-2 py-1 bg-surface rounded-lg text-xs font-bold text-on-surface border border-outline-variant/20 focus:outline-none focus:border-secondary" />
-                          </div>
-
-                          <div className="flex flex-col gap-1 p-2 rounded-xl bg-surface-container-low border border-outline-variant/20">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-on-surface">Bank</span>
-                              {remaining > 0 && (
-                                <button type="button" onClick={() => setEditSplitBank(parseFloat((b + remaining).toFixed(2)).toString())} className="text-[10px] font-bold text-secondary cursor-pointer">+Fill</button>
-                              )}
-                            </div>
-                            <input type="number" step="0.01" placeholder="0.00" value={editSplitBank} onChange={(e) => setEditSplitBank(e.target.value)} className="w-full px-2 py-1 bg-surface rounded-lg text-xs font-bold text-on-surface border border-outline-variant/20 focus:outline-none focus:border-secondary" />
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
+                  {editMode === 'SPLIT' && (
+                    <VoucherSplitDockSection
+                      editSplitDraft={editSplitDraft}
+                      setEditSplitDraft={setEditSplitDraft}
+                      editSplitSummary={editSplitSummary}
+                      targetPaise={targetPaise}
+                      editBankAccountId={editBankAccountId}
+                      availableBankAccounts={availableBankAccounts}
+                    />
+                  )}
                 </div>
               )}
 
@@ -1228,7 +1221,11 @@ export const VoucherEditorModal: React.FC<VoucherEditorModalProps> = ({
             discount: currentDiscount,
             paymentMode: editMode,
             bankAccountName: availableBankAccounts.find((a) => a.id === editBankAccountId)?.accountName,
-            splits: editMode === 'SPLIT' ? { cash: parseFloat(editSplitCash) || 0, upi: parseFloat(editSplitUPI) || 0, bank: parseFloat(editSplitBank) || 0 } : undefined,
+            splits: editMode === 'SPLIT' ? {
+              cash: fromPaise(editSplitDraft.tenders.filter((t) => t.realized && t.mode === 'CASH').reduce((s, t) => s + t.amountPaise, 0)),
+              upi: fromPaise(editSplitDraft.tenders.filter((t) => t.realized && t.mode === 'UPI').reduce((s, t) => s + t.amountPaise, 0)),
+              bank: fromPaise(editSplitDraft.tenders.filter((t) => t.realized && t.mode !== 'CASH' && t.mode !== 'UPI').reduce((s, t) => s + t.amountPaise, 0)),
+            } : undefined,
             notes: editNotes || editingLedgerEntry.description || editingLedgerEntry.rawVoucher?.narration,
           })}
           paymentReceiptParams={{
