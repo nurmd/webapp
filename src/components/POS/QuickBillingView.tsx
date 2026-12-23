@@ -28,6 +28,10 @@ import { CustomItemModal } from './CustomItemModal.tsx';
 import { HoldBillsModal } from './HoldBillsModal.tsx';
 import { UpiQrModal } from './UpiQrModal.tsx';
 import { SplitPaymentModal } from './SplitPaymentModal.tsx';
+import {
+  SplitTenderDraft,
+  deriveInvoiceTenderFields,
+} from '../../core/accounting/splitTenderEngine.ts';
 import { PosCheckoutSuccessModal } from './PosCheckoutSuccessModal.tsx';
 import { PosKeyboardShortcutsModal } from './PosKeyboardShortcutsModal.tsx';
 import { ConfirmDeleteModal } from '../Common/ConfirmDeleteModal.tsx';
@@ -124,16 +128,7 @@ export const QuickBillingView: React.FC<QuickBillingViewProps> = ({
   // Payment & Tender State
   const [paymentMode, setPaymentMode] = useState<PaymentMode | 'SPLIT'>('CASH');
   const [cashTendered, setCashTendered] = useState<string>('');
-  const [splitBreakdown, setSplitBreakdown] = useState<{
-    cash: number;
-    upi: number;
-    card: number;
-    credit: number;
-    upiAccountId?: string;
-    upiAccountName?: string;
-    cardAccountId?: string;
-    cardAccountName?: string;
-  } | null>(null);
+  const [splitDraft, setSplitDraft] = useState<SplitTenderDraft | null>(null);
 
   // Modals & UI States
   const [showTaxBreakdown, setShowTaxBreakdown] = useState(false);
@@ -252,46 +247,23 @@ export const QuickBillingView: React.FC<QuickBillingViewProps> = ({
   const numCashTendered = parseFloat(cashTendered) || 0;
   const cashChangeDue = Math.max(0, numCashTendered - finalPayableTotal);
 
-  const activeCreditBalanceDue = splitBreakdown?.credit ? splitBreakdown.credit : !splitBreakdown && paymentMode === 'CREDIT' ? finalPayableTotal : 0;
+  const activeCreditBalanceDue = splitDraft
+    ? deriveInvoiceTenderFields(splitDraft).balanceAmount
+    : paymentMode === 'CREDIT'
+    ? finalPayableTotal
+    : 0;
   const creditLimit = usePosCreditLimit(customer.party, activeCreditBalanceDue);
 
   // Checkout Execution
-  // Accepts an optional pre-resolved split breakdown to avoid React async state race.
+  // Accepts an optional pre-resolved split draft to avoid React async state race.
   const handleCheckout = (
     modeOverride?: PaymentMode,
-    resolvedSplit?: {
-      cash: number;
-      upi: number;
-      card: number;
-      credit: number;
-      upiAccountId?: string;
-      upiAccountName?: string;
-      cardAccountId?: string;
-      cardAccountName?: string;
-    } | null
+    resolvedSplit?: SplitTenderDraft | null
   ) => {
     if (cart.length === 0) return;
 
-    // Use the directly-passed split (avoids async setSplitBreakdown race condition).
-    const activeSplit = resolvedSplit !== undefined ? resolvedSplit : splitBreakdown;
-
-    // Determine the primary payment mode label for the invoice.
-    // For SPLIT, pick the largest non-zero portion mode (e.g. CASH if cash > upi/card),
-    // so the invoice paymentMode field is meaningful for accounting.
-    let chosenMode: PaymentMode;
-    if (modeOverride && modeOverride !== 'CREDIT') {
-      chosenMode = modeOverride;
-    } else if (paymentMode === 'SPLIT' || activeSplit) {
-      // Pick mode with the highest allocation; fall back to CASH
-      const s = activeSplit ?? { cash: 0, upi: 0, card: 0, credit: 0 };
-      const max = Math.max(s.cash, s.upi, s.card, s.credit);
-      if (max === s.upi) chosenMode = 'UPI';
-      else if (max === s.card) chosenMode = 'CARD';
-      else if (max === s.credit) chosenMode = 'CREDIT';
-      else chosenMode = 'CASH';
-    } else {
-      chosenMode = (paymentMode as PaymentMode) || 'CASH';
-    }
+    // Use the directly-passed split (avoids async setSplitDraft race condition).
+    const activeSplit = resolvedSplit !== undefined ? resolvedSplit : splitDraft;
 
     const invoiceItems: InvoiceItemEntry[] = cart.map((c, idx) =>
       normalizeInvoiceLineItem(
@@ -313,52 +285,46 @@ export const QuickBillingView: React.FC<QuickBillingViewProps> = ({
 
     const isB2bInvoice = isGstActive && !!customer.gstin;
 
-    // For split with a credit portion: invoice is PARTIAL — paidNow = non-credit amount,
-    // balance = credit (Udhaar) portion still owed.
-    const splitCreditPortion = activeSplit?.credit ?? 0;
-    const splitPaidNow = activeSplit
-      ? (activeSplit.cash + activeSplit.upi + activeSplit.card)
-      : 0;
-    const isSplitWithCredit = !!activeSplit && splitCreditPortion > 0;
-    const isCreditSale = !activeSplit && chosenMode === 'CREDIT';
+    let resolvedPaymentMode: PaymentMode;
+    let resolvedPaymentStatus: 'PAID' | 'PARTIAL' | 'UNPAID';
+    let resolvedPaidAmount: number;
+    let resolvedBalanceAmount: number;
+    let resolvedSplits: PaymentSplit[];
+    let resolvedNotes: string | undefined;
+    let resolvedChangeDue = 0;
 
-    const paidAmount = isSplitWithCredit
-      ? splitPaidNow
-      : isCreditSale
-      ? 0
-      : finalPayableTotal;
+    if (activeSplit) {
+      const derived = deriveInvoiceTenderFields(activeSplit);
+      resolvedPaymentMode = derived.paymentMode;
+      resolvedPaymentStatus = derived.paymentStatus;
+      resolvedPaidAmount = derived.paidAmount;
+      resolvedBalanceAmount = derived.balanceAmount;
+      resolvedSplits = derived.paymentSplits;
+      resolvedNotes = derived.notes;
+      resolvedChangeDue = derived.changeDue;
+    } else {
+      const chosenMode: PaymentMode =
+        modeOverride && modeOverride !== 'CREDIT'
+          ? modeOverride
+          : ((paymentMode === 'SPLIT' ? 'CASH' : paymentMode) as PaymentMode) || 'CASH';
+      const isCreditSale = chosenMode === 'CREDIT';
+      resolvedPaymentMode = chosenMode;
+      resolvedPaidAmount = isCreditSale ? 0 : finalPayableTotal;
+      resolvedBalanceAmount = isCreditSale ? finalPayableTotal : 0;
+      resolvedPaymentStatus = resolvedBalanceAmount <= 0 ? 'PAID' : 'UNPAID';
+      resolvedSplits = [
+        {
+          id: '1',
+          mode: chosenMode,
+          amount: resolvedPaidAmount,
+          accountId: chosenMode === 'CASH' ? 'ACC_CASH' : undefined,
+          accountName: chosenMode === 'CASH' ? 'Cash-in-hand' : undefined,
+        },
+      ];
+      resolvedChangeDue = chosenMode === 'CASH' ? cashChangeDue : 0;
+    }
 
-    const balanceAmount = isSplitWithCredit
-      ? splitCreditPortion
-      : isCreditSale
-      ? finalPayableTotal
-      : 0;
-
-    if (!creditLimit.checkCreditLimitAllowed(balanceAmount)) return;
-
-    const paymentStatus =
-      balanceAmount <= 0 ? 'PAID' : paidAmount > 0 ? 'PARTIAL' : 'UNPAID';
-
-    // Build split note for invoice
-    const splitNote = activeSplit
-      ? [
-          activeSplit.cash > 0 ? `Cash ₹${activeSplit.cash}` : '',
-          activeSplit.upi > 0 ? `UPI ₹${activeSplit.upi}` : '',
-          activeSplit.card > 0 ? `Card ₹${activeSplit.card}` : '',
-          activeSplit.credit > 0 ? `Credit ₹${activeSplit.credit}` : '',
-        ]
-          .filter(Boolean)
-          .join(', ')
-      : null;
-
-    const splitsList: PaymentSplit[] = activeSplit
-      ? ([
-          activeSplit.cash > 0 ? { id: `split-cash-${Date.now()}`, mode: 'CASH' as PaymentMode, amount: activeSplit.cash, accountId: 'ACC_CASH', accountName: 'Cash-in-hand' } : null,
-          activeSplit.upi > 0 ? { id: `split-upi-${Date.now()}`, mode: 'UPI' as PaymentMode, amount: activeSplit.upi, accountId: activeSplit.upiAccountId, accountName: activeSplit.upiAccountName } : null,
-          activeSplit.card > 0 ? { id: `split-card-${Date.now()}`, mode: 'CARD' as PaymentMode, amount: activeSplit.card, accountId: activeSplit.cardAccountId, accountName: activeSplit.cardAccountName } : null,
-          activeSplit.credit > 0 ? { id: `split-credit-${Date.now()}`, mode: 'CREDIT' as PaymentMode, amount: activeSplit.credit } : null,
-        ].filter(Boolean) as PaymentSplit[])
-      : [{ id: '1', mode: chosenMode, amount: paidAmount, accountId: chosenMode === 'CASH' ? 'ACC_CASH' : undefined, accountName: chosenMode === 'CASH' ? 'Cash-in-hand' : undefined }];
+    if (!creditLimit.checkCreditLimitAllowed(resolvedBalanceAmount)) return;
 
     const activeParty = customer.party || (customer.phone ? null : systemParty);
 
@@ -390,12 +356,12 @@ export const QuickBillingView: React.FC<QuickBillingViewProps> = ({
       shippingAmount: additionalCharges > 0 ? additionalCharges : undefined,
       grandTotal: finalPayableTotal,
       amountInWords: amountInWords(finalPayableTotal),
-      paymentMode: activeSplit ? 'SPLIT' : chosenMode,
-      paymentStatus,
-      paidAmount,
-      balanceAmount,
-      paymentSplits: splitsList,
-      notes: splitNote ? `Split Payment — ${splitNote}` : undefined,
+      paymentMode: resolvedPaymentMode,
+      paymentStatus: resolvedPaymentStatus,
+      paidAmount: resolvedPaidAmount,
+      balanceAmount: resolvedBalanceAmount,
+      paymentSplits: resolvedSplits,
+      notes: resolvedNotes,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -413,14 +379,14 @@ export const QuickBillingView: React.FC<QuickBillingViewProps> = ({
     // Trigger Success Screen
     setCompletedSale({
       invoice: newInvoice,
-      changeDue: chosenMode === 'CASH' && !activeSplit ? cashChangeDue : 0,
+      changeDue: resolvedChangeDue,
       cashTendered: numCashTendered,
     });
 
     // Reset Form for next sale
     setCart([]);
     setCustomer({ party: systemParty, phone: systemParty?.phone || '', isB2b: !!systemParty?.gstin, gstin: systemParty?.gstin, stateCode: systemParty?.stateCode || company.stateCode || '27' });
-    setCartDiscountValue(0); setAdditionalCharges(0); setCashTendered(''); setSplitBreakdown(null); setIsMobileCartDrawerOpen(false);
+    setCartDiscountValue(0); setAdditionalCharges(0); setCashTendered(''); setSplitDraft(null); setIsMobileCartDrawerOpen(false);
   };
 
   const handleStartNextSale = () => {
@@ -1342,9 +1308,9 @@ export const QuickBillingView: React.FC<QuickBillingViewProps> = ({
           isOpen={isSplitModalOpen}
           grandTotal={finalPayableTotal}
           hasCustomerSelected={!!customer.party}
-          onConfirmSplit={(breakdown) => {
-            setSplitBreakdown(breakdown); setPaymentMode('SPLIT');
-            setIsSplitModalOpen(false); handleCheckout(undefined, breakdown);
+          onConfirmSplit={(draft) => {
+            setSplitDraft(draft); setPaymentMode('SPLIT');
+            setIsSplitModalOpen(false); handleCheckout(undefined, draft);
           }}
           onClose={() => setIsSplitModalOpen(false)}
         />

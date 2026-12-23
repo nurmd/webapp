@@ -1,27 +1,37 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { PaymentMode, PaymentSplit } from '../../models/invoice.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 import { useBankAccounts } from '../../core/store/useDataStore.ts';
-import { PaymentEntryForm } from '../Common/PaymentEntryForm.tsx';
-
-export interface SplitPaymentBreakdown {
-  cash: number;
-  upi: number;
-  card: number;
-  credit: number;
-  upiAccountId?: string;
-  upiAccountName?: string;
-  cardAccountId?: string;
-  cardAccountName?: string;
-}
+import { fromPaise, toPaise } from '../../core/money.ts';
+import {
+  SplitTenderDraft,
+  createSplitTenderDraft,
+  addTender,
+  updateTender,
+  removeTender,
+  fillRemaining,
+  normalizeSplitTender,
+  summarizeSplitTender,
+} from '../../core/accounting/splitTenderEngine.ts';
+import { PaymentSettlementDock } from '../Common/Billing/PaymentSettlementDock.tsx';
 
 export interface SplitPaymentModalProps {
   isOpen: boolean;
   grandTotal: number;
   hasCustomerSelected: boolean;
-  onConfirmSplit: (breakdown: SplitPaymentBreakdown) => void;
+  onConfirmSplit: (draft: SplitTenderDraft) => void;
   onClose: () => void;
 }
+
+const MODAL_PAYMENT_MODES: { value: PaymentMode; label: string }[] = [
+  { value: 'CASH', label: 'Cash' },
+  { value: 'UPI', label: 'UPI / QR' },
+  { value: 'NET_BANKING', label: 'Bank Transfer' },
+  { value: 'CARD', label: 'Card' },
+  { value: 'CHEQUE', label: 'Cheque' },
+  { value: 'CREDIT', label: 'Credit (Udhaar)' },
+];
 
 export const SplitPaymentModal: React.FC<SplitPaymentModalProps> = ({
   isOpen,
@@ -36,55 +46,151 @@ export const SplitPaymentModal: React.FC<SplitPaymentModalProps> = ({
   }, isOpen, 20);
 
   const allBankAccounts = useBankAccounts();
-  const bankAccounts = useMemo(() => {
-    return allBankAccounts.filter((b) => b.accountType === 'BANK');
-  }, [allBankAccounts]);
-  const defaultBank = bankAccounts.find((b) => (b as any).isDefault) || bankAccounts[0];
+  const bankAccounts = useMemo(
+    () => allBankAccounts.filter((b) => b.accountType === 'BANK'),
+    [allBankAccounts]
+  );
+  const defaultBank = bankAccounts.find((b) => b.isDefault) || bankAccounts[0];
 
-  const [cash, setCash] = useState<string>('');
-  const [upi, setUpi] = useState<string>('');
-  const [card, setCard] = useState<string>('');
-  const [credit, setCredit] = useState<string>('');
-  const [upiAccountId, setUpiAccountId] = useState<string>(defaultBank?.id || '');
-  const [cardAccountId, setCardAccountId] = useState<string>(defaultBank?.id || '');
+  const [draft, setDraft] = useState<SplitTenderDraft>(() =>
+    createSplitTenderDraft(toPaise(grandTotal), [
+      { mode: 'CASH', amountPaise: 0, accountId: 'ACC_CASH', accountName: 'Cash-in-hand' },
+    ])
+  );
+
+  useEffect(() => {
+    if (isOpen) {
+      setDraft(
+        createSplitTenderDraft(toPaise(grandTotal), [
+          { mode: 'CASH', amountPaise: 0, accountId: 'ACC_CASH', accountName: 'Cash-in-hand' },
+        ])
+      );
+    }
+  }, [isOpen, grandTotal]);
 
   if (!isOpen) return null;
 
-  const numCash = parseFloat(cash) || 0;
-  const numUpi = parseFloat(upi) || 0;
-  const numCard = parseFloat(card) || 0;
-  const numCredit = parseFloat(credit) || 0;
+  const hasCreditLine = draft.tenders.some((t) => t.mode === 'CREDIT');
+  const effectiveDraft = hasCreditLine ? normalizeSplitTender(draft) : draft;
+  const summary = summarizeSplitTender(effectiveDraft);
 
-  const totalAllocated = numCash + numUpi + numCard + numCredit;
-  const remaining = Number((grandTotal - totalAllocated).toFixed(2));
-  const isValid = Math.abs(remaining) < 0.01;
+  const unallocatedPaise = Math.max(
+    0,
+    summary.totalPaise - summary.paidPaise - summary.creditPaise
+  );
+  const unallocated = fromPaise(unallocatedPaise);
+  const remaining = fromPaise(summary.remainingPaise);
+  const overpaid = fromPaise(summary.overpaidPaise);
+  const isValid = summary.isBalanced;
+  const autoPaymentStatus =
+    summary.remainingPaise === 0 && summary.overpaidPaise === 0
+      ? 'PAID'
+      : summary.paidPaise > 0
+      ? 'PARTIAL'
+      : 'UNPAID';
 
-  const handleFillRemaining = (mode: 'cash' | 'upi' | 'card' | 'credit' | 'bank') => {
-    if (remaining <= 0) return;
-    const currentVal =
-      mode === 'cash' ? numCash : mode === 'upi' ? numUpi : mode === 'card' ? numCard : numCredit;
-    const nextVal = (currentVal + remaining).toFixed(2);
-    if (mode === 'cash') setCash(nextVal);
-    if (mode === 'upi') setUpi(nextVal);
-    if (mode === 'card') setCard(nextVal);
-    if (mode === 'credit') setCredit(nextVal);
+  const dockSplits: PaymentSplit[] = draft.tenders.map((t) => ({
+    id: t.id,
+    mode: t.mode,
+    amount: fromPaise(t.amountPaise),
+    amountPaise: t.amountPaise,
+    accountId: t.accountId,
+    accountName: t.accountName,
+    reference: t.reference,
+  }));
+
+  const availableModes = hasCustomerSelected
+    ? MODAL_PAYMENT_MODES
+    : MODAL_PAYMENT_MODES.filter((m) => m.value !== 'CREDIT');
+
+  const handleUpdateMode = (id: string, mode: PaymentMode) => {
+    if (!hasCustomerSelected && mode === 'CREDIT') return;
+    setDraft((prev) => {
+      const existing = prev.tenders.find((t) => t.id === id);
+      if (mode === 'CASH') {
+        return updateTender(prev, id, {
+          mode,
+          accountId: 'ACC_CASH',
+          accountName: 'Cash-in-hand',
+        });
+      }
+      if (mode === 'CREDIT') {
+        return updateTender(prev, id, {
+          mode,
+          accountId: undefined,
+          accountName: undefined,
+        });
+      }
+      const needsBank = !existing?.accountId || existing.accountId === 'ACC_CASH';
+      return updateTender(prev, id, {
+        mode,
+        ...(needsBank && defaultBank
+          ? { accountId: defaultBank.id, accountName: defaultBank.accountName }
+          : {}),
+      });
+    });
+  };
+
+  const handleUpdateAmount = (id: string, amount: number) => {
+    setDraft((prev) => updateTender(prev, id, { amountPaise: toPaise(amount) }));
+  };
+
+  const handleUpdateAccount = (id: string, accountId: string, accountName: string) => {
+    setDraft((prev) => updateTender(prev, id, { accountId, accountName }));
+  };
+
+  const handleAddSplitMode = () => {
+    setDraft((prev) => {
+      if (prev.tenders.length >= 5) return prev;
+      const usedModes = new Set(prev.tenders.map((t) => t.mode));
+      const nextMode: PaymentMode = !usedModes.has('UPI')
+        ? 'UPI'
+        : !usedModes.has('CARD')
+        ? 'CARD'
+        : 'CASH';
+      if (nextMode === 'CASH') {
+        return addTender(prev, {
+          mode: 'CASH',
+          amountPaise: 0,
+          accountId: 'ACC_CASH',
+          accountName: 'Cash-in-hand',
+        });
+      }
+      return addTender(prev, {
+        mode: nextMode,
+        amountPaise: 0,
+        accountId: defaultBank?.id,
+        accountName: defaultBank?.accountName,
+      });
+    });
+  };
+
+  const handleRemoveSplit = (id: string) => {
+    setDraft((prev) => removeTender(prev, id));
+  };
+
+  const handleFillRemaining = () => {
+    if (summary.remainingPaise <= 0) return;
+    setDraft((prev) => {
+      const emptyNonCredit = [...prev.tenders]
+        .reverse()
+        .find((t) => t.mode !== 'CREDIT' && t.amountPaise === 0);
+      if (emptyNonCredit) {
+        return updateTender(prev, emptyNonCredit.id, {
+          amountPaise: summary.remainingPaise,
+        });
+      }
+      return fillRemaining(prev, 'CASH', {
+        accountId: 'ACC_CASH',
+        accountName: 'Cash-in-hand',
+      });
+    });
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isValid) return;
-    const selUpiAcc = bankAccounts.find((b) => b.id === (upiAccountId || defaultBank?.id)) || defaultBank;
-    const selCardAcc = bankAccounts.find((b) => b.id === (cardAccountId || defaultBank?.id)) || defaultBank;
-    onConfirmSplit({
-      cash: numCash,
-      upi: numUpi,
-      card: numCard,
-      credit: numCredit,
-      upiAccountId: selUpiAcc?.id,
-      upiAccountName: selUpiAcc?.accountName,
-      cardAccountId: selCardAcc?.id,
-      cardAccountName: selCardAcc?.accountName,
-    });
+    onConfirmSplit(normalizeSplitTender(draft));
     onClose();
   };
 
@@ -123,67 +229,74 @@ export const SplitPaymentModal: React.FC<SplitPaymentModalProps> = ({
           </div>
 
           <div className="text-right">
-            <span className="text-xs text-outline block">Remaining to Balance</span>
+            <span className="text-xs text-outline block">
+              {overpaid > 0 ? 'Overpaid' : 'Remaining to Balance'}
+            </span>
             <span
               className={`text-base font-black font-tabular-data ${
-                remaining === 0
+                isValid
                   ? 'text-secondary'
-                  : remaining > 0
-                  ? 'text-amber-600'
-                  : 'text-error'
+                  : overpaid > 0
+                  ? 'text-error'
+                  : 'text-amber-600'
               }`}
             >
-              {remaining === 0 ? '✓ Balanced' : formatINR(remaining)}
+              {isValid
+                ? '✓ Balanced'
+                : overpaid > 0
+                ? formatINR(overpaid)
+                : formatINR(unallocated)}
             </span>
           </div>
         </div>
 
-        {/* Unified Form Body */}
+        {/* Unified Dock Body */}
         <form onSubmit={handleSubmit} className="p-4 space-y-3.5">
-          <PaymentEntryForm
-            mode="SPLIT"
-            splitVariant="rows"
-            amount={grandTotal.toString()}
-            onChangeAmount={() => {}}
-            showDate={false}
-            showDiscount={false}
-            showMode={false}
-            showNotes={false}
-            showSettlementSummary={false}
-            splitCash={cash}
-            onChangeSplitCash={setCash}
-            splitUPI={upi}
-            onChangeSplitUPI={setUpi}
-            splitCard={card}
-            onChangeSplitCard={setCard}
-            splitCredit={credit}
-            onChangeSplitCredit={setCredit}
-            showCreditSplit={true}
-            creditDisabled={!hasCustomerSelected}
-            creditDisabledReason="* Credit / Udhaar requires selecting a registered Customer account."
+          <PaymentSettlementDock
+            paymentSplits={dockSplits}
+            autoPaymentStatus={autoPaymentStatus}
+            balanceDue={remaining}
+            onUpdateSplitMode={handleUpdateMode}
+            onUpdateSplitAmount={handleUpdateAmount}
+            onUpdateSplitAccount={handleUpdateAccount}
+            onAddSplitMode={handleAddSplitMode}
+            onRemoveSplit={handleRemoveSplit}
+            paymentModes={availableModes}
             bankAccounts={bankAccounts}
-            upiAccountId={upiAccountId}
-            onChangeUpiAccountId={setUpiAccountId}
-            cardAccountId={cardAccountId}
-            onChangeCardAccountId={setCardAccountId}
-            onFillRemaining={handleFillRemaining}
           />
 
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-outline-variant/20">
+          {!hasCustomerSelected && (
+            <p className="text-[11px] text-outline">
+              * Credit / Udhaar requires selecting a registered Customer account.
+            </p>
+          )}
+
+          <div className="flex items-center justify-between gap-2 pt-3 border-t border-outline-variant/20">
             <button
               type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-outline hover:bg-surface-container cursor-pointer"
+              data-testid="fill-remaining-btn"
+              onClick={handleFillRemaining}
+              disabled={summary.remainingPaise <= 0}
+              className="px-3 py-2 rounded-xl text-xs font-semibold bg-surface-container-low hover:bg-surface-container text-secondary border border-outline-variant/30 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
             >
-              Cancel
+              Fill Remaining
             </button>
-            <button
-              type="submit"
-              disabled={!isValid}
-              className="px-5 py-2 rounded-xl text-xs font-bold bg-secondary text-on-secondary shadow-md hover:bg-secondary/90 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
-            >
-              Confirm Split Payment
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-outline hover:bg-surface-container cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!isValid}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-secondary text-on-secondary shadow-md hover:bg-secondary/90 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
+              >
+                Confirm Split Payment
+              </button>
+            </div>
           </div>
         </form>
       </div>

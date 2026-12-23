@@ -8,6 +8,8 @@ import {
   summarizeSplitTender,
   normalizeSplitTender,
   toPaymentSplits,
+  fromPaymentSplits,
+  deriveInvoiceTenderFields,
 } from '../core/accounting/splitTenderEngine.ts';
 import { toPaise } from '../core/money.ts';
 import type { PaymentMode } from '../models/invoice.ts';
@@ -152,5 +154,81 @@ describe('splitTenderEngine (Phase 1)', () => {
       }
       expect(normalized.tenders.filter((t) => t.mode === 'CREDIT').length).toBeLessThanOrEqual(1);
     }
+  });
+
+  describe('deriveInvoiceTenderFields & fromPaymentSplits', () => {
+    it('single cash tender derives PAID, CASH, no Split Payment note, and zero change', () => {
+      const draft = createSplitTenderDraft(toPaise(500), [
+        { mode: 'CASH', amountPaise: toPaise(500), accountId: 'ACC_CASH', accountName: 'Cash-in-hand' },
+      ]);
+      const fields = deriveInvoiceTenderFields(draft);
+
+      expect(fields.paymentMode).toBe('CASH');
+      expect(fields.paymentStatus).toBe('PAID');
+      expect(fields.paidAmount).toBe(500);
+      expect(fields.balanceAmount).toBe(0);
+      expect(fields.notes).toBeUndefined();
+      expect(fields.changeDue).toBe(0);
+      expect(fields.paymentSplits).toHaveLength(1);
+    });
+
+    it('cash + UPI + credit derives PARTIAL, SPLIT, splits, and Split Payment notes', () => {
+      let draft = createSplitTenderDraft(toPaise(1000));
+      draft = addTender(draft, { mode: 'CASH', amountPaise: toPaise(400), accountId: 'ACC_CASH', accountName: 'Cash-in-hand' });
+      draft = addTender(draft, { mode: 'UPI', amountPaise: toPaise(350), accountId: 'ACC_BANK', accountName: 'HDFC' });
+
+      const fields = deriveInvoiceTenderFields(draft);
+      expect(fields.paymentMode).toBe('SPLIT');
+      expect(fields.paymentStatus).toBe('PARTIAL');
+      expect(fields.paidAmount).toBe(750);
+      expect(fields.balanceAmount).toBe(250);
+      expect(fields.changeDue).toBe(0);
+      expect(fields.paymentSplits.map((s) => s.mode)).toEqual(['CASH', 'UPI', 'CREDIT']);
+      expect(fields.notes).toBe('Split Payment — Cash ₹400, Upi ₹350, Credit ₹250.00');
+    });
+
+    it('credit-only derives UNPAID, CREDIT, paidAmount 0, balanceAmount equal to total', () => {
+      const draft = createSplitTenderDraft(toPaise(850));
+      const fields = deriveInvoiceTenderFields(draft);
+
+      expect(fields.paymentMode).toBe('CREDIT');
+      expect(fields.paymentStatus).toBe('UNPAID');
+      expect(fields.paidAmount).toBe(0);
+      expect(fields.balanceAmount).toBe(850);
+      expect(fields.notes).toBeUndefined();
+      expect(fields.paymentSplits).toHaveLength(1);
+      expect(fields.paymentSplits[0].mode).toBe('CREDIT');
+    });
+
+    it('overpay with cash caps paidAmount and paymentSplits at total and reports cash changeDue', () => {
+      let draft = createSplitTenderDraft(toPaise(1000));
+      draft = addTender(draft, { mode: 'CASH', amountPaise: toPaise(1200) });
+
+      const fields = deriveInvoiceTenderFields(draft);
+      expect(fields.paymentStatus).toBe('PAID');
+      expect(fields.paidAmount).toBe(1000);
+      expect(fields.balanceAmount).toBe(0);
+      expect(fields.changeDue).toBe(200);
+      const realizedSum = fields.paymentSplits
+        .filter((s) => s.mode !== 'CREDIT')
+        .reduce((acc, s) => acc + s.amount, 0);
+      expect(realizedSum).toBe(1000);
+      expect(fields.paymentSplits).toHaveLength(1);
+      expect(fields.paymentSplits[0].amount).toBe(1000);
+    });
+
+    it('preserves 0.01 paise rounding and round-trips via fromPaymentSplits', () => {
+      let draft = createSplitTenderDraft(toPaise(100.03));
+      draft = addTender(draft, { mode: 'CASH', amountPaise: toPaise(33.34) });
+      draft = addTender(draft, { mode: 'UPI', amountPaise: toPaise(66.69) });
+
+      const fields = deriveInvoiceTenderFields(draft);
+      expect(fields.paymentStatus).toBe('PAID');
+      expect(fields.paidAmount).toBe(100.03);
+      expect(fields.balanceAmount).toBe(0);
+
+      const roundTripped = fromPaymentSplits(fields.paymentSplits, toPaise(100.03));
+      expect(deriveInvoiceTenderFields(roundTripped).paidAmount).toBe(100.03);
+    });
   });
 });

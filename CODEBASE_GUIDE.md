@@ -429,8 +429,9 @@ The `StorageService` class (`db`) is the unified database facade composing focus
   - Never trusts caller-supplied `CASH` mode if payment is unpaid.
   - Clamps overpayment so `paidAmount <= grandTotal` and deducts excess from cash splits to prevent business cash inflation by returned customer change.
   - Preserves tender breakdown in `paymentSplits` and audit notes.
-- **Pure Paise Split Tender Engine (`src/core/accounting/splitTenderEngine.ts`, Phase 1)**:
-  - Canonical paise-based tender state (`TenderLine`, `SplitTenderDraft`, `SplitTenderSummary`) with pure operations: `createSplitTenderDraft`, `addTender`, `updateTender`, `removeTender`, `fillRemaining`, `summarizeSplitTender`, `normalizeSplitTender` (at most one residual `CREDIT` line; `realized = mode !== 'CREDIT'`; `paidPaise = sum(realized)`), and `toPaymentSplits`.
+- **Pure Paise Split Tender Engine (`src/core/accounting/splitTenderEngine.ts`, Phases 1–2)**:
+  - Single source of truth for POS split-payment state (`SplitTenderDraft`, `TenderLine`, `SplitTenderSummary`) in `SplitPaymentModal` (rendering `PaymentSettlementDock`) and `QuickBillingView.handleCheckout()`.
+  - Pure operations: `createSplitTenderDraft`, `addTender`, `updateTender`, `removeTender`, `fillRemaining`, `summarizeSplitTender`, `normalizeSplitTender` (at most one residual `CREDIT` line; `realized = mode !== 'CREDIT'`; `paidPaise = sum(realized)`), `toPaymentSplits`, `fromPaymentSplits`, and `deriveInvoiceTenderFields` (derives `paymentMode`, `paidAmount`, `balanceAmount`, `paymentStatus`, `paymentSplits`, `notes`, and cash-only `changeDue`).
   - Uses integer paise helpers from `src/core/money.ts` and stable IDs via `crypto.randomUUID()` (with a module counter fallback, never `Date.now()` alone); cash change (`changePaise`) is derived solely from cash over-tender.
   - **Notes Output-Only Rule**: For new documents, `notes` are output-only (human-readable audit text); the legacy notes parser in `paymentSplitUtils.ts` remains solely for migrating historical records.
 - **Account Attribution Is Frozen, Never Re-derived**:

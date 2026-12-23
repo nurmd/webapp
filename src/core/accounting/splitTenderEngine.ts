@@ -1,5 +1,6 @@
-import type { PaymentMode, PaymentSplit } from '../../models/invoice.ts';
-import { addPaise, subPaise, fromPaise } from '../money.ts';
+import type { PaymentMode, PaymentSplit, PaymentStatus } from '../../models/invoice.ts';
+import { addPaise, subPaise, fromPaise, toPaise } from '../money.ts';
+import { formatSplitNotes } from './paymentSplitUtils.ts';
 
 export interface TenderLine {
   id: string;
@@ -242,4 +243,108 @@ export function toPaymentSplits(draft: SplitTenderDraft): PaymentSplit[] {
         ...(t.reference !== undefined ? { reference: t.reference } : {}),
       };
     });
+}
+
+export function fromPaymentSplits(
+  splits: PaymentSplit[],
+  grandTotalPaise: number
+): SplitTenderDraft {
+  return createSplitTenderDraft(
+    grandTotalPaise,
+    (splits || []).map((s) => ({
+      id: s.id,
+      mode: s.mode,
+      amountPaise:
+        typeof s.amountPaise === 'number' && Number.isFinite(s.amountPaise)
+          ? s.amountPaise
+          : toPaise(Number(s.amount) || 0),
+      accountId: s.accountId,
+      accountName: s.accountName,
+      reference: s.reference ?? s.referenceNo,
+    }))
+  );
+}
+
+export interface DerivedInvoiceTenderFields {
+  paymentMode: PaymentMode;
+  paidAmount: number;
+  balanceAmount: number;
+  paymentStatus: PaymentStatus;
+  paymentSplits: PaymentSplit[];
+  notes?: string;
+  changeDue: number;
+}
+
+/**
+ * Derives invoice settlement fields from a SplitTenderDraft as the single
+ * source of truth. Normalizes the draft first, computes paise totals,
+ * derives paymentMode/paymentStatus, and formats output-only Split Payment notes.
+ */
+export function deriveInvoiceTenderFields(
+  draft: SplitTenderDraft
+): DerivedInvoiceTenderFields {
+  const normalized = normalizeSplitTender(draft);
+  const summary = summarizeSplitTender(normalized);
+
+  const cappedPaidPaise = Math.min(summary.totalPaise, summary.paidPaise);
+  const balancePaise = Math.max(0, subPaise(summary.totalPaise, cappedPaidPaise));
+  const paidAmount = fromPaise(cappedPaidPaise);
+  const balanceAmount = fromPaise(balancePaise);
+
+  const paymentStatus: PaymentStatus =
+    balancePaise === 0 ? 'PAID' : cappedPaidPaise > 0 ? 'PARTIAL' : 'UNPAID';
+
+  const realizedTenders = normalized.tenders.filter(
+    (t) => t.realized && t.mode !== 'CREDIT'
+  );
+
+  const paymentMode_value = (() => {
+    if (cappedPaidPaise === 0) return 'CREDIT' as PaymentMode;
+    if (summary.creditPaise > 0 || realizedTenders.length > 1) return 'SPLIT' as PaymentMode;
+    return realizedTenders[0]?.mode ?? 'CASH';
+  })();
+
+  // Cap realized tender amounts so sum(realized splits) === cappedPaidPaise (deducting cash overage first).
+  let excessToDeduct = Math.max(0, subPaise(summary.paidPaise, cappedPaidPaise));
+  const cappedTenders = normalized.tenders.map((t) => ({ ...t }));
+
+  if (excessToDeduct > 0) {
+    // Deduct cash over-tender first (customer change)
+    for (let i = cappedTenders.length - 1; i >= 0 && excessToDeduct > 0; i--) {
+      const t = cappedTenders[i];
+      if (t.realized && t.mode === 'CASH' && t.amountPaise > 0) {
+        const deduct = Math.min(t.amountPaise, excessToDeduct);
+        t.amountPaise = subPaise(t.amountPaise, deduct);
+        excessToDeduct = subPaise(excessToDeduct, deduct);
+      }
+    }
+    // Deduct any remaining overage from other realized tenders
+    for (let i = cappedTenders.length - 1; i >= 0 && excessToDeduct > 0; i--) {
+      const t = cappedTenders[i];
+      if (t.realized && t.amountPaise > 0) {
+        const deduct = Math.min(t.amountPaise, excessToDeduct);
+        t.amountPaise = subPaise(t.amountPaise, deduct);
+        excessToDeduct = subPaise(excessToDeduct, deduct);
+      }
+    }
+  }
+
+  const paymentSplits = toPaymentSplits({
+    grandTotalPaise: normalized.grandTotalPaise,
+    tenders: cappedTenders,
+  });
+  const notes =
+    paymentMode_value === 'SPLIT'
+      ? formatSplitNotes(paymentSplits, balanceAmount) || undefined
+      : undefined;
+
+  return {
+    paymentMode: paymentMode_value,
+    paidAmount,
+    balanceAmount,
+    paymentStatus,
+    paymentSplits,
+    notes,
+    changeDue: fromPaise(summary.changePaise),
+  };
 }
