@@ -1,6 +1,6 @@
 import { Voucher } from './voucherTypes.ts';
 import { inferVoucherPaymentMode } from './paymentAllocation.ts';
-import type { PassbookEntry } from '../../components/Parties/usePartyPassbook.ts';
+import type { PassbookEntry } from '../parties/passbookTypes.ts';
 
 export function buildVoucherPassbookEntry(voucher: Voucher): PassbookEntry {
   return {

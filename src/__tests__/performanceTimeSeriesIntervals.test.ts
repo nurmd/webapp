@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   computePerformanceTimeSeries,
   PerformanceIntervalPoint,
-} from '../components/Reports/utils/reportAggregations.ts';
+} from '../core/reports/reportAggregations.ts';
 import { Invoice } from '../models/invoice.ts';
 import { PurchaseBill } from '../models/purchase.ts';
 import { Expense } from '../models/expense.ts';

@@ -15,7 +15,7 @@ import {
   calculateBillProfit,
   aggregateStockValuation,
   computeTradingProfitAndStockSummary,
-} from '../components/Reports/utils/reportAggregations.ts';
+} from '../core/reports/reportAggregations.ts';
 import { InventoryItemCard } from '../components/Inventory/InventoryItemCard.tsx';
 import { PosCatalogGridCard, PosCatalogListRow } from '../components/POS/pos/PosCatalogCard.tsx';
 import { InvoiceItemModal } from '../components/Invoicing/InvoiceItemModal.tsx';

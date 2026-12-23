@@ -1,6 +1,6 @@
 import type { CompanyProfile } from '../../models/company.ts';
 import type { Party } from '../../models/party.ts';
-import type { GridRow } from '../../components/Invoicing/TableGridInvoiceModal.tsx';
+import type { GridRow } from '../../models/documentGrid.ts';
 import { round2 } from '../gst/pricing.ts';
 import {
   createWalkInCustomer,

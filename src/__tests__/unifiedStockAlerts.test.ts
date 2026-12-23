@@ -9,7 +9,7 @@ import {
   getStockAlertCounts,
   getItemsNeedingRestock,
 } from '../core/utils/itemStatus.ts';
-import { aggregateStockValuation } from '../components/Reports/utils/reportAggregations.ts';
+import { aggregateStockValuation } from '../core/reports/reportAggregations.ts';
 import { InventoryItem } from '../models/item.ts';
 
 describe('Unified Low Stock & Restock Alert Invariants', () => {

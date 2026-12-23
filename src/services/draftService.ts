@@ -1,7 +1,6 @@
 import { Party } from '../models/party.ts';
 import { InvoiceType, PaymentSplit } from '../models/invoice.ts';
-import { GridRow } from '../components/Invoicing/TableGridInvoiceModal.tsx';
-import { PurchaseGridRow } from '../components/Purchases/components/PurchaseLineItemsGrid.tsx';
+import type { GridRow, PurchaseGridRow } from '../models/documentGrid.ts';
 import { ItcEligibility } from '../models/purchase.ts';
 
 export interface InvoiceDraft {

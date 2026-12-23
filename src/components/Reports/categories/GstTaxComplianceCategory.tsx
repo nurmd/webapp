@@ -6,7 +6,7 @@ import { CompanyProfile } from '../../../models/company.ts';
 import { formatINR, formatDate } from '../../../core/utils/formatters.ts';
 import { downloadGstr1JsonFile } from '../../../core/gst/gstrExport.ts';
 import { exportReportToCsv, printReportDocument, ReportPdfConfig } from '../utils/reportExportUtils.ts';
-import { aggregateGstr3b } from '../utils/reportAggregations.ts';
+import { aggregateGstr3b } from '../../../core/reports/reportAggregations.ts';
 import { Download, FileSpreadsheet, ShieldCheck, Printer } from 'lucide-react';
 
 interface GstTaxComplianceCategoryProps {

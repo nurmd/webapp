@@ -7,7 +7,7 @@ import {
 import {
   aggregateStockValuation,
   computeTradingProfitAndStockSummary,
-} from '../components/Reports/utils/reportAggregations.ts';
+} from '../core/reports/reportAggregations.ts';
 import type { InventoryItem } from '../models/item.ts';
 
 describe('Canonical Stock Valuation Consistency (Phase 3)', () => {

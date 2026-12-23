@@ -7,7 +7,7 @@ import {
   aggregateExpenseCategories,
   ExpenseCategorySummary,
   ExpenseAggregationsResult,
-} from '../utils/reportAggregations.ts';
+} from '../../../core/reports/reportAggregations.ts';
 import { exportReportToCsv, printReportDocument, ReportPdfConfig } from '../utils/reportExportUtils.ts';
 import { Wallet, Landmark, ShieldCheck } from 'lucide-react';
 

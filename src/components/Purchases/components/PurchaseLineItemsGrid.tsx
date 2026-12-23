@@ -1,10 +1,8 @@
 import React from 'react';
-import {
-  DocumentLineItemsGrid,
-  DocumentGridRow,
-} from '../../Common/Billing/DocumentLineItemsGrid.tsx';
+import { DocumentLineItemsGrid } from '../../Common/Billing/DocumentLineItemsGrid.tsx';
+import type { PurchaseGridRow } from '../../../models/documentGrid.ts';
 
-export type PurchaseGridRow = DocumentGridRow;
+export type { PurchaseGridRow };
 
 export interface PurchaseLineItemsGridProps {
   rows: PurchaseGridRow[];

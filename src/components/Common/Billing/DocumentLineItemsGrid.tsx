@@ -1,36 +1,11 @@
 import React from 'react';
 import { formatINR, formatQuantity } from '../../../core/utils/formatters.ts';
-import type { ItemPriceMode } from '../../../models/item.ts';
+import type { DocumentGridRow } from '../../../models/documentGrid.ts';
 import type { InvoiceItemEntry } from '../../../models/invoice.ts';
 import type { PurchaseItemEntry } from '../../../models/purchase.ts';
 import { inclusiveFromExclusive } from '../../../core/gst/calculator.ts';
 
-export interface DocumentGridRow {
-  id?: string;
-  itemId: string;
-  name: string;
-  description?: string;
-  hsnSacCode: string;
-  quantity: number;
-  unit: string;
-  subUnit?: string;
-  subUnitQuantity?: number;
-  priceTier?: 'RETAIL' | 'SEMI_WHOLESALE' | 'WHOLESALE';
-  unitPrice: number;
-  unitPriceInclusive?: number;
-  priceMode?: ItemPriceMode;
-  mrp?: number;
-  discountPercent: number;
-  discountAmount?: number;
-  gstRate: number;
-  cessRate?: number;
-  totalAmount?: number;
-  purchasePrice?: number;
-  purchasePriceUnit?: string;
-  unitCost?: number;
-  lineCogs?: number;
-  lineProfit?: number;
-}
+export type { DocumentGridRow };
 
 export type DocumentLineItem = DocumentGridRow | InvoiceItemEntry | PurchaseItemEntry;
 

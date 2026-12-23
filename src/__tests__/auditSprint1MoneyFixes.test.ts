@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { computeCashBankSummary } from '../core/accounting/cashBankCalculator.ts';
 import { computeCashFlowStatement } from '../core/accounting/cashFlowCalculator.ts';
-import { aggregateGstr3b } from '../components/Reports/utils/reportAggregations.ts';
+import { aggregateGstr3b } from '../core/reports/reportAggregations.ts';
 import { buildPartyPassbook, computePartyLiveBalance } from '../components/Parties/partyPassbook.ts';
 import { BankAccount, CashBankTransaction } from '../models/bankAccount.ts';
 import { Invoice } from '../models/invoice.ts';

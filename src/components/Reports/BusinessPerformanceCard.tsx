@@ -20,8 +20,8 @@ import { DateFilterModal } from '../Common/DateFilterModal.tsx';
 import type {
   TradingProfitAndStockSummary,
   PerformanceTimeSeriesResult,
-} from './utils/reportAggregations.ts';
-import { computePerformanceTimeSeries } from './utils/reportAggregations.ts';
+} from '../../core/reports/reportAggregations.ts';
+import { computePerformanceTimeSeries } from '../../core/reports/reportAggregations.ts';
 import { Invoice } from '../../models/invoice.ts';
 import { PurchaseBill } from '../../models/purchase.ts';
 import { Expense } from '../../models/expense.ts';

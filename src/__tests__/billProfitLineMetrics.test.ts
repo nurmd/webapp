@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   calculateInvoiceLineProfit,
   calculateBillProfit,
-} from '../components/Reports/utils/reportAggregations.ts';
+} from '../core/reports/reportAggregations.ts';
 import type { InventoryItem } from '../models/item.ts';
 import type { Invoice } from '../models/invoice.ts';
 

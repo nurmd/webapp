@@ -8,7 +8,7 @@ import {
   calculateInvoiceLineProfit,
   aggregateItemWiseSales,
   ItemWiseSalesSummary,
-} from '../utils/reportAggregations.ts';
+} from '../../../core/reports/reportAggregations.ts';
 import { round2 } from '../../../core/gst/pricing.ts';
 import { exportReportToCsv, printReportDocument, ReportPdfConfig } from '../utils/reportExportUtils.ts';
 import { ChevronDown, ChevronRight, ArrowUpDown } from 'lucide-react';

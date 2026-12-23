@@ -5,7 +5,7 @@ import { SalesRevenueCategory } from '../components/Reports/categories/SalesReve
 import {
   aggregateItemWiseSales,
   computeTradingProfitAndStockSummary,
-} from '../components/Reports/utils/reportAggregations.ts';
+} from '../core/reports/reportAggregations.ts';
 import type { CompanyProfile } from '../models/company.ts';
 import type { InventoryItem } from '../models/item.ts';
 import type { Invoice } from '../models/invoice.ts';

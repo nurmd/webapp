@@ -6,7 +6,7 @@ import { isItemNeedingRestock, isItemActive } from '../../../core/utils/itemStat
 import {
   aggregateStockValuation,
   StockValuationSummary,
-} from '../utils/reportAggregations.ts';
+} from '../../../core/reports/reportAggregations.ts';
 import { computeCanonicalStockValuation, computeItemStockValuation } from '../../../core/inventory/stockValuation.ts';
 import { round2 } from '../../../core/gst/pricing.ts';
 import { convertQuantityFromBase } from '../../../core/inventory/stockEngine.ts';

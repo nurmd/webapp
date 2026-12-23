@@ -6,7 +6,7 @@ import type { InventoryItem } from '../../models/item.ts';
 import type { Party } from '../../models/party.ts';
 import type { LoanAccount } from '../../models/loan.ts';
 import { computeCashBankSummary } from './cashBankCalculator.ts';
-import { aggregateStockValuation, computeTradingProfitAndStockSummary, aggregateGstr3b } from '../../components/Reports/utils/reportAggregations.ts';
+import { aggregateStockValuation, computeTradingProfitAndStockSummary, aggregateGstr3b } from '../reports/reportAggregations.ts';
 import { toPaise, fromPaise, addPaise, subPaise, absPaise } from '../money.ts';
 import { readPaiseOr } from './paisePersistence.ts';
 import { todayLocalISODate } from '../utils/localDate.ts';

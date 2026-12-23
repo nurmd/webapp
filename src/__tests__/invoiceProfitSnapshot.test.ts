@@ -4,7 +4,7 @@ import {
   calculateBillProfit,
   calculateInvoiceLineProfit,
   aggregateItemWiseSales,
-} from '../components/Reports/utils/reportAggregations.ts';
+} from '../core/reports/reportAggregations.ts';
 import { calculateReturnLineEntries } from '../core/returns/returnEngine.ts';
 import type { InventoryItem } from '../models/item.ts';
 import type { Invoice } from '../models/invoice.ts';

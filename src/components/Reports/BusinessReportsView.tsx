@@ -71,7 +71,7 @@ import { DaybookView } from './DaybookView.tsx';
 import {
   computeTradingProfitAndStockSummary,
   aggregateStockValuation,
-} from './utils/reportAggregations.ts';
+} from '../../core/reports/reportAggregations.ts';
 import { computeCashBankSummary } from '../../core/accounting/cashBankCalculator.ts';
 import { computeAgingBreakdown } from '../../core/accounting/aging.ts';
 

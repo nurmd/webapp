@@ -6,7 +6,7 @@ import {
   aggregateExpenseCategories,
   aggregateGstr3b,
   ALL_EXPENSE_CATEGORIES,
-} from '../components/Reports/utils/reportAggregations.ts';
+} from '../core/reports/reportAggregations.ts';
 import {
   getAgingBucket,
   getOverdueDays,
