@@ -2846,4 +2846,193 @@ describe('Payment Voucher & Invoice/Bill Link Spec Test Suite', () => {
     expect(voucherEntry!.amount).toBe(4500);
     expect(voucherEntry!.type).toBe('PARTY_PAYMENT');
   });
+
+  it('editing ONLY the bank account on a PAYMENT_IN voucher preserves paymentAllocations, invoice PAID status, splits, party balance, and bank balances', () => {
+    const cust = { ...sampleCustomer, id: 'CUST-EDIT-BANK', name: 'Bank Edit Customer', currentBalance: 0 };
+    db.saveParty(cust);
+    db.saveBankAccount({
+      id: 'BANK-HDFC',
+      accountName: 'HDFC Bank',
+      accountType: 'BANK',
+      openingBalance: 5000,
+      isDefault: true,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    });
+    db.saveBankAccount({
+      id: 'BANK-ICICI',
+      accountName: 'ICICI Bank',
+      accountType: 'BANK',
+      openingBalance: 2000,
+      isDefault: false,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    });
+
+    const inv = makeInvoice('INV-EDIT-BANK', 'INV-EB-001', '2026-09-01', 1000, 0);
+    inv.partyId = cust.id;
+    inv.partyName = cust.name;
+    db.saveInvoice(inv);
+
+    const receipt = createPaymentReceiptVoucher({
+      receiptNumber: 'RCP-EB-001',
+      date: '2026-09-02',
+      customerName: cust.name,
+      customerId: cust.id,
+      amount: 1000,
+      paymentMode: 'UPI',
+      bankAccountId: 'BANK-HDFC',
+      bankAccountName: 'HDFC Bank',
+      narration: 'Full payment via HDFC',
+    });
+    receipt.partyId = cust.id;
+    receipt.partyName = cust.name;
+    receipt.allocationMode = 'MANUAL';
+    receipt.paymentAllocations = [
+      {
+        documentType: 'INVOICE',
+        documentId: inv.id,
+        documentNumber: inv.invoiceNumber,
+        amount: 1000,
+        date: inv.date,
+      },
+    ];
+    db.savePaymentVoucher(receipt);
+
+    const paidInvBefore = db.getInvoices().find((i) => i.id === inv.id)!;
+    expect(paidInvBefore.paymentStatus).toBe('PAID');
+    expect(paidInvBefore.paidAmount).toBe(1000);
+    expect(paidInvBefore.balanceAmount).toBe(0);
+
+    // Edit ONLY the bank account (HDFC -> ICICI), keeping same id, amount, and paymentAllocations
+    const editedVoucher: Voucher = {
+      ...receipt,
+      entries: receipt.entries.map((e) =>
+        e.accountId === 'BANK-HDFC'
+          ? { ...e, accountId: 'BANK-ICICI', accountName: 'ICICI Bank' }
+          : e
+      ),
+    };
+    db.savePaymentVoucher(editedVoucher);
+
+    const savedVoucher = db.getVouchers().find((v) => v.id === receipt.id)!;
+    expect(savedVoucher.paymentAllocations).toHaveLength(1);
+    expect(savedVoucher.paymentAllocations![0]).toMatchObject({
+      documentId: inv.id,
+      amount: 1000,
+    });
+
+    const paidInvAfter = db.getInvoices().find((i) => i.id === inv.id)!;
+    expect(paidInvAfter.paymentStatus).toBe('PAID');
+    expect(paidInvAfter.paidAmount).toBe(1000);
+    expect(paidInvAfter.balanceAmount).toBe(0);
+    expect(paidInvAfter.paymentSplits?.reduce((s, x) => s + (x.mode !== 'CREDIT' ? x.amount : 0), 0)).toBe(1000);
+
+    const updatedCust = db.getParties().find((p) => p.id === cust.id)!;
+    expect(updatedCust.currentBalance).toBe(0);
+
+    const summary = computeCashBankSummary({
+      accounts: db.getBankAccounts(),
+      invoices: db.getInvoices(),
+      purchases: db.getPurchases(),
+      expenses: db.getExpenses(),
+      vouchers: db.getVouchers(),
+      transactions: db.getCashBankTransactions(),
+    });
+    const hdfc = summary.accountBalances['BANK-HDFC'];
+    const icici = summary.accountBalances['BANK-ICICI'];
+    expect(hdfc).toBe(5000);
+    expect(icici).toBe(3000);
+  });
+
+  it('editing ONLY the bank account on a PAYMENT_OUT voucher preserves paymentAllocations, purchase PAID status, party balance, and bank balances', () => {
+    const supp = { ...sampleSupplier, id: 'SUPP-EDIT-BANK', name: 'Bank Edit Supplier', currentBalance: 0 };
+    db.saveParty(supp);
+    db.saveBankAccount({
+      id: 'BANK-HDFC',
+      accountName: 'HDFC Bank',
+      accountType: 'BANK',
+      openingBalance: 5000,
+      isDefault: true,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    });
+    db.saveBankAccount({
+      id: 'BANK-ICICI',
+      accountName: 'ICICI Bank',
+      accountType: 'BANK',
+      openingBalance: 4000,
+      isDefault: false,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    });
+
+    const pur = makePurchase('PUR-EDIT-BANK', 'PUR-EB-001', '2026-09-01', 1000, 0);
+    pur.supplierId = supp.id;
+    pur.supplierName = supp.name;
+    db.savePurchase(pur);
+
+    const payment = createPaymentOutVoucher({
+      receiptNumber: 'PAY-EB-001',
+      date: '2026-09-02',
+      supplierName: supp.name,
+      supplierId: supp.id,
+      amount: 1000,
+      paymentMode: 'BANK',
+      bankAccountId: 'BANK-HDFC',
+      bankAccountName: 'HDFC Bank',
+      narration: 'Full payment via HDFC',
+    });
+    payment.partyId = supp.id;
+    payment.partyName = supp.name;
+    payment.allocationMode = 'MANUAL';
+    payment.paymentAllocations = [
+      {
+        documentType: 'PURCHASE',
+        documentId: pur.id,
+        documentNumber: pur.billNumber,
+        amount: 1000,
+        date: pur.date,
+      },
+    ];
+    db.savePaymentVoucher(payment);
+
+    const editedPayment: Voucher = {
+      ...payment,
+      entries: payment.entries.map((e) =>
+        e.accountId === 'BANK-HDFC'
+          ? { ...e, accountId: 'BANK-ICICI', accountName: 'ICICI Bank' }
+          : e
+      ),
+    };
+    db.savePaymentVoucher(editedPayment);
+
+    const savedVoucher = db.getVouchers().find((v) => v.id === payment.id)!;
+    expect(savedVoucher.paymentAllocations).toHaveLength(1);
+    expect(savedVoucher.paymentAllocations![0]).toMatchObject({
+      documentId: pur.id,
+      amount: 1000,
+    });
+
+    const paidPurAfter = db.getPurchases().find((p) => p.id === pur.id)!;
+    expect(paidPurAfter.paymentStatus).toBe('PAID');
+    expect(paidPurAfter.paidAmount).toBe(1000);
+    expect(paidPurAfter.balanceAmount).toBe(0);
+
+    const updatedSupp = db.getParties().find((p) => p.id === supp.id)!;
+    expect(updatedSupp.currentBalance).toBe(0);
+
+    const summary = computeCashBankSummary({
+      accounts: db.getBankAccounts(),
+      invoices: db.getInvoices(),
+      purchases: db.getPurchases(),
+      expenses: db.getExpenses(),
+      vouchers: db.getVouchers(),
+      transactions: db.getCashBankTransactions(),
+    });
+    const hdfc = summary.accountBalances['BANK-HDFC'];
+    const icici = summary.accountBalances['BANK-ICICI'];
+    expect(hdfc).toBe(5000);
+    expect(icici).toBe(3000);
+  });
 });

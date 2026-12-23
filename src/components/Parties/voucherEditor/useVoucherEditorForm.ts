@@ -46,7 +46,12 @@ export function useVoucherEditorForm({
   const [editSplitBank, setEditSplitBank] = useState('');
   const [editDiscount, setEditDiscount] = useState('');
   const [editNotes, setEditNotes] = useState('');
-  const [editType, setEditType] = useState<'IN' | 'OUT'>('IN');
+  const [editType, setEditType] = useState<'IN' | 'OUT'>(() =>
+    editingLedgerEntry?.type === 'PAYMENT_OUT' ||
+    editingLedgerEntry?.rawVoucher?.voucherType === 'PAYMENT'
+      ? 'OUT'
+      : 'IN'
+  );
   const [editOpeningType, setEditOpeningType] = useState<'RECEIVABLE' | 'PAYABLE'>('RECEIVABLE');
 
   const allBankAccounts = bankAccounts || storeBankAccounts;

@@ -1381,4 +1381,280 @@ describe('VoucherEditorModal Component-Level Verification', () => {
     expect(savedVoucher.allocationMode).toBe('AUTO_FIFO');
     expect(savedVoucher.paymentAllocations).toHaveLength(2);
   });
+
+  it('editing ONLY the bank account on a PAYMENT_IN voucher in VoucherEditorModal preserves paymentAllocations and invoice PAID status', () => {
+    const alertMock = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    db.saveBankAccount({
+      id: 'BANK-HDFC',
+      accountName: 'HDFC Bank',
+      accountType: 'BANK',
+      openingBalance: 5000,
+      isDefault: true,
+      createdAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+    });
+    db.saveBankAccount({
+      id: 'BANK-ICICI',
+      accountName: 'ICICI Bank',
+      accountType: 'BANK',
+      openingBalance: 2000,
+      isDefault: false,
+      createdAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+    });
+
+    const inv: Invoice = {
+      id: 'INV-VEM-EB',
+      invoiceNumber: 'INV-EB-100',
+      invoiceType: 'B2B',
+      date: '2026-10-01',
+      partyId: sampleCustomer.id,
+      partyName: sampleCustomer.name,
+      partyAddress: 'Mumbai',
+      partyStateCode: '27',
+      placeOfSupplyStateCode: '27',
+      isIntraState: true,
+      items: [],
+      totalGrossAmount: 1000,
+      totalDiscount: 0,
+      totalTaxableAmount: 1000,
+      totalCgst: 0,
+      totalSgst: 0,
+      totalIgst: 0,
+      totalCess: 0,
+      totalTax: 0,
+      roundOff: 0,
+      grandTotal: 1000,
+      paidAmount: 0,
+      balanceAmount: 1000,
+      paymentStatus: 'UNPAID',
+      paymentMode: 'CREDIT',
+      amountInWords: 'Rupees One Thousand Only',
+      createdAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+    };
+    db.saveInvoice(inv);
+
+    const receiptVoucher: Voucher = {
+      id: 'VCH-EB-IN',
+      voucherNumber: 'RCP-EB-100',
+      voucherType: 'RECEIPT',
+      date: '2026-10-02',
+      partyId: sampleCustomer.id,
+      partyName: sampleCustomer.name,
+      totalAmount: 1000,
+      narration: 'Payment via HDFC',
+      allocationMode: 'MANUAL',
+      paymentAllocations: [
+        {
+          documentType: 'INVOICE',
+          documentId: inv.id,
+          documentNumber: inv.invoiceNumber,
+          amount: 1000,
+          date: inv.date,
+        },
+      ],
+      entries: [
+        { accountId: 'BANK-HDFC', accountName: 'HDFC Bank', debit: 1000, credit: 0 },
+        { accountId: sampleCustomer.id, accountName: sampleCustomer.name, debit: 0, credit: 1000 },
+      ],
+      createdAt: '2026-10-02T00:00:00.000Z',
+    };
+    db.savePaymentVoucher(receiptVoucher);
+
+    const ledgerEntry = {
+      id: receiptVoucher.id,
+      date: receiptVoucher.date,
+      docNumber: receiptVoucher.voucherNumber,
+      type: 'PAYMENT_IN' as const,
+      description: receiptVoucher.narration,
+      debit: 0,
+      credit: 1000,
+      runningBalance: 0,
+      paymentMode: 'UPI',
+      status: 'PAID',
+      rawVoucher: db.getVouchers().find((v) => v.id === receiptVoucher.id)!,
+    };
+
+    act(() => {
+      root!.render(
+        <VoucherEditorModal
+          party={db.getParties().find((p) => p.id === sampleCustomer.id)!}
+          company={sampleCompany}
+          editingLedgerEntry={ledgerEntry as any}
+          initialEditing={true}
+          onClose={() => {}}
+          onRefresh={() => {}}
+        />
+      );
+    });
+
+    const bankSelect = Array.from(container!.querySelectorAll('select')).find((s) =>
+      Array.from(s.options).some((o) => o.value === 'BANK-ICICI')
+    ) as HTMLSelectElement;
+    expect(bankSelect).toBeDefined();
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(bankSelect, 'BANK-ICICI');
+      bankSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    const form = container!.querySelector('form')!;
+    act(() => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(alertMock).not.toHaveBeenCalled();
+    const updatedVoucher = db.getVouchers().find((v) => v.id === receiptVoucher.id)!;
+    expect(updatedVoucher.paymentAllocations).toHaveLength(1);
+    expect(updatedVoucher.paymentAllocations![0]).toMatchObject({ documentId: inv.id, amount: 1000 });
+    const updatedInv = db.getInvoices().find((i) => i.id === inv.id)!;
+    expect(updatedInv.paymentStatus).toBe('PAID');
+    expect(updatedInv.paidAmount).toBe(1000);
+    expect(updatedInv.balanceAmount).toBe(0);
+  });
+
+  it('editing ONLY the bank account on a PAYMENT_OUT voucher in VoucherEditorModal preserves paymentAllocations and purchase PAID status', () => {
+    const alertMock = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    const supplier: Party = {
+      id: 'PTY-SUPP-EB',
+      name: 'Supplier Edit Bank',
+      type: 'SUPPLIER',
+      phone: '9876543211',
+      stateCode: '27',
+      billingAddress: 'Mumbai',
+      currentBalance: 0,
+      createdAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+    };
+    db.saveParty(supplier);
+    db.saveBankAccount({
+      id: 'BANK-HDFC',
+      accountName: 'HDFC Bank',
+      accountType: 'BANK',
+      openingBalance: 5000,
+      isDefault: true,
+      createdAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+    });
+    db.saveBankAccount({
+      id: 'BANK-ICICI',
+      accountName: 'ICICI Bank',
+      accountType: 'BANK',
+      openingBalance: 4000,
+      isDefault: false,
+      createdAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+    });
+
+    db.savePurchase({
+      id: 'PUR-VEM-EB',
+      billNumber: 'PUR-EB-100',
+      purchaseType: 'BILL',
+      date: '2026-10-01',
+      supplierId: supplier.id,
+      supplierName: supplier.name,
+      supplierAddress: 'Mumbai',
+      supplierStateCode: '27',
+      placeOfSupplyStateCode: '27',
+      isIntraState: true,
+      items: [],
+      itcEligibility: 'ALL_OTHER_ITC',
+      isRcm: false,
+      totalGrossAmount: 1000,
+      totalDiscount: 0,
+      totalTaxableAmount: 1000,
+      totalCgst: 0,
+      totalSgst: 0,
+      totalIgst: 0,
+      totalCess: 0,
+      totalTax: 0,
+      roundOff: 0,
+      grandTotal: 1000,
+      paidAmount: 0,
+      balanceAmount: 1000,
+      paymentStatus: 'UNPAID',
+      paymentMode: 'CREDIT',
+      createdAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+    });
+
+    const payVoucher: Voucher = {
+      id: 'VCH-EB-OUT',
+      voucherNumber: 'PAY-EB-100',
+      voucherType: 'PAYMENT',
+      date: '2026-10-02',
+      partyId: supplier.id,
+      partyName: supplier.name,
+      totalAmount: 1000,
+      narration: 'Payment via HDFC',
+      allocationMode: 'MANUAL',
+      paymentAllocations: [
+        {
+          documentType: 'PURCHASE',
+          documentId: 'PUR-VEM-EB',
+          documentNumber: 'PUR-EB-100',
+          amount: 1000,
+          date: '2026-10-01',
+        },
+      ],
+      entries: [
+        { accountId: supplier.id, accountName: supplier.name, debit: 1000, credit: 0 },
+        { accountId: 'BANK-HDFC', accountName: 'HDFC Bank', debit: 0, credit: 1000 },
+      ],
+      createdAt: '2026-10-02T00:00:00.000Z',
+    };
+    db.savePaymentVoucher(payVoucher);
+
+    const ledgerEntry = {
+      id: payVoucher.id,
+      date: payVoucher.date,
+      docNumber: payVoucher.voucherNumber,
+      type: 'PAYMENT_OUT' as const,
+      description: payVoucher.narration,
+      debit: 1000,
+      credit: 0,
+      runningBalance: 0,
+      paymentMode: 'BANK',
+      status: 'PAID',
+      rawVoucher: db.getVouchers().find((v) => v.id === payVoucher.id)!,
+    };
+
+    act(() => {
+      root!.render(
+        <VoucherEditorModal
+          party={db.getParties().find((p) => p.id === supplier.id)!}
+          company={sampleCompany}
+          editingLedgerEntry={ledgerEntry as any}
+          initialEditing={true}
+          onClose={() => {}}
+          onRefresh={() => {}}
+        />
+      );
+    });
+
+    const bankSelect = Array.from(container!.querySelectorAll('select')).find((s) =>
+      Array.from(s.options).some((o) => o.value === 'BANK-ICICI')
+    ) as HTMLSelectElement;
+    expect(bankSelect).toBeDefined();
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(bankSelect, 'BANK-ICICI');
+      bankSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    const form = container!.querySelector('form')!;
+    act(() => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(alertMock).not.toHaveBeenCalled();
+    const updatedVoucher = db.getVouchers().find((v) => v.id === payVoucher.id)!;
+    expect(updatedVoucher.paymentAllocations).toHaveLength(1);
+    expect(updatedVoucher.paymentAllocations![0]).toMatchObject({ documentId: 'PUR-VEM-EB', amount: 1000 });
+    const updatedPur = db.getPurchases().find((p) => p.id === 'PUR-VEM-EB')!;
+    expect(updatedPur.paymentStatus).toBe('PAID');
+    expect(updatedPur.paidAmount).toBe(1000);
+    expect(updatedPur.balanceAmount).toBe(0);
+  });
 });

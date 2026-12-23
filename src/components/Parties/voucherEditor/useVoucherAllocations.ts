@@ -88,14 +88,28 @@ export function useVoucherAllocations({
   }, [resetAllocations]);
 
   const prevEditTypeRef = useRef(editType);
+  const prevEntryIdRef = useRef(editingLedgerEntry?.id);
   useEffect(() => {
+    if (prevEntryIdRef.current !== editingLedgerEntry?.id) {
+      prevEntryIdRef.current = editingLedgerEntry?.id;
+      prevEditTypeRef.current = editType;
+      return;
+    }
     if (prevEditTypeRef.current !== editType) {
       prevEditTypeRef.current = editType;
+      const entryType =
+        editingLedgerEntry?.type === 'PAYMENT_OUT' ||
+        editingLedgerEntry?.rawVoucher?.voucherType === 'PAYMENT'
+          ? 'OUT'
+          : 'IN';
+      if (editingLedgerEntry?.rawVoucher && editType === entryType) {
+        return;
+      }
       setAllocationsMap({});
       setAllocationModeState('UNALLOCATED');
       setIsManualAllocation(false);
     }
-  }, [editType]);
+  }, [editType, editingLedgerEntry]);
 
   const resolvedParties = useMemo(() => {
     const list = parties && parties.length > 0 ? [...parties] : storeParties;
