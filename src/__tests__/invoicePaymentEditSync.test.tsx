@@ -77,7 +77,7 @@ import { Invoice } from '../models/invoice.ts';
 import { Voucher } from '../core/accounting/voucherTypes.ts';
 import { createPaymentReceiptVoucher } from '../core/accounting/ledger.ts';
 import { TableGridInvoiceModal, hasInvoicePaymentChanged } from '../components/Invoicing/TableGridInvoiceModal.tsx';
-import { reconcileInvoiceSourceVoucher } from '../App.tsx';
+import { reconcileInvoiceSourceVoucher } from '../hooks/useInvoiceActions.ts';
 
 const sampleCompany: CompanyProfile = {
   id: 'CMP-01',
