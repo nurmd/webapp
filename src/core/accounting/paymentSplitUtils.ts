@@ -3,6 +3,7 @@ import type { PurchaseBill } from '../../models/purchase.ts';
 import type { BankAccount } from '../../models/bankAccount.ts';
 import { toPaise, fromPaise, addPaise, subPaise, clampPaise } from '../money.ts';
 import { readPaiseOr } from './paisePersistence.ts';
+import { fromPaymentSplits, deriveInvoiceTenderFields } from './splitTenderEngine.ts';
 
 export const BANK_TENDER_MODES = new Set([
   'UPI',
@@ -465,31 +466,61 @@ export function derivePaymentSettlement(doc: {
     };
   }
 
-  // 1. Calculate raw total paid from explicit payment splits if present
-  let rawPaidPaise: number;
-  let splits = doc.paymentSplits && doc.paymentSplits.length > 0
-    ? doc.paymentSplits.map((s) => ({ ...s }))
-    : undefined;
+  // 1. Resolve structured splits first; parse notes ONLY when no structured paymentSplits exist (legacy fallback)
+  let resolvedInputSplits: PaymentSplit[] | undefined =
+    doc.paymentSplits && doc.paymentSplits.length > 0
+      ? doc.paymentSplits.map((s) => ({ ...s }))
+      : undefined;
 
-  // If no structured splits, but notes contain split breakdown, parse them
-  if ((!splits || splits.length === 0) && doc.notes) {
+  if ((!resolvedInputSplits || resolvedInputSplits.length === 0) && doc.notes) {
     const fromNotes = parseSplitsFromNotes(doc.notes, {
       bankAccountId: doc.bankAccountId,
       bankAccountName: doc.bankAccountName,
     });
     if (fromNotes.length > 0) {
-      splits = fromNotes;
+      resolvedInputSplits = fromNotes;
     }
   }
 
-  if (splits && splits.length > 0) {
-    const nonCreditSplits = splits.filter((s) => (s.mode || '').toUpperCase() !== 'CREDIT');
-    rawPaidPaise = nonCreditSplits.reduce(
-      (sum, s) => addPaise(sum, toPaise(Number(s.amount) || 0)),
-      0
+  const accountsForResolution: BankAccount[] =
+    doc.bankAccounts && doc.bankAccounts.length > 0
+      ? doc.bankAccounts
+      : doc.bankAccountId && doc.bankAccountId !== 'ACC_CASH'
+      ? [
+          {
+            id: doc.bankAccountId,
+            accountName: doc.bankAccountName || 'Bank Account',
+            accountType: 'BANK',
+            openingBalance: 0,
+            isDefault: true,
+            createdAt: '',
+            updatedAt: '',
+          },
+        ]
+      : [];
+
+  let paidAmount: number;
+  let balanceAmount: number;
+  let paymentStatus: PaymentStatus;
+  let paymentMode: PaymentMode;
+  let splits: PaymentSplit[] | undefined;
+
+  if (resolvedInputSplits && resolvedInputSplits.length > 0) {
+    // 2. Delegate allocation math, clamping, status, mode, and residual CREDIT line to splitTenderEngine
+    const draft = fromPaymentSplits(resolvedInputSplits, grandTotalPaise);
+    const derived = deriveInvoiceTenderFields(draft);
+
+    paidAmount = derived.paidAmount;
+    balanceAmount = derived.balanceAmount;
+    paymentStatus = grandTotalPaise <= 0 ? 'PAID' : derived.paymentStatus;
+    paymentMode = derived.paymentMode;
+    splits = derived.paymentSplits.map(({ amountPaise: _ap, ...rest }) =>
+      resolveSplitAccount(rest, accountsForResolution)
     );
   } else {
+    // 3. No structured splits or split notes: derive from scalar paidAmount / paymentStatus / balanceAmount
     const modeUpper = (doc.paymentMode || '').toUpperCase();
+    let rawPaidPaise: number;
     if (typeof doc.paidAmount === 'number' && readPaiseOr(doc, 'paidAmount') > 0) {
       rawPaidPaise = readPaiseOr(doc, 'paidAmount');
     } else if (doc.paymentStatus === 'UNPAID' || (modeUpper === 'CREDIT' && doc.paymentStatus !== 'PARTIAL')) {
@@ -503,127 +534,66 @@ export function derivePaymentSettlement(doc: {
     } else {
       rawPaidPaise = grandTotalPaise;
     }
-  }
 
-  // 2. Strict mathematical invariants:
-  // Clamp overpayment: paid cannot exceed grandTotal; balance is grandTotal - paid
-  const paidPaise = clampPaise(rawPaidPaise, 0, grandTotalPaise);
-  const balancePaise = subPaise(grandTotalPaise, paidPaise);
-
-  // 3. Centralized Payment Status:
-  // - PAID when totalPaid >= grandTotal
-  // - PARTIAL when 0 < totalPaid < grandTotal
-  // - UNPAID when totalPaid <= 0, including CREDIT-only
-  let paymentStatus: PaymentStatus;
-  if (grandTotalPaise <= 0) {
-    paymentStatus = 'PAID';
-  } else if (paidPaise >= grandTotalPaise) {
-    paymentStatus = 'PAID';
-  } else if (paidPaise > 0) {
-    paymentStatus = 'PARTIAL';
-  } else {
-    paymentStatus = 'UNPAID';
-  }
-
-  // 4. Centralized Payment Mode:
-  let paymentMode: PaymentMode;
-  if (splits && splits.length > 0) {
-    const activeNonCredit = splits.filter(
-      (s) => (s.mode || '').toUpperCase() !== 'CREDIT' && toPaise(Number(s.amount) || 0) > 0
-    );
-    if (paymentStatus === 'UNPAID' || activeNonCredit.length === 0) {
-      paymentMode = 'CREDIT';
-    } else if (activeNonCredit.length === 1 && balancePaise <= 1) {
-      paymentMode = activeNonCredit[0].mode;
-    } else {
-      paymentMode = 'SPLIT';
-    }
-
-    // Normalize splits amounts to match clamped paidAmount and balanceAmount
-    let remainingPaidToAllocatePaise = paidPaise;
-    splits = splits.map((s) => {
-      if ((s.mode || '').toUpperCase() === 'CREDIT') {
-        return { ...s, amount: fromPaise(balancePaise) };
-      }
-      const sAmt = Number(s.amount) || 0;
-      const allocatedPaise = Math.min(toPaise(sAmt), remainingPaidToAllocatePaise);
-      remainingPaidToAllocatePaise = subPaise(remainingPaidToAllocatePaise, allocatedPaise);
-      return {
-        ...s,
-        amount: fromPaise(allocatedPaise),
-      };
-    });
-
-    // Ensure credit split is present if balanceAmount > 0
-    if (balancePaise > 0 && !splits.some((s) => (s.mode || '').toUpperCase() === 'CREDIT')) {
-      splits.push({
-        id: `split-bal-${Date.now()}`,
-        mode: 'CREDIT',
-        amount: fromPaise(balancePaise),
-      });
-    }
-  } else {
-    if (paymentStatus === 'UNPAID') {
-      paymentMode = 'CREDIT';
-    } else if (balancePaise > 0 && paidPaise > 0) {
-      paymentMode = doc.paymentMode === 'CREDIT' ? 'SPLIT' : doc.paymentMode || 'SPLIT';
-    } else {
-      paymentMode = doc.paymentMode && doc.paymentMode !== 'CREDIT' ? doc.paymentMode : 'CASH';
-    }
+    const paidPaise = clampPaise(rawPaidPaise, 0, grandTotalPaise);
+    const balancePaise = subPaise(grandTotalPaise, paidPaise);
 
     if (paidPaise > 0) {
-      const isCash = paymentMode === 'CASH';
-      const mainSplit: PaymentSplit = {
-        id: 'split-1',
-        mode: paymentMode === 'SPLIT' ? 'CASH' : paymentMode,
-        amount: fromPaise(paidPaise),
-        accountId: isCash ? 'ACC_CASH' : doc.bankAccountId,
-        accountName: isCash ? 'Cash-in-hand' : doc.bankAccountName,
-      };
-      splits = [mainSplit];
-      if (balancePaise > 0) {
-        splits.push({
-          id: `split-bal-${Date.now()}`,
-          mode: 'CREDIT',
-          amount: fromPaise(balancePaise),
-        });
-      }
+      const singleMode: PaymentMode =
+        doc.paymentMode && doc.paymentMode !== 'CREDIT' && doc.paymentMode !== 'SPLIT'
+          ? doc.paymentMode
+          : 'CASH';
+      const draft = fromPaymentSplits(
+        [
+          {
+            id: 'split-1',
+            mode: singleMode,
+            amount: fromPaise(paidPaise),
+            amountPaise: paidPaise,
+            accountId: singleMode === 'CASH' ? 'ACC_CASH' : doc.bankAccountId,
+            accountName: singleMode === 'CASH' ? 'Cash-in-hand' : doc.bankAccountName,
+          },
+        ],
+        grandTotalPaise
+      );
+      const derived = deriveInvoiceTenderFields(draft);
+
+      paidAmount = derived.paidAmount;
+      balanceAmount = derived.balanceAmount;
+      paymentStatus = grandTotalPaise <= 0 ? 'PAID' : derived.paymentStatus;
+      paymentMode =
+        balancePaise > 0
+          ? (doc.paymentMode === 'CREDIT' ? 'SPLIT' : doc.paymentMode || 'SPLIT')
+          : derived.paymentMode;
+      splits = derived.paymentSplits.map(({ amountPaise: _ap, ...rest }) =>
+      resolveSplitAccount(rest, accountsForResolution)
+    );
+    } else {
+      paidAmount = 0;
+      balanceAmount = fromPaise(balancePaise);
+      paymentStatus = grandTotalPaise <= 0 ? 'PAID' : 'UNPAID';
+      paymentMode =
+        paymentStatus === 'UNPAID'
+          ? 'CREDIT'
+          : doc.paymentMode && doc.paymentMode !== 'CREDIT'
+          ? doc.paymentMode
+          : 'CASH';
+      splits = undefined;
     }
   }
 
-  // Enforce mode <-> account consistency on all resolved splits
-  if (splits && splits.length > 0) {
-    const accountsForResolution: BankAccount[] =
-      doc.bankAccounts && doc.bankAccounts.length > 0
-        ? doc.bankAccounts
-        : doc.bankAccountId && doc.bankAccountId !== 'ACC_CASH'
-        ? [
-            {
-              id: doc.bankAccountId,
-              accountName: doc.bankAccountName || 'Bank Account',
-              accountType: 'BANK',
-              openingBalance: 0,
-              isDefault: true,
-              createdAt: '',
-              updatedAt: '',
-            },
-          ]
-        : [];
-    splits = splits.map((s) => resolveSplitAccount(s, accountsForResolution));
-  }
-
-  // 5. Notes formatting for audit trail
+  // 4. Notes formatting for audit trail (output-only)
   let notes = doc.notes;
   if (splits && splits.length > 0 && (doc.paymentSplits || splits.length > 1 || notes?.includes('Split Payment'))) {
-    const splitNote = formatSplitNotes(splits, fromPaise(balancePaise));
+    const splitNote = formatSplitNotes(splits, balanceAmount);
     if (splitNote && (!notes || !notes.includes('Split Payment'))) {
       notes = notes ? `${notes} | ${splitNote}` : splitNote;
     }
   }
 
   return {
-    paidAmount: fromPaise(paidPaise),
-    balanceAmount: fromPaise(balancePaise),
+    paidAmount,
+    balanceAmount,
     paymentStatus,
     paymentMode,
     paymentSplits: splits,

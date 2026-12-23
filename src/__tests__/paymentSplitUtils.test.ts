@@ -213,5 +213,86 @@ describe('Suite 4: Multi-Tender Splits & Parsing', () => {
       expect(parsed.length).toBe(2);
       expect(parsed.find((s) => s.mode === 'CREDIT_NOTE')?.amount).toBe(720);
     });
+
+    it('structured paymentSplits win over conflicting legacy notes', () => {
+      const res = derivePaymentSettlement({
+        grandTotal: 1000,
+        paymentSplits: [
+          { id: 's1', mode: 'UPI', amount: 1000, accountId: 'ACC_BANK', accountName: 'HDFC' },
+        ],
+        notes: 'Split Payment — Cash ₹400, Credit ₹600.00',
+      });
+      expect(res.paidAmount).toBe(1000);
+      expect(res.balanceAmount).toBe(0);
+      expect(res.paymentStatus).toBe('PAID');
+      expect(res.paymentMode).toBe('UPI');
+      expect(res.paymentSplits?.filter((s) => s.mode !== 'CREDIT').reduce((a, s) => a + s.amount, 0)).toBe(1000);
+    });
+
+    it('notes-only legacy document still parses correctly', () => {
+      const res = derivePaymentSettlement({
+        grandTotal: 1000,
+        notes: 'Split Payment — Cash ₹300, UPI ₹200, Credit ₹500.00',
+      });
+      expect(res.paidAmount).toBe(500);
+      expect(res.balanceAmount).toBe(500);
+      expect(res.paymentStatus).toBe('PARTIAL');
+      expect(res.paymentMode).toBe('SPLIT');
+      expect(res.paymentSplits?.find((s) => s.mode === 'CASH')?.amount).toBe(300);
+      expect(res.paymentSplits?.find((s) => s.mode === 'UPI')?.amount).toBe(200);
+      expect(res.paymentSplits?.find((s) => s.mode === 'CREDIT')?.amount).toBe(500);
+    });
+
+    it('split + credit: realized splits sum to paidAmount and single CREDIT residual equals balanceAmount', () => {
+      const res = derivePaymentSettlement({
+        grandTotal: 1000,
+        paymentSplits: [
+          { id: 's1', mode: 'CASH', amount: 250 },
+          { id: 's2', mode: 'UPI', amount: 350 },
+        ],
+      });
+      expect(res.paidAmount).toBe(600);
+      expect(res.balanceAmount).toBe(400);
+      expect(res.paymentStatus).toBe('PARTIAL');
+      expect(res.paymentMode).toBe('SPLIT');
+      const realizedSum = res.paymentSplits!.filter((s) => s.mode !== 'CREDIT').reduce((a, s) => a + s.amount, 0);
+      const creditLines = res.paymentSplits!.filter((s) => s.mode === 'CREDIT');
+      expect(realizedSum).toBe(600);
+      expect(creditLines).toHaveLength(1);
+      expect(creditLines[0].amount).toBe(400);
+    });
+
+    it('overpayment clamps paidAmount and realized splits to grandTotal', () => {
+      const res = derivePaymentSettlement({
+        grandTotal: 1000,
+        paymentSplits: [
+          { id: 's1', mode: 'UPI', amount: 400 },
+          { id: 's2', mode: 'CASH', amount: 800 },
+        ],
+      });
+      expect(res.paidAmount).toBe(1000);
+      expect(res.balanceAmount).toBe(0);
+      expect(res.paymentStatus).toBe('PAID');
+      const realizedSum = res.paymentSplits!.filter((s) => s.mode !== 'CREDIT').reduce((a, s) => a + s.amount, 0);
+      expect(realizedSum).toBe(1000);
+      expect(res.paymentSplits!.filter((s) => s.mode === 'CREDIT')).toHaveLength(0);
+    });
+
+    it('explicit Credit/Unpaid path remains unchanged and strips generated split notes', () => {
+      const res = derivePaymentSettlement({
+        grandTotal: 1000,
+        paymentMode: 'CREDIT',
+        paymentStatus: 'UNPAID',
+        paidAmount: 0,
+        paymentSplits: [{ id: 'stale', mode: 'CASH', amount: 500 }],
+        notes: 'Split Payment — Cash ₹500, Credit ₹500.00',
+      });
+      expect(res.paidAmount).toBe(0);
+      expect(res.balanceAmount).toBe(1000);
+      expect(res.paymentStatus).toBe('UNPAID');
+      expect(res.paymentMode).toBe('CREDIT');
+      expect(res.paymentSplits).toEqual([{ id: 'split-credit', mode: 'CREDIT', amount: 1000 }]);
+      expect(res.notes).toBeUndefined();
+    });
   });
 });
