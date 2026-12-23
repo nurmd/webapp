@@ -3,11 +3,10 @@ import { PurchaseBill } from '../../models/purchase.ts';
 import { StockAdjustment, InventoryItem, UnitOfMeasurement } from '../../models/item.ts';
 import { pouch } from '../pouchdb.ts';
 import { auditTrail } from '../auditTrail.ts';
-import { getFinancialYear } from '../../core/utils/dateFilters.ts';
 import { createRcmJournalVoucher, createReversalVoucher } from '../../core/accounting/ledger.ts';
 import { derivePaymentSettlement } from '../../core/accounting/paymentSplitUtils.ts';
 import { attachPaiseFields } from '../../core/accounting/paisePersistence.ts';
-import { applyInvoiceProfitSnapshot } from '../../core/invoicing/invoiceProfitSnapshot.ts';
+import { prepareInvoiceForPosting } from '../../core/posting/invoicePostingPreparation.ts';
 import { Voucher, PaymentAllocationDocumentType } from '../../core/accounting/voucherTypes.ts';
 import {
   applyAllocations,
@@ -57,92 +56,16 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
       throw new Error(`Invoice number "${invoice.invoiceNumber}" is already in use by invoice for ${conflict.partyName}. Invoices must have unique numbers.`);
     }
 
-    // Enforce statutory financial year (e.g. 2026-27)
-    if (!invoice.financialYear) {
-      invoice.financialYear = getFinancialYear(invoice.date);
-    }
+    const { preparedInvoice, previousInvoice: prevInvoice, audit } = prepareInvoiceForPosting({
+      invoice,
+      existingInvoices: list,
+      bankAccounts: this.getBankAccounts(),
+      catalogItems: this.getItems(),
+      skipSettlementDerivation: options?.skipSettlementDerivation,
+    });
 
-    if (!options?.skipSettlementDerivation) {
-      if (invoice.invoiceType === 'CREDIT_NOTE') {
-        const parent = invoice.originalInvoiceId
-          ? list.find((i) => i.id === invoice.originalInvoiceId)
-          : null;
-
-        // If the link points to a different party, clear link fields so the document is honestly unlinked
-        if (
-          invoice.originalInvoiceId &&
-          parent &&
-          parent.partyId &&
-          invoice.partyId &&
-          parent.partyId !== invoice.partyId
-        ) {
-          invoice = {
-            ...invoice,
-            originalInvoiceId: undefined,
-            originalInvoiceNumber: undefined,
-            originalInvoiceDate: undefined,
-          };
-        }
-
-        const isSameParty =
-          parent && (!invoice.partyId || parent.partyId === invoice.partyId);
-        const isEligibleLinked = Boolean(parent && isSameParty);
-
-        if (isEligibleLinked) {
-          const hasSplitNote =
-            typeof invoice.notes === 'string' && /^\s*Split Payment\b/i.test(invoice.notes.trim());
-          invoice = {
-            ...invoice,
-            paidAmount: invoice.grandTotal,
-            balanceAmount: 0,
-            paymentStatus: 'PAID',
-            paymentMode: 'CASH',
-            paymentSplits: undefined,
-            notes: hasSplitNote ? undefined : invoice.notes,
-          };
-        } else {
-          invoice = {
-            ...invoice,
-            paidAmount: 0,
-            balanceAmount: invoice.grandTotal,
-            paymentStatus: 'UNPAID',
-            paymentMode: 'CREDIT',
-            paymentSplits: [
-              { id: 'split-credit', mode: 'CREDIT', amount: invoice.grandTotal },
-            ],
-          };
-        }
-      }
-
-      // Centralize payment status & tender breakdown derivation (invariant enforcement)
-      const settlement = derivePaymentSettlement({
-        grandTotal: invoice.grandTotal,
-        paymentMode: invoice.paymentMode,
-        paymentStatus: invoice.paymentStatus,
-        paidAmount: invoice.paidAmount,
-        balanceAmount: invoice.balanceAmount,
-        paymentSplits: invoice.paymentSplits,
-        notes: invoice.notes,
-        bankAccountId: invoice.bankAccountId,
-        bankAccountName: invoice.bankAccountName,
-        bankAccounts: this.getBankAccounts(),
-      });
-      invoice = {
-        ...invoice,
-        paidAmount: settlement.paidAmount,
-        balanceAmount: settlement.balanceAmount,
-        paymentStatus: settlement.paymentStatus,
-        paymentMode: settlement.paymentMode,
-        paymentSplits: settlement.paymentSplits,
-        notes: settlement.notes,
-      };
-    }
-
-    const idx = list.findIndex((inv) => inv.id === invoice.id);
-    const prevInvoice = idx >= 0 ? list[idx] : null;
-
-    invoice = applyInvoiceProfitSnapshot(invoice, prevInvoice, this.getItems());
-    invoice = attachPaiseFields(invoice, 'invoice');
+    const idx = list.findIndex((inv) => inv.id === preparedInvoice.id);
+    invoice = attachPaiseFields(preparedInvoice, 'invoice');
 
     if (idx >= 0) {
       list[idx] = invoice;
@@ -225,30 +148,17 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
 
     // MCA Audit Trail Hook
     const auditUser = this.getAuditUser();
-    let actionType: 'INVOICE_CREATE' | 'INVOICE_UPDATE' | 'INVOICE_CANCEL' = 'INVOICE_CREATE';
-    let summary = `Created invoice #${invoice.invoiceNumber} for ${invoice.partyName}`;
-    if (prevInvoice) {
-      const isNowCancelled = Boolean(invoice.isCancelled);
-      const wasCancelled = Boolean(prevInvoice.isCancelled);
-      if (isNowCancelled && !wasCancelled) {
-        actionType = 'INVOICE_CANCEL';
-        summary = `Cancelled invoice #${invoice.invoiceNumber} for ${invoice.partyName}`;
-      } else {
-        actionType = 'INVOICE_UPDATE';
-        summary = `Updated invoice #${invoice.invoiceNumber} for ${invoice.partyName}`;
-      }
-    }
     try {
       const logResult = auditTrail.logEvent({
         userId: auditUser.userId,
         userName: auditUser.userName,
         userRole: auditUser.userRole,
-        actionType,
+        actionType: audit.actionType,
         documentId: invoice.id,
         documentType: 'INVOICE',
         previousSnapshot: prevInvoice ? JSON.parse(JSON.stringify(prevInvoice)) : undefined,
         newSnapshot: JSON.parse(JSON.stringify(invoice)),
-        summary,
+        summary: audit.summary,
       });
       void Promise.resolve(logResult).catch((err) =>
         console.error('Audit log failed for saveInvoice:', err)
