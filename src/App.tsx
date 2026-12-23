@@ -18,6 +18,7 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts.ts';
 import { useInvoiceActions, SaveInvoiceOptions } from './hooks/useInvoiceActions.ts';
 import { usePurchaseActions } from './hooks/usePurchaseActions.ts';
 import { usePartyActions } from './hooks/usePartyActions.ts';
+import { useInventoryActions } from './hooks/useInventoryActions.ts';
 const KeyboardShortcutHelpModal = React.lazy(() =>
   import('./components/Navigation/KeyboardShortcutHelpModal.tsx').then((m) => ({
     default: m.KeyboardShortcutHelpModal,
@@ -49,11 +50,9 @@ import {
 } from './core/utils/otaPromptStorage.ts';
 import { withWalkInCustomerBalance } from './core/utils/systemParties.ts';
 import { initBackNavigation, useBackNavigation } from './core/utils/backNavigation.ts';
-import { isItemInBills, getActiveItems } from './core/utils/itemStatus.ts';
-import { findDuplicateItem } from './core/utils/entityUniqueness.ts';
+import { getActiveItems } from './core/utils/itemStatus.ts';
 import { SaveConfirmationOverlay } from './components/Common/SaveConfirmationOverlay.tsx';
 import { notifyDocumentSaved } from './services/saveConfirmation.ts';
-import { UnitConversionLockedError } from './models/item.ts';
 import { ConfirmDeleteModal } from './components/Common/ConfirmDeleteModal.tsx';
 import { todayLocalISODate } from './core/utils/localDate.ts';
 import {
@@ -688,52 +687,12 @@ export const App: React.FC = () => {
 
   const activeItems = React.useMemo(() => getActiveItems(items), [items]);
 
-  const handleSaveItem = useCallback((item: InventoryItem) => {
-    const dup = findDuplicateItem(item.name, db.getItems(), item.id);
-    if (dup) {
-      showToast('An item with this name already exists in inventory');
-      return false;
-    }
-    try {
-      db.saveItem(item);
-      notifyDocumentSaved({ kind: 'Item' });
-      return true;
-    } catch (err) {
-      if (err instanceof UnitConversionLockedError) {
-        showToast(err.message);
-        return false;
-      }
-      throw err;
-    }
-  }, [showToast]);
-
-  const handleDeleteItem = useCallback((id: string) => {
-    if (!rbac.canDeleteItem(activeUser.role)) {
-      alert('Permission Denied: Only Business Owners can delete inventory items. Please switch user role.');
-      setIsRoleSwitchOpen(true);
-      return;
-    }
-    if (isItemInBills(id, db.getInvoices(), db.getPurchases())) {
-      showToast('Cannot delete: This item exists in bills. You can disable it instead.');
-      return;
-    }
-    const item = db.getItems().find((it) => it.id === id);
-    setDeleteConfirmation({
-      isOpen: true,
-      title: 'Delete Inventory Item?',
-      recordName: item ? item.name : undefined,
-      description: 'Are you sure you want to delete this item? This action cannot be undone.',
-      confirmText: 'Delete Item',
-      onConfirm: () => {
-        db.deleteItem(id);
-      },
-    });
-  }, [activeUser.role, showToast]);
-
-  const handleSaveAdjustment = useCallback((adj: StockAdjustment) => {
-    db.saveStockAdjustment(adj);
-    notifyDocumentSaved({ kind: 'Stock Adjustment' });
-  }, []);
+  const { handleSaveItem, handleDeleteItem, handleSaveAdjustment } = useInventoryActions({
+    showToast,
+    activeUserRole: activeUser.role,
+    onRequireRoleSwitch: handleRequireRoleSwitch,
+    setDeleteConfirmation,
+  });
 
   const handleSaveCompany = useCallback((updated: CompanyProfile) => {
     if (!rbac.canEditCompanySettings(activeUser.role)) {
