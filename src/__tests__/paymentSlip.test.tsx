@@ -25,6 +25,7 @@ import { CompanyProfile } from '../models/company.ts';
 import { BankAccount, UnifiedLedgerEntry } from '../models/bankAccount.ts';
 import { Voucher } from '../core/accounting/voucherTypes.ts';
 import { formatINR } from '../core/utils/formatters.ts';
+import { formatThermalCurrency } from '../core/printer/thermalText.ts';
 import { escapeHtml, printDocument } from '../core/utils/printBridge.ts';
 import { printSettingsService, DEFAULT_THERMAL_SETTINGS } from '../services/printSettingsService.ts';
 
@@ -198,7 +199,7 @@ describe('Payment Slip Suite', () => {
       expect(line.length).toBeLessThanOrEqual(32);
     }
     expect(text32).toContain('SLIP-9988');
-    expect(text32).toContain(formatINR(45000));
+    expect(text32).toContain(formatThermalCurrency(45000));
     expect(text32).toContain('Against #INV-1');
     expect(text32).toContain('Against #INV-2');
     expect(text32).toContain('20,000.00');
@@ -222,7 +223,7 @@ describe('Payment Slip Suite', () => {
       expect(line.length).toBeLessThanOrEqual(48);
     }
     expect(text48).toContain('SLIP-9988');
-    expect(text48).toContain(formatINR(45000));
+    expect(text48).toContain(formatThermalCurrency(45000));
     expect(text48).toContain('Against #INV-1');
     expect(text48).toContain('Against #INV-2');
     expect(text48).toContain('20,000.00');

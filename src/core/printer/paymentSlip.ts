@@ -2,7 +2,7 @@ import { Party } from '../../models/party.ts';
 import { CompanyProfile } from '../../models/company.ts';
 import { amountInWords } from '../utils/currencyWords.ts';
 import { escapeHtml } from '../utils/printBridge.ts';
-import { formatINR } from '../utils/formatters.ts';
+import { formatThermalCurrency, sanitizeThermalText } from './thermalText.ts';
 import {
   ThermalPrintSettings,
   DEFAULT_THERMAL_SETTINGS,
@@ -140,7 +140,7 @@ export function formatPaymentSlipText(data: PaymentSlipData, width: 32 | 48): st
 
   // Store name
   if (data.companyName) {
-    const storeLines = wrapText(data.companyName.toUpperCase(), width);
+    const storeLines = wrapText(sanitizeThermalText(data.companyName).toUpperCase(), width);
     for (const sl of storeLines) {
       lines.push(shouldCenter ? padCenter(sl, width) : sl);
     }
@@ -148,28 +148,28 @@ export function formatPaymentSlipText(data: PaymentSlipData, width: 32 | 48): st
 
   // Address, phone, gstin lines
   if (data.companyAddress) {
-    const addrLines = wrapText(data.companyAddress, width);
+    const addrLines = wrapText(sanitizeThermalText(data.companyAddress), width);
     for (const al of addrLines) {
       lines.push(shouldCenter ? padCenter(al, width) : al);
     }
   }
   if (data.companyPhone) {
-    const phoneLine = `Ph: ${data.companyPhone}`;
+    const phoneLine = `Ph: ${sanitizeThermalText(data.companyPhone)}`;
     lines.push(shouldCenter ? padCenter(phoneLine, width) : phoneLine);
   }
   if (data.gstin) {
-    const gstinLine = `GSTIN: ${data.gstin}`;
+    const gstinLine = `GSTIN: ${sanitizeThermalText(data.gstin)}`;
     lines.push(shouldCenter ? padCenter(gstinLine, width) : gstinLine);
   }
 
   // Separator & Title
   lines.push(dashedLine);
-  lines.push(padCenter(data.slipTitle, width));
+  lines.push(padCenter(sanitizeThermalText(data.slipTitle), width));
   lines.push(dashedLine);
 
   // Slip number and date
-  const slipNoLabel = `Slip No: ${data.slipNumber}`;
-  const dateLabel = `Date: ${data.date}`;
+  const slipNoLabel = `Slip No: ${sanitizeThermalText(data.slipNumber)}`;
+  const dateLabel = `Date: ${sanitizeThermalText(data.date)}`;
   if (slipNoLabel.length + dateLabel.length + 1 <= width) {
     lines.push(padRow(slipNoLabel, dateLabel, width));
   } else {
@@ -180,19 +180,19 @@ export function formatPaymentSlipText(data: PaymentSlipData, width: 32 | 48): st
   // Party info
   const isVoucher = data.slipTitle === 'PAYMENT VOUCHER';
   const partyPrefix = isVoucher ? 'Paid to: ' : 'Received from: ';
-  const partyLines = wrapText(`${partyPrefix}${data.partyName}`, width);
+  const partyLines = wrapText(`${partyPrefix}${sanitizeThermalText(data.partyName)}`, width);
   for (const pl of partyLines) {
     lines.push(pl);
   }
   if (data.showPartyPhone !== false && data.partyPhone) {
-    lines.push(...wrapText(`Phone: ${data.partyPhone}`, width));
+    lines.push(...wrapText(`Phone: ${sanitizeThermalText(data.partyPhone)}`, width));
   }
 
   // Amount line & words
   lines.push(dashedLine);
-  lines.push(padRow('Amount:', formatINR(data.amount), width));
+  lines.push(padRow('Amount:', formatThermalCurrency(data.amount), width));
   if (data.amountInWords) {
-    const wordLines = wrapText(data.amountInWords, width);
+    const wordLines = wrapText(sanitizeThermalText(data.amountInWords), width);
     for (const wl of wordLines) {
       lines.push(wl);
     }
@@ -200,9 +200,10 @@ export function formatPaymentSlipText(data: PaymentSlipData, width: 32 | 48): st
 
   // Payment mode
   if (data.paymentMode) {
-    const modeLabel = `Payment Mode: ${data.paymentMode}`;
+    const safeMode = sanitizeThermalText(data.paymentMode);
+    const modeLabel = `Payment Mode: ${safeMode}`;
     if (modeLabel.length <= width) {
-      lines.push(padRow('Payment Mode:', data.paymentMode, width));
+      lines.push(padRow('Payment Mode:', safeMode, width));
     } else {
       lines.push(...wrapText(modeLabel, width));
     }
@@ -210,7 +211,7 @@ export function formatPaymentSlipText(data: PaymentSlipData, width: 32 | 48): st
 
   // Notes
   if (data.showNotes !== false && data.notes && data.notes.trim()) {
-    const noteLines = wrapText(`Notes: ${data.notes.trim()}`, width);
+    const noteLines = wrapText(`Notes: ${sanitizeThermalText(data.notes.trim())}`, width);
     for (const nl of noteLines) {
       lines.push(nl);
     }
@@ -220,11 +221,11 @@ export function formatPaymentSlipText(data: PaymentSlipData, width: 32 | 48): st
   if (data.showAllocations !== false && data.allocations && data.allocations.length > 0) {
     lines.push(dashedLine);
     for (const alloc of data.allocations) {
-      const docNum = alloc.documentNumber || '';
+      const docNum = sanitizeThermalText(alloc.documentNumber || '');
       const docRef = docNum.startsWith('#') || docNum.toLowerCase().startsWith('opening')
         ? docNum
         : `#${docNum}`;
-      const amtStr = formatINR(alloc.amount, false);
+      const amtStr = formatThermalCurrency(alloc.amount, false);
       lines.push(padRow(`Against ${docRef}`, amtStr, width));
     }
   }
@@ -232,10 +233,15 @@ export function formatPaymentSlipText(data: PaymentSlipData, width: 32 | 48): st
   // Balance after
   if (data.balanceAfter !== undefined) {
     lines.push(dashedLine);
-    const label = data.balanceLabel || 'Balance After:';
+    const label = sanitizeThermalText(data.balanceLabel || 'Balance After:');
     const balSign = data.balanceAfter > 0 ? 'Dr' : data.balanceAfter < 0 ? 'Cr' : '';
-    const balStr = `${formatINR(Math.abs(data.balanceAfter))}${balSign ? ' ' + balSign : ''}`;
-    lines.push(padRow(label, balStr, width));
+    const balStr = `${formatThermalCurrency(Math.abs(data.balanceAfter))}${balSign ? ' ' + balSign : ''}`;
+    if (label.length + 1 + balStr.length <= width) {
+      lines.push(padRow(label, balStr, width));
+    } else {
+      lines.push(...wrapText(label, width));
+      lines.push(padRow('', balStr, width));
+    }
   }
 
   // Signature footer
