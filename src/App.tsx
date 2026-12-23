@@ -7,7 +7,7 @@ import { InventoryItem, StockAdjustment } from './models/item.ts';
 import { Invoice, PaymentSplit, PaymentMode, InvoiceType } from './models/invoice.ts';
 import { PurchaseBill } from './models/purchase.ts';
 import { Expense } from './models/expense.ts';
-import { Voucher, PaymentAllocation, PaymentAllocationDocumentType } from './core/accounting/voucherTypes.ts';
+import { Voucher, PaymentAllocation } from './core/accounting/voucherTypes.ts';
 import { createReversalVoucher } from './core/accounting/ledger.ts';
 
 import { Header } from './components/Shell/Header.tsx';
@@ -20,6 +20,9 @@ import { usePurchaseActions } from './hooks/usePurchaseActions.ts';
 import { usePartyActions } from './hooks/usePartyActions.ts';
 import { useInventoryActions } from './hooks/useInventoryActions.ts';
 import { useBankingActions } from './hooks/useBankingActions.ts';
+import { useExpenseActions } from './hooks/useExpenseActions.ts';
+import { useCompanyActions } from './hooks/useCompanyActions.ts';
+import { usePaymentLinkActions } from './hooks/usePaymentLinkActions.ts';
 const KeyboardShortcutHelpModal = React.lazy(() =>
   import('./components/Navigation/KeyboardShortcutHelpModal.tsx').then((m) => ({
     default: m.KeyboardShortcutHelpModal,
@@ -53,7 +56,6 @@ import { withWalkInCustomerBalance } from './core/utils/systemParties.ts';
 import { initBackNavigation, useBackNavigation } from './core/utils/backNavigation.ts';
 import { getActiveItems } from './core/utils/itemStatus.ts';
 import { SaveConfirmationOverlay } from './components/Common/SaveConfirmationOverlay.tsx';
-import { notifyDocumentSaved } from './services/saveConfirmation.ts';
 import { ConfirmDeleteModal } from './components/Common/ConfirmDeleteModal.tsx';
 import { todayLocalISODate } from './core/utils/localDate.ts';
 import { StorageQuotaBanner } from './components/Common/StorageQuotaBanner.tsx';
@@ -649,29 +651,12 @@ export const App: React.FC = () => {
     setDeleteConfirmation,
   });
 
-  const handleSaveExpense = useCallback((newExpense: Expense) => {
-    db.saveExpense(newExpense);
-    notifyDocumentSaved({ kind: 'Expense', amount: newExpense.amount });
-  }, []);
-
-  const handleDeleteExpense = useCallback((id: string) => {
-    if (!rbac.canDeleteExpense(activeUser.role)) {
-      alert('Permission Denied: Only Business Owners can delete expense vouchers. Please switch user role.');
-      setIsRoleSwitchOpen(true);
-      return;
-    }
-    const exp = db.getExpenses().find((e) => e.id === id);
-    setDeleteConfirmation({
-      isOpen: true,
-      title: 'Delete Expense Voucher?',
-      recordName: exp ? `${exp.category}: ₹${exp.amount.toFixed(2)}` : undefined,
-      description: 'Are you sure you want to delete this expense voucher? This action cannot be undone.',
-      confirmText: 'Delete Expense',
-      onConfirm: () => {
-        db.deleteExpense(id);
-      },
-    });
-  }, [activeUser.role]);
+  const { handleSaveExpense, handleDeleteExpense } = useExpenseActions({
+    showToast,
+    activeUserRole: activeUser.role,
+    onRequireRoleSwitch: handleRequireRoleSwitch,
+    setDeleteConfirmation,
+  });
 
   const { handleSaveParty, handleDeleteParty, handleRecordPartyPayment } = usePartyActions({
     showToast,
@@ -690,15 +675,11 @@ export const App: React.FC = () => {
     setDeleteConfirmation,
   });
 
-  const handleSaveCompany = useCallback((updated: CompanyProfile) => {
-    if (!rbac.canEditCompanySettings(activeUser.role)) {
-      alert('Permission Denied: Only Business Owners can edit company profile and settings. Please switch user role.');
-      setIsRoleSwitchOpen(true);
-      return;
-    }
-    db.saveCompany(updated);
-    notifyDocumentSaved({ kind: 'Company Profile' });
-  }, [activeUser.role]);
+  const { handleSaveCompany } = useCompanyActions({
+    showToast,
+    activeUserRole: activeUser.role,
+    onRequireRoleSwitch: handleRequireRoleSwitch,
+  });
 
   const {
     handleSaveBankAccount,
@@ -712,18 +693,9 @@ export const App: React.FC = () => {
     setDeleteConfirmation,
   });
 
-  const handleUnlinkPaymentAllocation = useCallback(
-    (voucherId: string, documentType: PaymentAllocationDocumentType, documentId: string) => {
-      try {
-        db.unlinkPaymentAllocation(voucherId, documentType, documentId);
-        const docLabel = documentType === 'INVOICE' ? 'invoice' : documentType === 'CREDIT_NOTE' ? 'credit note' : documentType === 'DEBIT_NOTE' ? 'debit note' : 'purchase bill';
-        showToast(`Payment allocation for ${docLabel} unlinked.`);
-      } catch (err: any) {
-        showToast(err.message || 'Failed to unlink payment allocation.');
-      }
-    },
-    [showToast]
-  );
+  const { handleUnlinkPaymentAllocation } = usePaymentLinkActions({
+    showToast,
+  });
 
   useEffect(() => {
     const mainEl = document.getElementById('main-content-scroll');
