@@ -27,6 +27,7 @@ import {
 } from '../../core/accounting/splitTenderEngine.ts';
 import { PaymentEntryForm } from '../Common/PaymentEntryForm.tsx';
 import { PaymentSettlementDock } from '../Common/Billing/PaymentSettlementDock.tsx';
+import { isBankTenderMode } from '../../core/accounting/paymentSplitUtils.ts';
 
 export interface RecordPaymentModalProps {
   isOpen: boolean;
@@ -412,7 +413,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     }
 
     const selectedBank = availableBankAccounts.find((a) => a.id === selectedBankAccountId) || availableBankAccounts[0];
-    const bankDesc = paymentMode === 'BANK' && selectedBank ? `Bank: ${selectedBank.accountName}` : '';
+    const isSingleBankMode = paymentMode === 'BANK' || paymentMode === 'BANK_TRANSFER';
+    const bankDesc = isSingleBankMode && selectedBank ? `Bank: ${selectedBank.accountName}` : '';
 
     const fullNotes = [
       paymentRef ? `Ref: ${paymentRef}` : '',
@@ -427,7 +429,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       : (builtAllocations.length > 0 ? 'AUTO_FIFO' : 'UNALLOCATED');
 
     const resolvedBankId =
-      paymentMode === 'BANK' || (paymentMode === 'SPLIT' && (splits?.some((s) => s.mode === 'BANK') ?? false))
+      isSingleBankMode ||
+      (paymentMode === 'SPLIT' && (splits?.some((s) => isBankTenderMode(s.mode)) ?? false))
         ? selectedBankAccountId
         : undefined;
 

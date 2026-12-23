@@ -5,6 +5,8 @@ import { CompanyProfile } from '../../models/company.ts';
 import { Voucher } from '../../core/accounting/voucherTypes.ts';
 import { fromPaise } from '../../core/money.ts';
 import { computePartyBalance } from '../../core/accounting/partyBalance.ts';
+import { isBankAccountId } from '../../core/accounting/paymentSplitUtils.ts';
+import { inferVoucherPaymentMode } from '../../core/accounting/paymentAllocation.ts';
 import {
   getCreditNoteParentOffsetPaiseMap,
   getInvoiceNonCnPaidPaise,
@@ -178,14 +180,14 @@ export function buildPartyPassbook({
       if (!isDupe) {
         partyVouchers.push(v);
         const cashLines = v.entries.filter((e) => e.accountId === 'ACC_CASH' && (e.debit > 0 || e.credit > 0));
-        const bankLines = v.entries.filter((e) => e.accountId === 'ACC_BANK' && (e.debit > 0 || e.credit > 0));
+        const bankLines = v.entries.filter((e) => isBankAccountId(e.accountId) && (e.debit > 0 || e.credit > 0));
         const isSplitVoucher = (cashLines.length + bankLines.length) > 1;
         const vMode = isSplitVoucher
           ? 'SPLIT'
           : cashLines.length > 0
           ? 'CASH'
           : bankLines.length > 0
-          ? (v.narration?.toUpperCase().includes('BANK') ? 'BANK' : 'UPI')
+          ? inferVoucherPaymentMode(v)
           : 'UPI';
 
         const linkedDocsText = v.paymentAllocations && v.paymentAllocations.length > 0

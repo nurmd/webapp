@@ -4,6 +4,7 @@ import { BankAccount } from '../../../models/bankAccount.ts';
 import { PassbookEntry } from '../usePartyPassbook.ts';
 import { useBankAccounts } from '../../../core/store/useDataStore.ts';
 import { getPartyTotalBalanceDue } from '../../../core/utils/upiAndShare.ts';
+import { isBankAccountId } from '../../../core/accounting/paymentSplitUtils.ts';
 import { toPaise } from '../../../core/money.ts';
 import {
   SplitTenderDraft,
@@ -149,7 +150,14 @@ export function useVoucherEditorForm({
       setEditDiscount(discVal > 0 ? discVal.toString() : '');
 
       const cashEntry = v.entries.find((e) => e.accountId === 'ACC_CASH');
-      const bankEntries = v.entries.filter((e) => e.accountId !== 'ACC_CASH' && e.accountId !== party.id && (e.accountId.startsWith('BANK') || e.accountId.startsWith('ACC_BANK') || availableBankAccounts.some((a) => a.id === e.accountId)));
+      const bankEntries = v.entries.filter(
+        (e) =>
+          e.accountId !== 'ACC_CASH' &&
+          e.accountId !== party.id &&
+          e.accountId !== 'ACC_EXPENSE_DISCOUNT' &&
+          e.accountId !== 'ACC_INCOME_DISCOUNT' &&
+          isBankAccountId(e.accountId, availableBankAccounts)
+      );
       if (bankEntries.length > 0 && bankEntries[0].accountId) {
         setEditBankAccountId(bankEntries[0].accountId);
       }

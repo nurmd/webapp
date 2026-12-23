@@ -8,6 +8,7 @@ import { ConfirmDeleteModal } from '../Common/ConfirmDeleteModal.tsx';
 import { WhatsAppShareModal } from '../Common/WhatsAppShareModal.tsx';
 import { formatINR, formatDate } from '../../core/utils/formatters.ts';
 import { getPartyTotalBalanceDue } from '../../core/utils/upiAndShare.ts';
+import { isBankTenderMode } from '../../core/accounting/paymentSplitUtils.ts';
 import {
   buildPaymentReceiptText,
   PaymentReceiptParams,
@@ -297,7 +298,11 @@ const PartyPaymentPreviewModalContent: React.FC<PartyPaymentPreviewModalContentP
           <div className="flex items-center gap-2 mt-1 flex-wrap justify-center text-xs text-on-surface-variant font-medium">
             <span className="flex items-center gap-1 bg-surface-container px-2 py-0.5 rounded-full text-[11px] font-semibold text-on-surface">
               <span className="material-symbols-outlined text-[13px]">
-                {entry.paymentMode === 'BANK' ? 'account_balance' : entry.paymentMode === 'UPI' ? 'qr_code_2' : 'payments'}
+                {(entry.paymentMode || '').toUpperCase() === 'UPI'
+                  ? 'qr_code_2'
+                  : isBankTenderMode(entry.paymentMode)
+                  ? 'account_balance'
+                  : 'payments'}
               </span>
               <span>{entry.paymentMode || 'Cash'}</span>
             </span>

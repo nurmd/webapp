@@ -4,14 +4,14 @@ import { Party } from '../../models/party.ts';
 import { Voucher, PaymentAllocation, PaymentAllocationDocumentType } from './voucherTypes.ts';
 import { toPaise, fromPaise, subPaise } from '../money.ts';
 import { readPaiseOr } from './paisePersistence.ts';
-import { formatSplitNotes } from './paymentSplitUtils.ts';
+import { formatSplitNotes, isBankAccountId } from './paymentSplitUtils.ts';
 import { todayLocalISODate } from '../utils/localDate.ts';
 
 export function inferVoucherPaymentMode(voucher: Voucher): string {
   const hasUpi = voucher.entries.some((e) => (e.narration || '').toLowerCase().includes('upi'));
   if (hasUpi) return 'UPI';
   const hasBank = voucher.entries.some(
-    (e) => (e.accountId || '').startsWith('ACC_BANK') || (e.accountName || '').toLowerCase().includes('bank')
+    (e) => isBankAccountId(e.accountId) || (e.accountName || '').toLowerCase().includes('bank')
   );
   if (hasBank) return 'BANK';
   return 'CASH';

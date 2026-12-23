@@ -8,6 +8,7 @@ import { fromPaymentSplits, deriveInvoiceTenderFields } from './splitTenderEngin
 export const BANK_TENDER_MODES = new Set([
   'UPI',
   'BANK',
+  'BANK_TRANSFER',
   'CARD',
   'CHEQUE',
   'NET_BANKING',
@@ -15,6 +16,27 @@ export const BANK_TENDER_MODES = new Set([
 
 export function isBankTenderMode(mode: string | undefined | null): boolean {
   return BANK_TENDER_MODES.has((mode || '').toUpperCase().trim());
+}
+
+/**
+ * Canonical bank-account ID classifier.
+ * Returns false for empty or ACC_CASH; true for IDs starting with BANK or ACC_BANK
+ * (case-insensitive) or matching a known account ID.
+ */
+export function isBankAccountId(
+  accountId?: string | null,
+  knownAccounts?: Array<{ id: string }>
+): boolean {
+  if (!accountId) return false;
+  const trimmed = accountId.trim();
+  if (!trimmed) return false;
+  const upper = trimmed.toUpperCase();
+  if (upper === 'ACC_CASH') return false;
+  if (upper.startsWith('BANK') || upper.startsWith('ACC_BANK')) return true;
+  if (knownAccounts && knownAccounts.some((acc) => acc.id === trimmed)) {
+    return true;
+  }
+  return false;
 }
 
 /**
