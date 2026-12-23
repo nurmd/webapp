@@ -1,15 +1,15 @@
 {
-  "version": "1.3.7",
+  "version": "1.3.8",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-22T12:53:39.511Z",
+  "buildTime": "2026-12-23T07:55:47.888Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
-    "lock invoice purchase costs and profit at save time",
-    "fix secondary-unit pricing and bill-wise line profit",
-    "treat credit notes as contra rows in sales reports",
-    "unify stock valuation across inventory and reports",
-    "warn on Daybook imbalances and expose unassigned bank balances",
-    "extend progressive windowing to payments and cash-bank ledgers"
+    "unify split payment and settlement derivation",
+    "preserve payment voucher links when editing tender accounts",
+    "extract invoice and purchase actions from App.tsx",
+    "centralize invoice posting preparation, stock and audit planning",
+    "enforce core-to-UI dependency direction",
+    "print thermal payment slips with ASCII currency"
   ]
 }
