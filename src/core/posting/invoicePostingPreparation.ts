@@ -7,6 +7,88 @@ import { applyInvoiceProfitSnapshot } from '../invoicing/invoiceProfitSnapshot.t
 
 export type InvoiceAuditActionType = 'INVOICE_CREATE' | 'INVOICE_UPDATE' | 'INVOICE_CANCEL';
 
+export interface InvoiceAuditUser<TRole extends string = string> {
+  userId: string;
+  userName: string;
+  userRole: TRole;
+}
+
+export interface InvoiceAuditEventPayload<TRole extends string = string> {
+  userId: string;
+  userName: string;
+  userRole: TRole;
+  actionType: InvoiceAuditActionType;
+  documentId: string;
+  documentType: 'INVOICE';
+  previousSnapshot?: Invoice;
+  newSnapshot: Invoice;
+  summary: string;
+}
+
+/**
+ * Finds an existing invoice (with a different id) whose trimmed, case-insensitive
+ * invoiceNumber collides with `invoice.invoiceNumber`.
+ */
+export function findInvoiceNumberConflict(
+  invoice: Invoice,
+  existingInvoices: Invoice[]
+): Invoice | null {
+  const norm = (invoice.invoiceNumber || '').trim().toUpperCase();
+  return (
+    existingInvoices.find(
+      (inv) => inv.id !== invoice.id && (inv.invoiceNumber || '').trim().toUpperCase() === norm
+    ) ?? null
+  );
+}
+
+function deriveInvoiceAuditMeta(
+  invoice: Invoice,
+  previousInvoice: Invoice | null
+): { actionType: InvoiceAuditActionType; summary: string } {
+  let actionType: InvoiceAuditActionType = 'INVOICE_CREATE';
+  let summary = `Created invoice #${invoice.invoiceNumber} for ${invoice.partyName}`;
+  if (previousInvoice) {
+    const isNowCancelled = Boolean(invoice.isCancelled);
+    const wasCancelled = Boolean(previousInvoice.isCancelled);
+    if (isNowCancelled && !wasCancelled) {
+      actionType = 'INVOICE_CANCEL';
+      summary = `Cancelled invoice #${invoice.invoiceNumber} for ${invoice.partyName}`;
+    } else {
+      actionType = 'INVOICE_UPDATE';
+      summary = `Updated invoice #${invoice.invoiceNumber} for ${invoice.partyName}`;
+    }
+  }
+  return { actionType, summary };
+}
+
+/**
+ * Builds the pure MCA audit event payload with deep-cloned snapshots.
+ */
+export function buildInvoiceAuditEvent<TRole extends string = string>({
+  invoice,
+  previousInvoice,
+  user,
+  audit,
+}: {
+  invoice: Invoice;
+  previousInvoice: Invoice | null;
+  user: InvoiceAuditUser<TRole>;
+  audit?: { actionType: InvoiceAuditActionType; summary: string };
+}): InvoiceAuditEventPayload<TRole> {
+  const resolvedAudit = audit ?? deriveInvoiceAuditMeta(invoice, previousInvoice);
+  return {
+    userId: user.userId,
+    userName: user.userName,
+    userRole: user.userRole,
+    actionType: resolvedAudit.actionType,
+    documentId: invoice.id,
+    documentType: 'INVOICE',
+    previousSnapshot: previousInvoice ? JSON.parse(JSON.stringify(previousInvoice)) : undefined,
+    newSnapshot: JSON.parse(JSON.stringify(invoice)),
+    summary: resolvedAudit.summary,
+  };
+}
+
 export interface PrepareInvoiceForPostingInput {
   invoice: Invoice;
   existingInvoices: Invoice[];
@@ -133,27 +215,12 @@ export function prepareInvoiceForPosting({
 
   prepared = applyInvoiceProfitSnapshot(prepared, previousInvoice, catalogItems);
 
-  let actionType: InvoiceAuditActionType = 'INVOICE_CREATE';
-  let summary = `Created invoice #${prepared.invoiceNumber} for ${prepared.partyName}`;
-  if (previousInvoice) {
-    const isNowCancelled = Boolean(prepared.isCancelled);
-    const wasCancelled = Boolean(previousInvoice.isCancelled);
-    if (isNowCancelled && !wasCancelled) {
-      actionType = 'INVOICE_CANCEL';
-      summary = `Cancelled invoice #${prepared.invoiceNumber} for ${prepared.partyName}`;
-    } else {
-      actionType = 'INVOICE_UPDATE';
-      summary = `Updated invoice #${prepared.invoiceNumber} for ${prepared.partyName}`;
-    }
-  }
+  const audit = deriveInvoiceAuditMeta(prepared, previousInvoice);
 
   return {
     preparedInvoice: prepared,
     previousInvoice,
     isNew,
-    audit: {
-      actionType,
-      summary,
-    },
+    audit,
   };
 }

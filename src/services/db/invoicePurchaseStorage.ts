@@ -6,7 +6,12 @@ import { auditTrail } from '../auditTrail.ts';
 import { createRcmJournalVoucher, createReversalVoucher } from '../../core/accounting/ledger.ts';
 import { derivePaymentSettlement } from '../../core/accounting/paymentSplitUtils.ts';
 import { attachPaiseFields } from '../../core/accounting/paisePersistence.ts';
-import { prepareInvoiceForPosting } from '../../core/posting/invoicePostingPreparation.ts';
+import {
+  prepareInvoiceForPosting,
+  findInvoiceNumberConflict,
+  buildInvoiceAuditEvent,
+} from '../../core/posting/invoicePostingPreparation.ts';
+import { planInvoiceStockAdjustment } from '../../core/posting/invoiceStockPlan.ts';
 import { Voucher, PaymentAllocationDocumentType } from '../../core/accounting/voucherTypes.ts';
 import {
   applyAllocations,
@@ -16,7 +21,6 @@ import {
 } from '../../core/accounting/paymentAllocation.ts';
 import {
   applyInvoiceStockDecrement,
-  revertInvoiceStockAdjustment,
   restoreInvoiceStock,
   applyPurchaseStockIncrement,
   applyPurchasePriceUpdates,
@@ -48,10 +52,7 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
   saveInvoice(invoice: Invoice, options?: { skipSettlementDerivation?: boolean; skipParentReconciliation?: boolean }): void {
     const list = [...this.getInvoices()];
     // Enforce unique invoice number under GST compliance
-    const norm = (invoice.invoiceNumber || '').trim().toUpperCase();
-    const conflict = list.find(
-      (inv) => inv.id !== invoice.id && (inv.invoiceNumber || '').trim().toUpperCase() === norm
-    );
+    const conflict = findInvoiceNumberConflict(invoice, list);
     if (conflict) {
       throw new Error(`Invoice number "${invoice.invoiceNumber}" is already in use by invoice for ${conflict.partyName}. Invoices must have unique numbers.`);
     }
@@ -77,48 +78,16 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
     this.backgroundPouchPut('invoice', invoice);
     this.broadcastChange('invoice', 'save', invoice.id, invoice);
 
-    // Update stock levels via pure domain stockEngine (Estimates, Orders, and Delivery Challans are non-sale docs)
-    const isNonSaleDoc =
-      invoice.invoiceType === 'ESTIMATE' ||
-      invoice.invoiceType === 'SALES_ORDER' ||
-      invoice.invoiceType === 'DELIVERY_CHALLAN';
-    const isCreditNote = invoice.invoiceType === 'CREDIT_NOTE';
-    const isCancelled = Boolean(invoice.isCancelled);
-    const wasCancelled = Boolean(prevInvoice?.isCancelled);
-    if (!isNonSaleDoc) {
-      const allowNegativeStock = this.getAllowNegativeStock();
-      const currentItems = this.getItems();
-      let updatedItems: InventoryItem[] = currentItems;
-      if (isCreditNote) {
-        // Sales Return / Credit Note: restores returned goods to inventory
-        if (isCancelled && !wasCancelled) {
-          updatedItems = prevInvoice
-            ? applyInvoiceStockDecrement(currentItems, prevInvoice.items, allowNegativeStock)
-            : currentItems;
-        } else if (!isCancelled && wasCancelled) {
-          updatedItems = restoreInvoiceStock(currentItems, invoice.items);
-        } else if (!isCancelled) {
-          updatedItems = prevInvoice
-            ? revertInvoiceStockAdjustment(currentItems, invoice.items, prevInvoice.items, allowNegativeStock)
-            : restoreInvoiceStock(currentItems, invoice.items);
-        }
-      } else {
-        if (isCancelled && !wasCancelled) {
-          updatedItems = prevInvoice
-            ? restoreInvoiceStock(currentItems, prevInvoice.items)
-            : currentItems;
-        } else if (!isCancelled && wasCancelled) {
-          updatedItems = applyInvoiceStockDecrement(currentItems, invoice.items, allowNegativeStock);
-        } else if (!isCancelled) {
-          updatedItems = prevInvoice
-            ? revertInvoiceStockAdjustment(currentItems, prevInvoice.items, invoice.items, allowNegativeStock)
-            : applyInvoiceStockDecrement(currentItems, invoice.items, allowNegativeStock);
-        }
-      }
-
-      if (updatedItems !== currentItems) {
-        this.persistStockUpdates(currentItems, updatedItems);
-      }
+    // Update stock levels via pure domain stock plan (Estimates, Orders, and Delivery Challans are non-sale docs)
+    const currentItems = this.getItems();
+    const stockPlan = planInvoiceStockAdjustment({
+      currentItems,
+      invoice,
+      previousInvoice: prevInvoice,
+      allowNegativeStock: this.getAllowNegativeStock(),
+    });
+    if (stockPlan.changed) {
+      this.persistStockUpdates(currentItems, stockPlan.nextItems);
     }
 
     const targetPartyId =
@@ -147,19 +116,14 @@ export class InvoicePurchaseStorage extends EmployeeStorage {
     }
 
     // MCA Audit Trail Hook
-    const auditUser = this.getAuditUser();
+    const auditEvent = buildInvoiceAuditEvent({
+      invoice,
+      previousInvoice: prevInvoice,
+      user: this.getAuditUser(),
+      audit,
+    });
     try {
-      const logResult = auditTrail.logEvent({
-        userId: auditUser.userId,
-        userName: auditUser.userName,
-        userRole: auditUser.userRole,
-        actionType: audit.actionType,
-        documentId: invoice.id,
-        documentType: 'INVOICE',
-        previousSnapshot: prevInvoice ? JSON.parse(JSON.stringify(prevInvoice)) : undefined,
-        newSnapshot: JSON.parse(JSON.stringify(invoice)),
-        summary: audit.summary,
-      });
+      const logResult = auditTrail.logEvent(auditEvent);
       void Promise.resolve(logResult).catch((err) =>
         console.error('Audit log failed for saveInvoice:', err)
       );
