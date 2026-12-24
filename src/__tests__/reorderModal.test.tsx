@@ -272,4 +272,47 @@ describe('ReorderModal UI integration in InventoryView', () => {
     // Stock must be untouched!
     expect(db.getItems().find((i) => i.id === lowWithSupplier.id)!.currentStock).toBe(stockAfterSeed);
   });
+
+  it('renders supplier group for legacy purchases with undefined purchaseType and uses non-wrapping button row', async () => {
+    const legacyBill: PurchaseBill = {
+      ...priorBill,
+      id: 'PUR-LEGACY',
+      billNumber: 'PB-LEG-1',
+      purchaseType: undefined,
+    };
+    db.saveParty(supplierA);
+    db.saveItem(lowWithSupplier);
+    db.savePurchase(legacyBill);
+
+    await act(async () => {
+      root.render(
+        <InventoryView
+          items={db.getItems()}
+          purchases={db.getPurchases()}
+          onSaveItem={vi.fn()}
+          onDeleteItem={vi.fn()}
+          onSaveAdjustment={vi.fn()}
+        />
+      );
+    });
+
+    const valuationCard = container.querySelector('[data-testid="stock-valuation-card"]')!;
+    const actionsRow = valuationCard.querySelector('[data-testid="stock-valuation-actions"]')!;
+    expect(actionsRow.className).toContain('flex-nowrap');
+
+    const reorderBtn = valuationCard.querySelector('[data-testid="reorder-button"]') as HTMLButtonElement;
+    expect(reorderBtn).not.toBeNull();
+    expect(reorderBtn.className).toContain('whitespace-nowrap');
+
+    await act(async () => {
+      reorderBtn.click();
+    });
+
+    const dialog = container.querySelector('[role="dialog"][aria-label="Reorder Low Stock Items"]')!;
+    const assignedGroup = dialog.querySelector('[data-testid="reorder-group-SUP-A"]');
+    expect(assignedGroup).not.toBeNull();
+    expect(assignedGroup?.textContent).toContain('National Hardware Supply');
+    expect(assignedGroup?.textContent).toContain('Hacksaw Blade');
+    expect(dialog.querySelector('[data-testid="reorder-group-unassigned"]')).toBeNull();
+  });
 });

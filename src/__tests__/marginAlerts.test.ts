@@ -5,6 +5,7 @@ import {
   DEFAULT_TARGET_MARGIN_PERCENT,
   computeItemMargin,
   suggestSalePriceForTarget,
+  isMarginAlertIgnored,
   getMarginAlerts,
   diffPurchasePriceChanges,
   getMarginAlertsAfterPurchase,
@@ -130,6 +131,41 @@ describe('marginAlerts pure domain module', () => {
       expect(postAlerts[0].item.id).toBe('a');
       expect(postAlerts[0].oldPurchasePrice).toBe(80);
       expect(postAlerts[0].marginPercent).toBeCloseTo(4, 6);
+    });
+  });
+
+  describe('marginAlertIgnoredFor signature', () => {
+    it('suppresses alert when marginAlertIgnoredFor matches current purchasePrice and salePrice', () => {
+      const ignoredItem = makeItem({
+        id: 'ign-1',
+        purchasePrice: 98,
+        salePrice: 100,
+        marginAlertIgnoredFor: { purchasePrice: 98, salePrice: 100 },
+      });
+      expect(isMarginAlertIgnored(ignoredItem)).toBe(true);
+      expect(getMarginAlerts([ignoredItem])).toHaveLength(0);
+    });
+
+    it('re-triggers alert when purchasePrice or salePrice changes after ignore', () => {
+      const purchaseChanged = makeItem({
+        id: 'ign-2',
+        purchasePrice: 99,
+        salePrice: 100,
+        marginAlertIgnoredFor: { purchasePrice: 98, salePrice: 100 },
+      });
+      const saleChanged = makeItem({
+        id: 'ign-3',
+        purchasePrice: 98,
+        salePrice: 99,
+        marginAlertIgnoredFor: { purchasePrice: 98, salePrice: 100 },
+      });
+
+      expect(isMarginAlertIgnored(purchaseChanged)).toBe(false);
+      expect(isMarginAlertIgnored(saleChanged)).toBe(false);
+      expect(getMarginAlerts([purchaseChanged, saleChanged]).map((a) => a.item.id)).toEqual([
+        'ign-2',
+        'ign-3',
+      ]);
     });
   });
 });

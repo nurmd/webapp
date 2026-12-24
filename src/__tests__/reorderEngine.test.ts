@@ -202,4 +202,62 @@ describe('reorderEngine pure module', () => {
       { id: '', name: UNASSIGNED_SUPPLIER_NAME, count: 1 },
     ]);
   });
+
+  it('treats legacy purchases with undefined purchaseType as active inward BILLs', () => {
+    const item = makeItem({ id: 'ITM-LEG', name: 'Legacy Gasket', currentStock: 1, minStockAlert: 10, purchasePrice: 20 });
+    const legacyPurchase = makePurchase({
+      id: 'pur-legacy',
+      purchaseType: undefined,
+      date: '2026-12-12',
+      supplierId: 'SUP-LEG',
+      supplierName: 'Legacy Hardware',
+      items: [
+        {
+          itemId: 'ITM-LEG',
+          name: 'Legacy Gasket',
+          hsnSacCode: '4016',
+          unit: 'PCS',
+          quantity: 10,
+          unitPrice: 24,
+          taxableAmount: 240,
+          gstRate: 18,
+          cgstAmount: 21.6,
+          sgstAmount: 21.6,
+          igstAmount: 0,
+          cessAmount: 0,
+          totalAmount: 283.2,
+        },
+      ],
+    });
+    const cancelledLegacy = makePurchase({
+      id: 'pur-legacy-cancelled',
+      purchaseType: undefined,
+      isCancelled: true,
+      date: '2026-12-20',
+      supplierId: 'SUP-CANCEL',
+      supplierName: 'Cancelled Supplier',
+      items: [
+        {
+          itemId: 'ITM-LEG',
+          name: 'Legacy Gasket',
+          hsnSacCode: '4016',
+          unit: 'PCS',
+          quantity: 10,
+          unitPrice: 99,
+          taxableAmount: 990,
+          gstRate: 18,
+          cgstAmount: 89.1,
+          sgstAmount: 89.1,
+          igstAmount: 0,
+          cessAmount: 0,
+          totalAmount: 1168.2,
+        },
+      ],
+    });
+
+    const [suggestion] = buildReorderSuggestions([item], [legacyPurchase, cancelledLegacy]);
+    expect(suggestion.supplierId).toBe('SUP-LEG');
+    expect(suggestion.supplierName).toBe('Legacy Hardware');
+    expect(suggestion.lastRate).toBe(24);
+  });
 });

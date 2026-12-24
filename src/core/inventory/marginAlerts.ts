@@ -62,8 +62,34 @@ export function suggestSalePriceForTarget(
 }
 
 /**
+ * Returns true when an item's margin alert was explicitly ignored for its current
+ * purchasePrice and salePrice pair (within a 0.005 rounding tolerance).
+ */
+export function isMarginAlertIgnored(
+  item: Pick<InventoryItem, 'purchasePrice' | 'salePrice' | 'marginAlertIgnoredFor'>
+): boolean {
+  const ignored = item.marginAlertIgnoredFor;
+  if (!ignored) return false;
+
+  const purchase =
+    typeof item.purchasePrice === 'number' && Number.isFinite(item.purchasePrice)
+      ? item.purchasePrice
+      : 0;
+  const sale =
+    typeof item.salePrice === 'number' && Number.isFinite(item.salePrice)
+      ? item.salePrice
+      : 0;
+
+  return (
+    Math.abs(purchase - ignored.purchasePrice) < 0.005 &&
+    Math.abs(sale - ignored.salePrice) < 0.005
+  );
+}
+
+/**
  * Returns active items with positive purchase & sale prices whose GST-exclusive margin
  * is strictly below thresholdPercent, sorted by marginPercent ascending then item name.
+ * Items ignored for their current price pair are skipped.
  */
 export function getMarginAlerts(
   items: InventoryItem[],
@@ -74,6 +100,7 @@ export function getMarginAlerts(
   for (const item of items) {
     if (!isItemActive(item)) continue;
     if (!(item.purchasePrice > 0) || !(item.salePrice > 0)) continue;
+    if (isMarginAlertIgnored(item)) continue;
 
     const { marginPercent, marginAmount } = computeItemMargin(item);
     if (marginPercent < thresholdPercent) {

@@ -213,4 +213,107 @@ describe('MarginAlerts UI integration in InventoryView', () => {
     expect(saved.salePrice).toBe(expectedSuggested);
     expect(saved.salePriceInclusive).toBe(inclusiveFromExclusive(expectedSuggested, 18));
   });
+
+  it('applies user-edited suggested sale price and clears alert', async () => {
+    const lowItem = makeItem({
+      id: 'itm-edit',
+      name: 'Copper Pipe',
+      purchasePrice: 98,
+      salePrice: 100,
+      gstRate: 18,
+      salePriceMode: 'INCLUSIVE',
+      salePriceInclusive: 118,
+      marginAlertIgnoredFor: { purchasePrice: 90, salePrice: 91 },
+    });
+    db.saveItem(lowItem);
+
+    await act(async () => {
+      root.render(
+        <InventoryView
+          items={[lowItem]}
+          onSaveItem={vi.fn()}
+          onDeleteItem={vi.fn()}
+          onSaveAdjustment={vi.fn()}
+        />
+      );
+    });
+
+    const banner = container.querySelector('[data-testid="margin-alerts-banner"]');
+    const reviewBtn = Array.from(banner!.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Review')
+    );
+    await act(async () => {
+      reviewBtn!.click();
+    });
+
+    const dialog = container.querySelector('[role="dialog"][aria-label="Low Margin Alerts"]')!;
+    const priceInput = dialog.querySelector(
+      '[data-testid="margin-alert-price-input-itm-edit"]'
+    ) as HTMLInputElement;
+    expect(priceInput).not.toBeNull();
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(priceInput, '125.556');
+      priceInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const applyBtn = Array.from(dialog.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Set sale price')
+    )!;
+    await act(async () => {
+      applyBtn.click();
+    });
+
+    const saved = db.getItems().find((i) => i.id === 'itm-edit')!;
+    expect(saved.salePrice).toBe(125.56);
+    expect(saved.salePriceInclusive).toBe(inclusiveFromExclusive(125.56, 18));
+    expect(saved.marginAlertIgnoredFor).toBeUndefined();
+    expect(dialog.textContent).toContain('No items below the margin threshold');
+    expect(container.querySelector('[data-testid="margin-alerts-banner"]')).toBeNull();
+  });
+
+  it('ignores margin warning, persists signature, and hides item from modal and banner', async () => {
+    const lowItem = makeItem({
+      id: 'itm-ignore',
+      name: 'GI Tee 1in',
+      purchasePrice: 98,
+      salePrice: 100,
+    });
+    db.saveItem(lowItem);
+
+    await act(async () => {
+      root.render(
+        <InventoryView
+          items={[lowItem]}
+          onSaveItem={vi.fn()}
+          onDeleteItem={vi.fn()}
+          onSaveAdjustment={vi.fn()}
+        />
+      );
+    });
+
+    const banner = container.querySelector('[data-testid="margin-alerts-banner"]');
+    const reviewBtn = Array.from(banner!.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Review')
+    );
+    await act(async () => {
+      reviewBtn!.click();
+    });
+
+    const dialog = container.querySelector('[role="dialog"][aria-label="Low Margin Alerts"]')!;
+    const ignoreBtn = dialog.querySelector(
+      '[data-testid="margin-alert-ignore-itm-ignore"]'
+    ) as HTMLButtonElement;
+    expect(ignoreBtn).not.toBeNull();
+
+    await act(async () => {
+      ignoreBtn.click();
+    });
+
+    const saved = db.getItems().find((i) => i.id === 'itm-ignore')!;
+    expect(saved.marginAlertIgnoredFor).toEqual({ purchasePrice: 98, salePrice: 100 });
+    expect(dialog.textContent).toContain('No items below the margin threshold');
+    expect(container.querySelector('[data-testid="margin-alerts-banner"]')).toBeNull();
+  });
 });

@@ -30,10 +30,14 @@ export const UNASSIGNED_SUPPLIER_NAME = 'No supplier history';
 
 function isActiveInwardPurchase(purchase: PurchaseBill): boolean {
   if (!purchase) return false;
-  if (purchase.purchaseType !== 'BILL' && purchase.purchaseType !== 'CHALLAN') return false;
   if (purchase.isCancelled) return false;
-  if (purchase.purchaseType === 'CHALLAN' && purchase.challanStatus === 'CANCELLED') return false;
-  return true;
+  const rawType = (purchase.purchaseType as string | undefined)?.toUpperCase();
+  if (rawType === 'PO' || rawType === 'PURCHASE_ORDER') return false;
+  if (rawType === 'RETURN' || rawType === 'PURCHASE_RETURN') return false;
+  if ((purchase as { noteType?: string }).noteType === 'D') return false;
+  if (rawType === 'CHALLAN' && purchase.challanStatus === 'CANCELLED') return false;
+  // Missing/undefined purchaseType is treated as an active inward BILL
+  return !rawType || rawType === 'BILL' || rawType === 'CHALLAN';
 }
 
 function comparePurchasesNewestFirst(a: PurchaseBill, b: PurchaseBill): number {
@@ -69,8 +73,14 @@ export function buildReorderSuggestions(
     let lastUnit: string | undefined;
     let lastPurchaseDate: string | undefined;
 
+    const normItemName = (item.name || '').trim().toLowerCase();
+
     for (const purchase of activeInward) {
-      const line = (purchase.items || []).find((entry) => entry && entry.itemId === item.id);
+      const line = (purchase.items || []).find((entry) => {
+        if (!entry) return false;
+        if (entry.itemId) return entry.itemId === item.id;
+        return Boolean(normItemName) && (entry.name || '').trim().toLowerCase() === normItemName;
+      });
       if (!line) continue;
 
       supplierId = purchase.supplierId || undefined;

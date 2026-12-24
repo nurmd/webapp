@@ -63,6 +63,10 @@ export interface InventoryItem {
   manufacturingDate?: string;
   isActive?: boolean;
   isDisabled?: boolean;
+  marginAlertIgnoredFor?: {
+    purchasePrice: number;
+    salePrice: number;
+  };
   createdAt: string;
   updatedAt: string;
 }

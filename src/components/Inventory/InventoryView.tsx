@@ -214,6 +214,20 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
       ...(isGstActive
         ? { salePriceInclusive: inclusiveFromExclusive(suggestedSalePrice, item.gstRate || 0) }
         : {}),
+      marginAlertIgnoredFor: undefined,
+      updatedAt: new Date().toISOString(),
+    };
+    db.saveItem(updated);
+    setDbItems(db.getItems());
+  };
+
+  const handleIgnoreMarginAlert = (item: InventoryItem) => {
+    const updated: InventoryItem = {
+      ...item,
+      marginAlertIgnoredFor: {
+        purchasePrice: item.purchasePrice,
+        salePrice: item.salePrice,
+      },
       updatedAt: new Date().toISOString(),
     };
     db.saveItem(updated);
@@ -498,7 +512,7 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
             data-testid="stock-valuation-card"
             className="bg-surface-container-lowest text-on-surface rounded-xl p-space-md shadow-sm border border-outline-variant/30 relative overflow-hidden"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-2">
               <div className="flex flex-col min-w-0">
                 <span className="font-label-sm text-label-sm text-slate-600 uppercase tracking-wider font-bold">
                   Total Stock Value
@@ -509,13 +523,16 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
                   </span>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+              <div
+                data-testid="stock-valuation-actions"
+                className="flex items-center gap-1.5 flex-nowrap sm:justify-end"
+              >
                 <button
                   type="button"
                   onClick={() => {
                     setFilterStockStatus(filterStockStatus === 'LOW_STOCK' ? 'ALL' : 'LOW_STOCK');
                   }}
-                  className={`min-h-[36px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer active:scale-95 ${
+                  className={`min-h-[36px] flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap ${
                     filterStockStatus === 'LOW_STOCK'
                       ? 'bg-secondary text-on-secondary shadow-sm'
                       : 'bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 shadow-xs'
@@ -529,7 +546,7 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
                     type="button"
                     data-testid="reorder-button"
                     onClick={() => setIsReorderModalOpen(true)}
-                    className="min-h-[36px] flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold bg-secondary text-on-secondary shadow-sm cursor-pointer active:scale-95 transition-all whitespace-nowrap"
+                    className="min-h-[36px] flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-bold bg-secondary text-on-secondary shadow-sm cursor-pointer active:scale-95 transition-all whitespace-nowrap"
                   >
                     <span className="material-symbols-outlined text-[15px]">shopping_cart_checkout</span>
                     <span>Reorder</span>
@@ -1032,6 +1049,7 @@ const InventoryViewComponent: React.FC<InventoryViewProps> = ({
         alerts={marginAlerts}
         thresholdPercent={DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT}
         onApply={handleApplyMarginSalePrice}
+        onIgnore={handleIgnoreMarginAlert}
         onClose={() => setIsMarginAlertsOpen(false)}
       />
 

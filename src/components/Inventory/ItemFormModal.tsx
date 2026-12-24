@@ -6,6 +6,7 @@ import { convertQuantityFromBase, convertQuantityToBase, itemHasStockMovements, 
 import { db } from '../../services/db.ts';
 import { useItems, useUnits } from '../../core/store/useDataStore.ts';
 import { showAppToast } from '../../services/toast.ts';
+import { isMarginAlertIgnored } from '../../core/inventory/marginAlerts.ts';
 import { HsnAutocompleteInput } from '../Common/HsnAutocompleteInput';
 import type { HsnItem } from '../../core/gst/hsnCatalog';
 import { CategorySelector } from './CategorySelector';
@@ -293,6 +294,15 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
       minStockAlert: finalMinStockAlert,
       isActive: !isDisabledState,
       isDisabled: isDisabledState,
+      marginAlertIgnoredFor:
+        editingItem?.marginAlertIgnoredFor &&
+        isMarginAlertIgnored({
+          purchasePrice: Number(purchasePrice),
+          salePrice: Number(salePrice),
+          marginAlertIgnoredFor: editingItem.marginAlertIgnoredFor,
+        })
+          ? editingItem.marginAlertIgnoredFor
+          : undefined,
       createdAt: editingItem ? editingItem.createdAt : new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };

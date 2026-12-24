@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { InventoryItem } from '../../models/item.ts';
 import {
   DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT,
   DEFAULT_TARGET_MARGIN_PERCENT,
   MarginAlert,
 } from '../../core/inventory/marginAlerts.ts';
+import { round2 } from '../../core/gst/pricing.ts';
 import { formatINR } from '../../core/utils/formatters.ts';
 import { useBackNavigation } from '../../core/utils/backNavigation.ts';
 
@@ -13,6 +14,7 @@ export interface MarginAlertsModalProps {
   alerts: MarginAlert[];
   thresholdPercent?: number;
   onApply: (item: InventoryItem, suggestedSalePrice: number) => void;
+  onIgnore?: (item: InventoryItem) => void;
   onClose: () => void;
 }
 
@@ -21,8 +23,27 @@ export const MarginAlertsModal: React.FC<MarginAlertsModalProps> = ({
   alerts,
   thresholdPercent = DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT,
   onApply,
+  onIgnore,
   onClose,
 }) => {
+  const [editedPrices, setEditedPrices] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!isOpen) {
+      setEditedPrices({});
+      return;
+    }
+    setEditedPrices((prev) => {
+      const next: Record<string, string> = {};
+      for (const alert of alerts) {
+        next[alert.item.id] =
+          prev[alert.item.id] !== undefined
+            ? prev[alert.item.id]
+            : String(alert.suggestedSalePrice);
+      }
+      return next;
+    });
+  }, [isOpen, alerts]);
   useBackNavigation(
     () => {
       onClose();
@@ -81,6 +102,10 @@ export const MarginAlertsModal: React.FC<MarginAlertsModalProps> = ({
           ) : (
             alerts.map(({ item, marginPercent, suggestedSalePrice, oldPurchasePrice }) => {
               const isNegative = marginPercent < 0;
+              const rawPrice = editedPrices[item.id] ?? String(suggestedSalePrice);
+              const parsedPrice = Number(rawPrice);
+              const isValidPrice =
+                rawPrice.trim() !== '' && Number.isFinite(parsedPrice) && parsedPrice > 0;
               return (
                 <div
                   key={item.id}
@@ -122,21 +147,50 @@ export const MarginAlertsModal: React.FC<MarginAlertsModalProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-outline-variant/15">
-                    <span className="text-[11px] text-slate-600 dark:text-slate-300">
-                      Suggested:{' '}
-                      <strong className="text-emerald-700 dark:text-emerald-400">
-                        {formatINR(suggestedSalePrice)}
-                      </strong>
-                      {item.unit ? ` / ${item.unit}` : ''}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onApply(item, suggestedSalePrice)}
-                      className="px-3 py-1.5 rounded-lg bg-secondary hover:opacity-95 text-on-secondary text-[11px] font-bold cursor-pointer active:scale-95 transition-all whitespace-nowrap"
-                    >
-                      Set sale price
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-outline-variant/15">
+                    <label className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 min-w-0">
+                      <span className="whitespace-nowrap">Suggested: ₹</span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        aria-label={`Suggested sale price for ${item.name}`}
+                        data-testid={`margin-alert-price-input-${item.id}`}
+                        value={rawPrice}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setEditedPrices((prev) => ({ ...prev, [item.id]: val }));
+                        }}
+                        className="w-24 px-2 py-1 rounded-lg border border-outline-variant/40 bg-surface-container-lowest text-xs font-bold text-emerald-700 dark:text-emerald-400 focus:outline-none focus:border-secondary"
+                      />
+                      {item.unit ? (
+                        <span className="whitespace-nowrap">/ {item.unit}</span>
+                      ) : null}
+                    </label>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <button
+                        type="button"
+                        data-testid={`margin-alert-ignore-${item.id}`}
+                        aria-label={`Ignore margin warning for ${item.name}`}
+                        onClick={() => onIgnore?.(item)}
+                        className="px-2.5 py-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-lowest hover:bg-surface-container text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer active:scale-95 transition-all whitespace-nowrap"
+                      >
+                        Ignore
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!isValidPrice}
+                        onClick={() => {
+                          if (isValidPrice) {
+                            onApply(item, round2(parsedPrice));
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-secondary hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed text-on-secondary text-[11px] font-bold cursor-pointer active:scale-95 transition-all whitespace-nowrap"
+                      >
+                        Set sale price
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
