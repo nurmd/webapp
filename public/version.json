@@ -1,15 +1,15 @@
 {
-  "version": "1.3.9",
+  "version": "1.3.10",
   "name": "Vyapar Books PRO",
-  "buildTime": "2026-12-23T13:30:03.560Z",
+  "buildTime": "2026-12-24T16:01:13.000Z",
   "repository": "nurmd/webapp",
   "channel": "stable",
   "releaseNotes": [
-    "unify split payment entry across dashboard, party, sales, and voucher editors",
-    "use the shared tender engine and settlement dock for every split payment UI",
-    "keep voucher allocations and balances intact while editing split tenders",
-    "extract remaining App command handlers into dedicated feature hooks",
-    "add migration tests for split tender payment modals and voucher editing",
-    "improve payment and accounting architecture consistency"
+    "centralize bank tender classification and save UPI/bank tenders against the selected or default bank account",
+    "keep historical unattributed bank entries mapped to the legacy bank ledger",
+    "make suggested sale prices editable in low-margin alerts",
+    "ignore individual margin warnings until that item's purchase or sale price changes",
+    "keep the Reorder button beside Need Restock on small screens",
+    "show supplier purchase history and groups for legacy bills in the Reorder modal"
   ]
 }
