@@ -40,6 +40,14 @@ export function isBankAccountId(
 }
 
 /**
+ * Returns the default BANK account from `accounts` (isDefault first, else first BANK account).
+ */
+export function resolveDefaultBankAccount(accounts: BankAccount[] = []): BankAccount | undefined {
+  const bankAccounts = accounts.filter((a) => a && a.accountType === 'BANK');
+  return bankAccounts.find((a) => a.isDefault) || bankAccounts[0];
+}
+
+/**
  * Enforces mode <-> account consistency for a payment split:
  * - CREDIT / CREDIT_NOTE: returned as-is.
  * - CASH: accountId -> 'ACC_CASH', accountName -> 'Cash-in-hand'.
@@ -83,7 +91,7 @@ export function resolveSplitAccount<
       };
     }
 
-    const defaultBank = bankAccounts.find((a) => a.isDefault) || bankAccounts[0];
+    const defaultBank = resolveDefaultBankAccount(bankAccounts);
     if (defaultBank) {
       return {
         ...split,
@@ -106,6 +114,50 @@ export function resolveSplitAccount<
   }
 
   return split;
+}
+
+export interface ResolvedBankAttribution<
+  T extends { mode: string; accountId?: string; accountName?: string } = PaymentSplit
+> {
+  paymentSplits?: (T & { accountId?: string; accountName?: string })[];
+  bankAccountId?: string;
+  bankAccountName?: string;
+}
+
+/**
+ * Normalizes bank-tender splits and resolves the fallback bankAccountId/bankAccountName
+ * for voucher creation. Explicit valid BANK account selections win; otherwise falls back
+ * to the default/first BANK account when any bank tender mode or split is present.
+ * Preserves undefined bank attribution for pure CASH/CREDIT or when no bank accounts exist.
+ */
+export function resolveBankAttribution<
+  T extends { mode: string; accountId?: string; accountName?: string }
+>(params: {
+  accounts: BankAccount[];
+  paymentMode?: string;
+  paymentSplits?: T[];
+  bankAccountId?: string;
+}): ResolvedBankAttribution<T> {
+  const bankAccounts = (params.accounts || []).filter((a) => a && a.accountType === 'BANK');
+  const normalizedSplits = params.paymentSplits
+    ? params.paymentSplits.map((split) => resolveSplitAccount(split, bankAccounts))
+    : undefined;
+
+  const matchedExplicit = params.bankAccountId
+    ? bankAccounts.find((a) => a.id === params.bankAccountId)
+    : undefined;
+
+  const hasBankTender =
+    isBankTenderMode(params.paymentMode) ||
+    Boolean(normalizedSplits?.some((s) => isBankTenderMode(s.mode)));
+
+  const resolvedBank = matchedExplicit || (hasBankTender ? resolveDefaultBankAccount(bankAccounts) : undefined);
+
+  return {
+    paymentSplits: normalizedSplits,
+    bankAccountId: resolvedBank?.id,
+    bankAccountName: resolvedBank?.accountName,
+  };
 }
 
 export interface SplitNotesAccountOptions {

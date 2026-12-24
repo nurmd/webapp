@@ -15,6 +15,7 @@ import {
   validatePurchasePreSave,
   resolveSourceVoucherSplits,
 } from '../core/accounting/paymentAllocation.ts';
+import { resolveBankAttribution } from '../core/accounting/paymentSplitUtils.ts';
 import {
   DEFAULT_MARGIN_ALERT_THRESHOLD_PERCENT,
   getMarginAlertsAfterPurchase,
@@ -90,6 +91,8 @@ export function usePurchaseActions({
         );
       }
 
+      const savedBill = db.getPurchases().find((b) => b.id === newBill.id) || newBill;
+
       // Auto-create Double-Entry Accounting Voucher for Purchase (only for inward bills, not purchase orders or challans)
       const existingVoucher = db.getVouchers().find(
         (v) =>
@@ -98,25 +101,33 @@ export function usePurchaseActions({
           v.voucherType === 'PURCHASE' &&
           !v.voucherNumber.startsWith('VCH-REV-') &&
           !v.voucherNumber.startsWith('VCH-RCM-') &&
-          (v.referenceNo === newBill.billNumber || v.voucherNumber === `VCH-PUR-${newBill.billNumber}`)
+          (v.referenceNo === savedBill.billNumber || v.voucherNumber === `VCH-PUR-${savedBill.billNumber}`)
       );
 
-      if (!isPurchaseOrder && !isPurchaseChallan && !newBill.isCancelled) {
+      if (!isPurchaseOrder && !isPurchaseChallan && !savedBill.isCancelled) {
+        const purchaseAttribution = resolveBankAttribution({
+          accounts: db.getBankAccounts(),
+          paymentMode: savedBill.paymentMode,
+          paymentSplits: savedBill.paymentSplits,
+          bankAccountId: savedBill.bankAccountId,
+        });
         const voucher = createPurchaseInvoiceVoucher({
           id: existingVoucher?.id,
-          billNumber: newBill.billNumber,
-          date: newBill.date,
-          supplierName: newBill.supplierName,
-          supplierId: newBill.supplierId,
-          taxableAmount: newBill.totalTaxableAmount,
-          cgstAmount: newBill.totalCgst,
-          sgstAmount: newBill.totalSgst,
-          igstAmount: newBill.totalIgst,
-          cessAmount: newBill.totalCess,
-          grandTotal: newBill.grandTotal,
-          isCashPurchase: newBill.paymentMode === 'CASH',
-          roundOff: newBill.roundOff,
-          paymentSplits: newBill.paymentSplits,
+          billNumber: savedBill.billNumber,
+          date: savedBill.date,
+          supplierName: savedBill.supplierName,
+          supplierId: savedBill.supplierId,
+          taxableAmount: savedBill.totalTaxableAmount,
+          cgstAmount: savedBill.totalCgst,
+          sgstAmount: savedBill.totalSgst,
+          igstAmount: savedBill.totalIgst,
+          cessAmount: savedBill.totalCess,
+          grandTotal: savedBill.grandTotal,
+          isCashPurchase: savedBill.paymentMode === 'CASH',
+          bankAccountId: purchaseAttribution.bankAccountId,
+          bankAccountName: purchaseAttribution.bankAccountName,
+          roundOff: savedBill.roundOff,
+          paymentSplits: purchaseAttribution.paymentSplits,
         });
         db.saveVoucher(voucher);
       } else if (existingVoucher) {
@@ -136,39 +147,47 @@ export function usePurchaseActions({
       if (isNewBill) {
         // On NEW bill creation: create exactly one source voucher if paidAmount > 0
         if (!isPurUnpaidOrCancelled) {
-          const sourceAmount = Number((newBill.paidAmount || 0).toFixed(2));
+          const sourceAmount = Number((savedBill.paidAmount || 0).toFixed(2));
           const { paymentSplits: sourceSplits, paymentMode: sourceMode } = resolveSourceVoucherSplits(
             sourceAmount,
-            newBill.paymentSplits,
-            newBill.paymentMode
+            savedBill.paymentSplits,
+            savedBill.paymentMode
           );
-
-          const rawReceiptNum = `PUR-${newBill.billNumber}`;
-          const paymentVoucher = createPaymentOutVoucher({
-            receiptNumber: rawReceiptNum,
-            date: newBill.date,
-            supplierName: newBill.supplierName,
-            supplierId: newBill.supplierId || 'ACC_CASH',
-            amount: sourceAmount,
+          const sourceAttribution = resolveBankAttribution({
+            accounts: db.getBankAccounts(),
             paymentMode: sourceMode,
             paymentSplits: sourceSplits,
-            narration: `Upfront payment made for Bill #${newBill.billNumber}`,
+            bankAccountId: savedBill.bankAccountId,
           });
 
-          paymentVoucher.createdAt = getLinkedPaymentCreatedAt(newBill.createdAt);
-          paymentVoucher.partyId = newBill.supplierId;
-          paymentVoucher.partyName = newBill.supplierName;
+          const rawReceiptNum = `PUR-${savedBill.billNumber}`;
+          const paymentVoucher = createPaymentOutVoucher({
+            receiptNumber: rawReceiptNum,
+            date: savedBill.date,
+            supplierName: savedBill.supplierName,
+            supplierId: savedBill.supplierId || 'ACC_CASH',
+            amount: sourceAmount,
+            paymentMode: sourceMode,
+            bankAccountId: sourceAttribution.bankAccountId,
+            bankAccountName: sourceAttribution.bankAccountName,
+            paymentSplits: sourceAttribution.paymentSplits,
+            narration: `Upfront payment made for Bill #${savedBill.billNumber}`,
+          });
+
+          paymentVoucher.createdAt = getLinkedPaymentCreatedAt(savedBill.createdAt);
+          paymentVoucher.partyId = savedBill.supplierId;
+          paymentVoucher.partyName = savedBill.supplierName;
           paymentVoucher.sourceDocumentType = 'PURCHASE';
-          paymentVoucher.sourceDocumentId = newBill.id;
-          paymentVoucher.sourceDocumentNumber = newBill.billNumber;
+          paymentVoucher.sourceDocumentId = savedBill.id;
+          paymentVoucher.sourceDocumentNumber = savedBill.billNumber;
           paymentVoucher.allocationMode = 'SOURCE_DOCUMENT';
           paymentVoucher.paymentAllocations = [
             {
               documentType: 'PURCHASE',
-              documentId: newBill.id,
-              documentNumber: newBill.billNumber,
+              documentId: savedBill.id,
+              documentNumber: savedBill.billNumber,
               amount: sourceAmount,
-              date: newBill.date,
+              date: savedBill.date,
             },
           ];
 
@@ -179,11 +198,11 @@ export function usePurchaseActions({
         // Purchase returns do not create or update source vouchers.
         // When other active payment vouchers exist, do not rebuild source voucher with document paymentSplits.
         if (!isPurchaseReturn && existingSourcePaymentVoucher && otherActiveLinked.length === 0) {
-          const newSourceAmount = Number(((newBill.paidAmount || 0) - otherAllocatedTotal).toFixed(2));
+          const newSourceAmount = Number(((savedBill.paidAmount || 0) - otherAllocatedTotal).toFixed(2));
           if (isPurUnpaidOrCancelled || newSourceAmount <= 0) {
             const rev = createReversalVoucher({
               originalVoucher: existingSourcePaymentVoucher,
-              reason: `Reversal of source payment #${existingSourcePaymentVoucher.voucherNumber} for bill #${newBill.billNumber}`,
+              reason: `Reversal of source payment #${existingSourcePaymentVoucher.voucherNumber} for bill #${savedBill.billNumber}`,
             });
             db.saveVoucher(rev);
             db.saveVoucher({
@@ -193,42 +212,50 @@ export function usePurchaseActions({
             });
           } else if (
             newSourceAmount !== existingSourcePaymentVoucher.totalAmount ||
-            newBill.date !== existingSourcePaymentVoucher.date ||
-            newBill.supplierId !== existingSourcePaymentVoucher.partyId
+            savedBill.date !== existingSourcePaymentVoucher.date ||
+            savedBill.supplierId !== existingSourcePaymentVoucher.partyId
           ) {
             const { paymentSplits: sourceSplits, paymentMode: sourceMode } = resolveSourceVoucherSplits(
               newSourceAmount,
-              newBill.paymentSplits,
-              newBill.paymentMode
+              savedBill.paymentSplits,
+              savedBill.paymentMode
             );
+            const sourceAttribution = resolveBankAttribution({
+              accounts: db.getBankAccounts(),
+              paymentMode: sourceMode,
+              paymentSplits: sourceSplits,
+              bankAccountId: savedBill.bankAccountId,
+            });
 
             const rawNum = existingSourcePaymentVoucher.voucherNumber.replace(/^VCH-PYMT-/, '');
             const updatedVoucher = createPaymentOutVoucher({
               voucherId: existingSourcePaymentVoucher.id,
               receiptNumber: rawNum,
-              date: newBill.date,
-              supplierName: newBill.supplierName,
-              supplierId: newBill.supplierId || 'ACC_CASH',
+              date: savedBill.date,
+              supplierName: savedBill.supplierName,
+              supplierId: savedBill.supplierId || 'ACC_CASH',
               amount: newSourceAmount,
               paymentMode: sourceMode,
-              paymentSplits: sourceSplits,
-              narration: `Upfront payment made for Bill #${newBill.billNumber}`,
+              bankAccountId: sourceAttribution.bankAccountId,
+              bankAccountName: sourceAttribution.bankAccountName,
+              paymentSplits: sourceAttribution.paymentSplits,
+              narration: `Upfront payment made for Bill #${savedBill.billNumber}`,
             });
 
             updatedVoucher.createdAt = existingSourcePaymentVoucher.createdAt;
-            updatedVoucher.partyId = newBill.supplierId;
-            updatedVoucher.partyName = newBill.supplierName;
+            updatedVoucher.partyId = savedBill.supplierId;
+            updatedVoucher.partyName = savedBill.supplierName;
             updatedVoucher.sourceDocumentType = 'PURCHASE';
-            updatedVoucher.sourceDocumentId = newBill.id;
-            updatedVoucher.sourceDocumentNumber = newBill.billNumber;
+            updatedVoucher.sourceDocumentId = savedBill.id;
+            updatedVoucher.sourceDocumentNumber = savedBill.billNumber;
             updatedVoucher.allocationMode = 'SOURCE_DOCUMENT';
             updatedVoucher.paymentAllocations = [
               {
                 documentType: 'PURCHASE',
-                documentId: newBill.id,
-                documentNumber: newBill.billNumber,
+                documentId: savedBill.id,
+                documentNumber: savedBill.billNumber,
                 amount: newSourceAmount,
-                date: newBill.date,
+                date: savedBill.date,
               },
             ];
 
@@ -237,12 +264,12 @@ export function usePurchaseActions({
         } else if (!isPurchaseReturn && existingSourcePaymentVoucher && otherActiveLinked.length > 0) {
           // When other vouchers are also linked:
           // Update the source voucher's date (and narration if applicable) without recreating entries or changing the allocation amount
-          if (newBill.date !== existingSourcePaymentVoucher.date) {
+          if (savedBill.date !== existingSourcePaymentVoucher.date) {
             const updatedVoucher: Voucher = {
               ...existingSourcePaymentVoucher,
-              date: newBill.date,
+              date: savedBill.date,
               paymentAllocations: (existingSourcePaymentVoucher.paymentAllocations || []).map((a) =>
-                a.documentId === newBill.id ? { ...a, date: newBill.date } : { ...a }
+                a.documentId === savedBill.id ? { ...a, date: savedBill.date } : { ...a }
               ),
             };
             db.savePaymentVoucher(updatedVoucher, { skipDocumentUpdate: true });
@@ -250,10 +277,10 @@ export function usePurchaseActions({
         }
       }
 
-      if (newBill.supplierId) {
-        db.recalculatePartyBalance(newBill.supplierId);
+      if (savedBill.supplierId) {
+        db.recalculatePartyBalance(savedBill.supplierId);
       }
-      onPurchaseSaved?.(newBill);
+      onPurchaseSaved?.(savedBill);
     },
     [showToast, onPurchaseSaved]
   );

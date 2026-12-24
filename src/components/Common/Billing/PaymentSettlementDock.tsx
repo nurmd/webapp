@@ -116,7 +116,11 @@ export const PaymentSettlementDock: React.FC<PaymentSettlementDockProps> = ({
             {split.mode !== 'CASH' && split.mode !== 'CREDIT' && split.mode !== 'CREDIT_NOTE' && activeBankAccounts.length > 0 && (
               <div className="relative flex-1 sm:max-w-[150px]">
                 <select
-                  value={split.accountId || defaultBankId}
+                  value={
+                    split.accountId && activeBankAccounts.some((b) => b.id === split.accountId)
+                      ? split.accountId
+                      : defaultBankId
+                  }
                   onChange={(e) => {
                     const acc = activeBankAccounts.find((b) => b.id === e.target.value);
                     if (acc && onUpdateSplitAccount) {

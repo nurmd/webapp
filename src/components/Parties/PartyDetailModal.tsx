@@ -30,6 +30,7 @@ import { isSystemParty } from '../../core/utils/systemParties.ts';
 import { createPaymentReceiptVoucher, createPaymentOutVoucher } from '../../core/accounting/ledger.ts';
 import { getDocumentSeriesConfig, formatDocumentNumberPreview } from '../../core/utils/invoiceNumber.ts';
 import { getOutstandingDocuments, allocateOldestFirst } from '../../core/accounting/paymentAllocation.ts';
+import { resolveBankAttribution } from '../../core/accounting/paymentSplitUtils.ts';
 import {
   useModalPreloadOnMount,
   preloadVoucherEditorModal,
@@ -351,7 +352,12 @@ export const PartyDetailModal: React.FC<PartyDetailModalProps> = ({
       const totalSettled = Number((amount + disc).toFixed(2));
       const dateStr = paymentDate || todayLocalISODate();
       const docId = Date.now().toString().slice(-6);
-      const bankAcc = bankAccountId ? storeBankAccounts.find((a) => a.id === bankAccountId) : undefined;
+      const bankAttribution = resolveBankAttribution({
+        accounts: storeBankAccounts,
+        paymentMode,
+        paymentSplits,
+        bankAccountId,
+      });
 
       const receiptConfig = getDocumentSeriesConfig(company, 'PAYMENT_RECEIPT');
       const paymentConfig = getDocumentSeriesConfig(company, 'PAYMENT_VOUCHER');
@@ -388,9 +394,9 @@ export const PartyDetailModal: React.FC<PartyDetailModalProps> = ({
           amount,
           discount: disc,
           paymentMode,
-          bankAccountId,
-          bankAccountName: bankAcc?.accountName,
-          paymentSplits,
+          bankAccountId: bankAttribution.bankAccountId,
+          bankAccountName: bankAttribution.bankAccountName,
+          paymentSplits: bankAttribution.paymentSplits,
           narration: notes || `Payment received from ${targetParty.name}${disc > 0 ? ` (Discount: ₹${disc.toFixed(2)})` : ''}`,
         });
         voucher.partyId = targetParty.id;
@@ -408,9 +414,9 @@ export const PartyDetailModal: React.FC<PartyDetailModalProps> = ({
           amount,
           discount: disc,
           paymentMode,
-          bankAccountId,
-          bankAccountName: bankAcc?.accountName,
-          paymentSplits,
+          bankAccountId: bankAttribution.bankAccountId,
+          bankAccountName: bankAttribution.bankAccountName,
+          paymentSplits: bankAttribution.paymentSplits,
           narration: notes || `Payment disbursed to ${targetParty.name}${disc > 0 ? ` (Discount: ₹${disc.toFixed(2)})` : ''}`,
         });
         voucher.partyId = targetParty.id;

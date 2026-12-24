@@ -16,6 +16,7 @@ import {
   validateInvoicePreSave,
   resolveSourceVoucherSplits,
 } from '../core/accounting/paymentAllocation.ts';
+import { resolveBankAttribution } from '../core/accounting/paymentSplitUtils.ts';
 import { findConflictingInvoice } from '../core/utils/invoiceNumber.ts';
 import { getInvoiceKindLabel } from '../core/utils/documentLabels.ts';
 
@@ -79,6 +80,12 @@ export function reconcileInvoiceSourceVoucher(params: {
         newInvoice.paymentSplits,
         newInvoice.paymentMode
       );
+      const bankAttribution = resolveBankAttribution({
+        accounts: db.getBankAccounts(),
+        paymentMode: sourceMode,
+        paymentSplits: sourceSplits,
+        bankAccountId: newInvoice.bankAccountId,
+      });
 
       const updatedSourceVoucher = createPaymentReceiptVoucher({
         voucherId: existingSourceVoucher.id,
@@ -88,7 +95,9 @@ export function reconcileInvoiceSourceVoucher(params: {
         customerId: newInvoice.partyId || 'ACC_CASH',
         amount: newSourceAmount,
         paymentMode: sourceMode,
-        paymentSplits: sourceSplits,
+        bankAccountId: bankAttribution.bankAccountId,
+        bankAccountName: bankAttribution.bankAccountName,
+        paymentSplits: bankAttribution.paymentSplits,
         narration: `Upfront payment received for Invoice #${newInvoice.invoiceNumber}`,
       });
 
@@ -249,6 +258,12 @@ export function useInvoiceActions({
       );
 
       if (!isOrderOrEstimate && !savedInvoice.isCancelled) {
+        const salesAttribution = resolveBankAttribution({
+          accounts: db.getBankAccounts(),
+          paymentMode: savedInvoice.paymentMode,
+          paymentSplits: savedInvoice.paymentSplits,
+          bankAccountId: savedInvoice.bankAccountId,
+        });
         const voucher = createSalesInvoiceVoucher({
           id: existingVoucher?.id,
           invoiceNumber: savedInvoice.invoiceNumber,
@@ -262,8 +277,10 @@ export function useInvoiceActions({
           cessAmount: savedInvoice.totalCess,
           grandTotal: savedInvoice.grandTotal,
           isCashSale: savedInvoice.paymentMode === 'CASH',
+          bankAccountId: salesAttribution.bankAccountId,
+          bankAccountName: salesAttribution.bankAccountName,
           roundOff: savedInvoice.roundOff,
-          paymentSplits: savedInvoice.paymentSplits,
+          paymentSplits: salesAttribution.paymentSplits,
         });
         db.saveVoucher(voucher);
       } else if (existingVoucher) {
@@ -283,78 +300,96 @@ export function useInvoiceActions({
       if (isNewInvoice) {
         // On NEW document creation: create exactly one source voucher if paidAmount > 0
         if (!isUnpaidOrCancelled) {
-          const sourceAmount = Number((newInvoice.paidAmount || 0).toFixed(2));
+          const sourceAmount = Number((savedInvoice.paidAmount || 0).toFixed(2));
           const { paymentSplits: sourceSplits, paymentMode: sourceMode } = resolveSourceVoucherSplits(
             sourceAmount,
-            newInvoice.paymentSplits,
-            newInvoice.paymentMode
+            savedInvoice.paymentSplits,
+            savedInvoice.paymentMode
           );
-
-          const receiptVoucher = createPaymentReceiptVoucher({
-            receiptNumber: `INV-${newInvoice.invoiceNumber}`,
-            date: newInvoice.date,
-            customerName: newInvoice.partyName,
-            customerId: newInvoice.partyId || 'ACC_CASH',
-            amount: sourceAmount,
+          const sourceAttribution = resolveBankAttribution({
+            accounts: db.getBankAccounts(),
             paymentMode: sourceMode,
             paymentSplits: sourceSplits,
-            narration: `Upfront payment received for Invoice #${newInvoice.invoiceNumber}`,
+            bankAccountId: savedInvoice.bankAccountId,
+          });
+
+          const receiptVoucher = createPaymentReceiptVoucher({
+            receiptNumber: `INV-${savedInvoice.invoiceNumber}`,
+            date: savedInvoice.date,
+            customerName: savedInvoice.partyName,
+            customerId: savedInvoice.partyId || 'ACC_CASH',
+            amount: sourceAmount,
+            paymentMode: sourceMode,
+            bankAccountId: sourceAttribution.bankAccountId,
+            bankAccountName: sourceAttribution.bankAccountName,
+            paymentSplits: sourceAttribution.paymentSplits,
+            narration: `Upfront payment received for Invoice #${savedInvoice.invoiceNumber}`,
           });
 
           receiptVoucher.createdAt = getLinkedPaymentCreatedAt(savedInvoice.createdAt);
-          receiptVoucher.partyId = newInvoice.partyId;
-          receiptVoucher.partyName = newInvoice.partyName;
+          receiptVoucher.partyId = savedInvoice.partyId;
+          receiptVoucher.partyName = savedInvoice.partyName;
           receiptVoucher.sourceDocumentType = 'INVOICE';
-          receiptVoucher.sourceDocumentId = newInvoice.id;
-          receiptVoucher.sourceDocumentNumber = newInvoice.invoiceNumber;
+          receiptVoucher.sourceDocumentId = savedInvoice.id;
+          receiptVoucher.sourceDocumentNumber = savedInvoice.invoiceNumber;
           receiptVoucher.allocationMode = 'SOURCE_DOCUMENT';
           receiptVoucher.paymentAllocations = [
             {
               documentType: 'INVOICE',
-              documentId: newInvoice.id,
-              documentNumber: newInvoice.invoiceNumber,
+              documentId: savedInvoice.id,
+              documentNumber: savedInvoice.invoiceNumber,
               amount: sourceAmount,
-              date: newInvoice.date,
+              date: savedInvoice.date,
             },
           ];
 
-          // Save voucher with skipDocumentUpdate since newInvoice already holds the paidAmount/balance
+          // Save voucher with skipDocumentUpdate since savedInvoice already holds the paidAmount/balance
           db.savePaymentVoucher(receiptVoucher, { skipDocumentUpdate: true });
         } else if (
           isSpecialDocument &&
-          newInvoice.invoiceType === 'CREDIT_NOTE' &&
-          !newInvoice.originalInvoiceId &&
-          (newInvoice.paidAmount || 0) > 0
+          savedInvoice.invoiceType === 'CREDIT_NOTE' &&
+          !savedInvoice.originalInvoiceId &&
+          (savedInvoice.paidAmount || 0) > 0
         ) {
           // Sales Return (Credit Note) / Purchase Return (Debit Note) refund:
           // record the refund payment so it appears in the cash/bank book and party passbook.
-          const refundAmount = Number((newInvoice.paidAmount || 0).toFixed(2));
+          const refundAmount = Number((savedInvoice.paidAmount || 0).toFixed(2));
+          const refundMode =
+            savedInvoice.paymentMode && savedInvoice.paymentMode !== 'CREDIT'
+              ? savedInvoice.paymentMode
+              : 'CASH';
+          const refundAttribution = resolveBankAttribution({
+            accounts: db.getBankAccounts(),
+            paymentMode: refundMode,
+            paymentSplits: savedInvoice.paymentSplits,
+            bankAccountId: savedInvoice.bankAccountId,
+          });
           const paymentVoucher = createPaymentOutVoucher({
-            voucherNumber: `CN-${newInvoice.invoiceNumber}`,
-            date: newInvoice.date,
-            supplierName: newInvoice.partyName,
-            supplierId: newInvoice.partyId || 'ACC_CASH',
+            voucherNumber: `CN-${savedInvoice.invoiceNumber}`,
+            date: savedInvoice.date,
+            supplierName: savedInvoice.partyName,
+            supplierId: savedInvoice.partyId || 'ACC_CASH',
             amount: refundAmount,
-            paymentMode:
-              newInvoice.paymentMode && newInvoice.paymentMode !== 'CREDIT'
-                ? newInvoice.paymentMode
-                : 'CASH',
-            narration: `Refund disbursed for Sales Return #${newInvoice.invoiceNumber}`,
+            paymentMode: refundMode,
+            bankAccountId: refundAttribution.bankAccountId,
+            bankAccountName: refundAttribution.bankAccountName,
+            paymentSplits: refundAttribution.paymentSplits,
+            narration: `Refund disbursed for Sales Return #${savedInvoice.invoiceNumber}`,
           });
           paymentVoucher.createdAt = getLinkedPaymentCreatedAt(savedInvoice.createdAt);
-          paymentVoucher.partyId = newInvoice.partyId;
-          paymentVoucher.partyName = newInvoice.partyName;
+          paymentVoucher.partyId = savedInvoice.partyId;
+          paymentVoucher.partyName = savedInvoice.partyName;
           paymentVoucher.sourceDocumentType = 'CREDIT_NOTE';
-          paymentVoucher.sourceDocumentId = newInvoice.id;
-          paymentVoucher.sourceDocumentNumber = newInvoice.invoiceNumber;
+          paymentVoucher.sourceDocumentId = savedInvoice.id;
+          paymentVoucher.sourceDocumentNumber = savedInvoice.invoiceNumber;
           paymentVoucher.allocationMode = 'SOURCE_DOCUMENT';
           paymentVoucher.paymentAllocations = [
             {
               documentType: 'CREDIT_NOTE',
-              documentId: newInvoice.id,
-              documentNumber: newInvoice.invoiceNumber,
+              documentId: savedInvoice.id,
+              documentNumber: savedInvoice.invoiceNumber,
               amount: refundAmount,
-              date: newInvoice.date,
+              date: savedInvoice.date,
             },
           ];
           db.savePaymentVoucher(paymentVoucher, { skipDocumentUpdate: true });

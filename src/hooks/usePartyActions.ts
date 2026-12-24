@@ -15,6 +15,7 @@ import {
   getOutstandingDocuments,
   allocateOldestFirst,
 } from '../core/accounting/paymentAllocation.ts';
+import { resolveBankAttribution } from '../core/accounting/paymentSplitUtils.ts';
 import {
   getDocumentSeriesConfig,
   formatDocumentNumberPreview,
@@ -81,9 +82,12 @@ export function usePartyActions({
       const totalSettled = Number((amount + disc).toFixed(2));
       const dateStr = paymentDate || todayLocalISODate();
       const docId = Date.now().toString().slice(-6);
-      const bankAcc = bankAccountId
-        ? db.getBankAccounts().find((a) => a.id === bankAccountId)
-        : undefined;
+      const bankAttribution = resolveBankAttribution({
+        accounts: db.getBankAccounts(),
+        paymentMode,
+        paymentSplits,
+        bankAccountId,
+      });
 
       const receiptConfig = getDocumentSeriesConfig(activeCompany, 'PAYMENT_RECEIPT');
       const paymentConfig = getDocumentSeriesConfig(activeCompany, 'PAYMENT_VOUCHER');
@@ -134,9 +138,9 @@ export function usePartyActions({
             amount,
             discount: disc,
             paymentMode,
-            bankAccountId,
-            bankAccountName: bankAcc?.accountName,
-            paymentSplits,
+            bankAccountId: bankAttribution.bankAccountId,
+            bankAccountName: bankAttribution.bankAccountName,
+            paymentSplits: bankAttribution.paymentSplits,
             narration:
               notes ||
               `Payment received from ${party.name}${disc > 0 ? ` (Discount: ₹${disc.toFixed(2)})` : ''}`,
@@ -158,9 +162,9 @@ export function usePartyActions({
             amount,
             discount: disc,
             paymentMode,
-            bankAccountId,
-            bankAccountName: bankAcc?.accountName,
-            paymentSplits,
+            bankAccountId: bankAttribution.bankAccountId,
+            bankAccountName: bankAttribution.bankAccountName,
+            paymentSplits: bankAttribution.paymentSplits,
             narration:
               notes ||
               `Payment disbursed to ${party.name}${disc > 0 ? ` (Discount: ₹${disc.toFixed(2)})` : ''}`,
